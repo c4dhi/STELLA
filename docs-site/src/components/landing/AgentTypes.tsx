@@ -1,4 +1,4 @@
-import { Zap, Wrench, Check, ArrowRight } from 'lucide-react';
+import { Zap, Brain, Wrench, Check, ArrowRight } from 'lucide-react';
 import Link from '@docusaurus/Link';
 import { AnimatedSection } from './AnimatedSection';
 
@@ -51,6 +51,44 @@ const AgentTypes = () => {
                 </div>
               </div>
               <div className="agent-card-link agent-card-link--primary">
+                Read the docs
+                <ArrowRight className="w-4 h-4" />
+              </div>
+            </Link>
+          </AnimatedSection>
+
+          {/* stella-jev-agent */}
+          <AnimatedSection animation="fade-up" delay={150}>
+            <Link to="/docs/agents/stella-jev" className="agent-card">
+              <div className="agent-card-badge agent-card-badge--green">Research</div>
+              <div className="agent-card-header">
+                <div className="agent-card-icon agent-card-icon--green">
+                  <Brain className="w-7 h-7" />
+                </div>
+                <h3 className="agent-card-title">STELLA Jev</h3>
+                <p className="agent-card-desc">
+                  Runs stella-v2's pipeline with one model call deciding every expert and barge-in, and asks back when what it heard isn't believable. For research use—not yet cleared for participant sessions.
+                </p>
+              </div>
+              <div className="agent-card-features">
+                <div className="agent-card-feature">
+                  <span>Plan mode</span>
+                  <Check className="agent-card-feature-check" />
+                </div>
+                <div className="agent-card-feature">
+                  <span>Companion mode</span>
+                  <Check className="agent-card-feature-check" />
+                </div>
+                <div className="agent-card-feature">
+                  <span>Personas</span>
+                  <Check className="agent-card-feature-check" />
+                </div>
+                <div className="agent-card-feature">
+                  <span>Ask-back on implausible answers</span>
+                  <Check className="agent-card-feature-check" />
+                </div>
+              </div>
+              <div className="agent-card-link agent-card-link--green">
                 Read the docs
                 <ArrowRight className="w-4 h-4" />
               </div>

@@ -12,7 +12,7 @@
        release-please reads "1.1.0-blue" as a semver with a "blue" prerelease and
        replaces the colour along with the version. Keep one version on this line,
        and none in the alt text. -->
-  <img src="https://img.shields.io/static/v1?label=version&message=2.1.0&color=blue&style=flat-square" alt="STELLA version"> <!-- x-release-please-version --> <!-- x-release-please-version -->
+  <img src="https://img.shields.io/static/v1?label=version&message=2.2.0&color=blue&style=flat-square" alt="STELLA version"> <!-- x-release-please-version --> <!-- x-release-please-version -->
   <a href="https://c4dhi.github.io/STELLA/"><img src="https://img.shields.io/badge/docs-live-green?style=flat-square" alt="Documentation"></a>
   <a href="https://github.com/c4dhi/STELLA/pulls"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square" alt="PRs Welcome"></a>
 </p>
@@ -34,7 +34,7 @@ You bring the agent logic. STELLA handles the audio/video streaming, orchestrati
 - 🎙️ Voice & text conversations via WebRTC (LiveKit)
 - ☸️ On-demand Kubernetes agent orchestration
 - 🐍 Python Agent SDK with built-in STT/TTS pipeline
-- 🤖 Multi-agent support (stella-v2, stella-light-agent, and custom agents)
+- 🤖 Multi-agent support (stella-v2, STELLA Jev, and custom agents)
 - 🛡️ Expert Pool for safe handling of sensitive, high-stakes conversations
 - 📋 Plan-driven conversation flows with state machine
 - 🔐 Project & session management with role-based access
