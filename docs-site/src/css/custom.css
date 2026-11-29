@@ -5948,7 +5948,7 @@ tr:nth-child(even) td {
 .agents-grid {
   display: grid;
   gap: 2rem;
-  max-width: 900px;
+  max-width: 1280px;
   margin: 0 auto;
 }
 
@@ -5959,6 +5959,12 @@ tr:nth-child(even) td {
 @media (min-width: 768px) {
   .agents-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .agents-grid {
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 
