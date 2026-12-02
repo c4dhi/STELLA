@@ -6,7 +6,7 @@ Three things are pinned here, and none is about transcription:
    the default engine and reports healthy, and the wrong thing gets debugged.
 2. Only the SELECTED chain is constructed, and only its HEAD unguarded. Every
    provider's ``__init__`` parses that provider's own ``SHERPA_*`` /
-   ``WHISPER_*`` environment, so building the tail eagerly lets one unparseable
+   ``WHISPER_*`` / ``AZURE_STT_*`` environment, so building the tail eagerly lets one unparseable
    value in a fallback kill a service that could have served the provider that
    was configured.
 3. ``StreamTranscribe`` ABORTS the RPC when ``process_audio`` raises. Returning
@@ -40,6 +40,7 @@ import stt_server  # noqa: E402
     ("whisper", "whisper"),
     ("Whisper", "whisper"),
     ("  whisper  ", "whisper"),
+    ("azure", "azure"),
     # Some env-file parsers keep an inline comment as part of the value.
     ("whisper  # the GPU one", "whisper"),
     ("# only a comment", "sherpa"),
@@ -53,7 +54,7 @@ def test_configured_provider_normalisation(monkeypatch, raw, expected):
 
 
 def test_the_known_providers_are_exactly_what_the_service_runs():
-    assert set(stt_server.KNOWN_PROVIDERS) == {"sherpa", "whisper"}
+    assert set(stt_server.KNOWN_PROVIDERS) == {"sherpa", "whisper", "azure"}
     assert stt_server.DEFAULT_PROVIDER == "sherpa"
 
 
@@ -105,10 +106,11 @@ class _FakeProvider:
 
 @pytest.fixture
 def built(monkeypatch):
-    """Replace both providers; record which ones get constructed."""
+    """Replace all three providers; record which ones get constructed."""
     names = []
     monkeypatch.setattr(_FakeProvider, "built", names)
-    for attr, name in (("SherpaProvider", "sherpa"),
+    for attr, name in (("AzureSTTProvider", "azure"),
+                       ("SherpaProvider", "sherpa"),
                        ("WhisperProvider", "whisper")):
         monkeypatch.setattr(stt_server, attr,
                             lambda name=name: _FakeProvider(name))
@@ -128,7 +130,7 @@ def test_an_unknown_provider_is_fatal_before_anything_is_constructed(
     assert built == []                               # nothing was even built
     output = capsys.readouterr().out
     assert "unknown STT_PROVIDER='whispr'" in output
-    assert "sherpa|whisper" in output                # the valid values are named
+    assert "sherpa|whisper|azure" in output          # the valid values are named
 
 
 def test_sherpa_is_the_default_and_keeps_its_fallback(monkeypatch, built):
@@ -152,6 +154,43 @@ def test_whisper_is_selected_with_sherpa_as_its_fallback(monkeypatch, built):
     assert engine.provider_name == "whisper"
     assert engine.fallback_provider.name == "sherpa"
     assert built == ["whisper", "sherpa"]
+
+
+def test_azure_runs_with_no_fallback(monkeypatch, built):
+    """A rejected key has to surface as a failure, not as another engine
+    answering in its place."""
+    monkeypatch.setenv("STT_PROVIDER", "azure")
+    engine = stt_server.STTEngine()
+
+    assert asyncio.run(engine.initialize()) is True
+
+    assert engine.provider_name == "azure"
+    assert engine.fallback_provider is None
+    assert built == ["azure"]                       # sherpa/whisper never built
+
+
+def test_azure_failing_to_initialize_leaves_the_engine_dead(monkeypatch):
+    # A missing key or region: initialize() answers False, and nothing else is
+    # tried. serve() turns the dead engine into exit 1.
+    monkeypatch.setenv("STT_PROVIDER", "azure")
+    monkeypatch.setattr(stt_server, "AzureSTTProvider",
+                        lambda: _FakeProvider("azure", initializes=False))
+    engine = stt_server.STTEngine()
+
+    assert asyncio.run(engine.initialize()) is False
+    assert engine.provider is None
+
+
+def test_azure_without_its_sdk_leaves_the_engine_dead(monkeypatch):
+    # An image built without --build-arg STT_PROVIDER=azure: the provider
+    # reports itself unavailable, and no local engine steps in.
+    monkeypatch.setenv("STT_PROVIDER", "azure")
+    monkeypatch.setattr(stt_server, "AzureSTTProvider",
+                        lambda: _FakeProvider("azure", available=False))
+    engine = stt_server.STTEngine()
+
+    assert asyncio.run(engine.initialize()) is False
+    assert engine.provider is None
 
 
 def test_no_provider_initializing_leaves_the_engine_dead(monkeypatch):
@@ -231,7 +270,26 @@ def test_a_fallback_that_cannot_be_constructed_is_not_fatal(
     assert built == [kept]
 
 
+def test_azure_never_constructs_the_local_providers_at_all(monkeypatch, built):
+    """The head of azure's chain is also its tail (no fallback), so a broken
+    SHERPA_*/WHISPER_* value cannot even be reached."""
+    monkeypatch.setenv("STT_PROVIDER", "azure")
+    sherpa = _exploding_provider("bad SHERPA_*")
+    whisper = _exploding_provider("bad WHISPER_*")
+    monkeypatch.setattr(stt_server, "SherpaProvider", sherpa)
+    monkeypatch.setattr(stt_server, "WhisperProvider", whisper)
+    engine = stt_server.STTEngine()
+
+    assert asyncio.run(engine.initialize()) is True
+
+    assert engine.provider_name == "azure"
+    assert sherpa.instantiations == 0
+    assert whisper.instantiations == 0
+    assert built == ["azure"]
+
+
 @pytest.mark.parametrize("selected, attr", [
+    ("azure", "AzureSTTProvider"),
     ("whisper", "WhisperProvider"),
     ("sherpa", "SherpaProvider"),
 ])

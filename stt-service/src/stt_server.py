@@ -9,6 +9,7 @@ Supports:
 Provider selection via STT_PROVIDER environment variable:
 - 'sherpa' (default): Use Sherpa-ONNX
 - 'whisper': Use faster-whisper with Silero VAD
+- 'azure': Use Azure AI Speech with the local Silero VAD (no local fallback)
 
 An unrecognised value is fatal: silently running a different engine than the
 one that was configured means the wrong thing gets debugged.
@@ -26,11 +27,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import stt_pb2
 import stt_pb2_grpc
 
-from providers import STTProvider, SherpaProvider, WhisperProvider
+from providers import AzureSTTProvider, STTProvider, SherpaProvider, WhisperProvider
 
 # Every provider the service knows how to run. An STT_PROVIDER outside this set
 # is a configuration error, not a reason to quietly pick another engine.
-KNOWN_PROVIDERS = ('sherpa', 'whisper')
+KNOWN_PROVIDERS = ('sherpa', 'whisper', 'azure')
 DEFAULT_PROVIDER = 'sherpa'
 
 
@@ -67,7 +68,12 @@ class STTEngine:
 
         # Determine priority order based on STT_PROVIDER. Classes, not
         # instances: only the selected chain is ever constructed (below).
-        if stt_provider_env == 'whisper':
+        if stt_provider_env == 'azure':
+            # No fallback, on purpose: a rejected key or a missing setting has
+            # to surface as a failure, not as another engine answering.
+            factories = [AzureSTTProvider]
+            print("[STT Engine] Priority: azure (no fallback)")
+        elif stt_provider_env == 'whisper':
             factories = [WhisperProvider, SherpaProvider]
             print("[STT Engine] Priority: whisper -> sherpa (fallback)")
         else:
@@ -75,7 +81,7 @@ class STTEngine:
             print("[STT Engine] Priority: sherpa -> whisper (fallback)")
 
         # Every provider's __init__ parses that provider's OWN environment
-        # (float()/int() over SHERPA_*, WHISPER_*, VAD_*), so an unparseable
+        # (float()/int() over SHERPA_*, WHISPER_*, VAD_*, AZURE_STT_*), so an unparseable
         # value raises out of the constructor. The head of the chain is the
         # requested provider and is constructed unguarded: its own bad
         # configuration stays fatal. The tail exists only as a fallback, so one

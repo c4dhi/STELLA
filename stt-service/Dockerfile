@@ -2,10 +2,13 @@
 # Supports multiple providers:
 # - Sherpa-ONNX: Lightweight streaming model (~180MB) - default
 # - faster-whisper: GPU-accelerated model (~3GB for large-v3) - requires ENABLE_GPU=true
+# - Azure AI Speech: cloud recognition, no model weights - requires STT_PROVIDER=azure
 #
 # Build args:
 #   ENABLE_GPU=true - Use NVIDIA CUDA base image with GPU dependencies
 #   ENABLE_GPU=false (default) - Use python:slim for CPU-only builds
+#   STT_PROVIDER=azure - Also install the Azure Speech SDK (proprietary, see
+#                        NOTICE.md). Any other value leaves the image as it was.
 
 ARG ENABLE_GPU=false
 
@@ -130,6 +133,18 @@ RUN if [ "$ENABLE_GPU" = "true" ]; then \
     fi
 
 # ============================================================================
+# Azure AI Speech (only when STT_PROVIDER=azure)
+# ============================================================================
+# The Speech SDK is proprietary (see NOTICE.md), so only an image that was
+# built for Azure carries it. Without it, STT_PROVIDER=azure refuses to start.
+ARG STT_PROVIDER=sherpa
+COPY requirements-azure.txt .
+RUN if [ "$STT_PROVIDER" = "azure" ]; then \
+        echo "[STT] Installing the Azure Speech SDK..." && \
+        pip install --no-cache-dir -r requirements-azure.txt; \
+    fi
+
+# ============================================================================
 # Proto sources (compiled AFTER the app code is copied — see below)
 # ============================================================================
 COPY proto/ ./proto/
@@ -184,10 +199,13 @@ RUN python -m grpc_tools.protoc \
 ENV PYTHONUNBUFFERED=1
 ENV GRPC_PORT=50051
 
-# STT Provider selection
+# STT Provider selection. The default follows the build arg, so an image
+# built for a provider runs it. An unknown value is fatal at startup.
 # - 'sherpa' (default): Lightweight CPU model
 # - 'whisper': GPU-accelerated model (requires ENABLE_GPU=true build)
-ENV STT_PROVIDER=sherpa
+# - 'azure': Azure AI Speech (requires STT_PROVIDER=azure build, and
+#   AZURE_SPEECH_KEY / AZURE_SPEECH_REGION at runtime)
+ENV STT_PROVIDER=${STT_PROVIDER}
 
 # Sherpa-ONNX configuration
 ENV SHERPA_ONNX_CACHE_DIR=/root/.cache/sherpa-onnx
