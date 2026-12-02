@@ -52,7 +52,7 @@ data:
   # AI Agent Configuration (Python conversational-ai-server)
   # ============================================================================
   # Speech-to-Text (STT) Provider
-  # Options: sherpa (lightweight CPU), whisper (GPU-accelerated)
+  # Options: sherpa (lightweight CPU), whisper (GPU-accelerated), azure (cloud)
   STT_PROVIDER: "${STT_PROVIDER}"
 
   # faster-whisper Configuration (when STT_PROVIDER=whisper)
@@ -87,10 +87,30 @@ data:
   WHISPER_INITIAL_PROMPT: "${WHISPER_INITIAL_PROMPT}"            # Domain context prompt for improved accuracy
 
   # Text-to-Speech (TTS) Provider
-  # Options: piper (fast local CPU), kokoro (local GPU), chatterbox (multilingual), qwen3 (real-time GPU via faster-qwen3-tts), elevenlabs (best quality), auto
+  # Options: piper (fast local CPU), kokoro (local GPU), chatterbox (multilingual), qwen3 (real-time GPU via faster-qwen3-tts), azure (cloud), elevenlabs (best quality), auto
   TTS_PROVIDER: "${TTS_PROVIDER}"
   ELEVENLABS_VOICE_ID: "${ELEVENLABS_VOICE_ID}"
   ELEVENLABS_MODEL_ID: "${ELEVENLABS_MODEL_ID}"
+
+  # Azure AI Speech (only used when STT_PROVIDER=azure and/or TTS_PROVIDER=azure)
+  # The key is a Secret (azure-speech-key in 03-secrets.yaml), not here. Key
+  # and region have no default: both services refuse to start on azure
+  # without them. .env.example documents every setting below.
+  AZURE_SPEECH_REGION: "${AZURE_SPEECH_REGION}"
+  # STT: the locale per declared language, and the one for a session that
+  # declares none (empty: such a session's stream fails).
+  AZURE_SPEECH_LOCALE_MAP: "${AZURE_SPEECH_LOCALE_MAP}"
+  AZURE_STT_LOCALE: "${AZURE_STT_LOCALE}"
+  AZURE_STT_FLUSH_BUDGET_MS: "${AZURE_STT_FLUSH_BUDGET_MS}"
+  AZURE_STT_CONFIDENCE_FLOOR: "${AZURE_STT_CONFIDENCE_FLOOR}"
+  AZURE_STT_PROFANITY: "${AZURE_STT_PROFANITY}"
+  # TTS: the language of a request that names none, one voice per language
+  # and gender, and the size of the pool.
+  AZURE_TTS_LANGUAGE: "${AZURE_TTS_LANGUAGE}"
+  AZURE_TTS_VOICE_GENDER: "${AZURE_TTS_VOICE_GENDER}"
+  AZURE_TTS_VOICE_FEMALE: "${AZURE_TTS_VOICE_FEMALE}"
+  AZURE_TTS_VOICE_MALE: "${AZURE_TTS_VOICE_MALE}"
+  AZURE_TTS_MAX_CONCURRENCY: "${AZURE_TTS_MAX_CONCURRENCY}"
 
   # Qwen3-TTS (only used when TTS_PROVIDER=qwen3)
   # Apache-2.0 weights run IN-PROCESS in the tts-service container via

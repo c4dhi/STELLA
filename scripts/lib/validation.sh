@@ -44,17 +44,26 @@ validate_configuration() {
     local tts_provider="${TTS_PROVIDER:-piper}"
 
     case "$stt_provider" in
-        sherpa|whisper) ;;
-        *) errors+=("STT_PROVIDER='${STT_PROVIDER}' is not a provider stt-service implements (expected: sherpa, whisper)") ;;
+        sherpa|whisper|azure) ;;
+        *) errors+=("STT_PROVIDER='${STT_PROVIDER}' is not a provider stt-service implements (expected: sherpa, whisper, azure)") ;;
     esac
 
     case "$tts_provider" in
-        piper|kokoro|chatterbox|qwen3|auto) ;;
+        piper|kokoro|chatterbox|qwen3|azure|auto) ;;
         elevenlabs)
-            errors+=("TTS_PROVIDER=elevenlabs has no provider implementation in tts-service (expected: piper, kokoro, chatterbox, qwen3, auto)")
+            errors+=("TTS_PROVIDER=elevenlabs has no provider implementation in tts-service (expected: piper, kokoro, chatterbox, qwen3, azure, auto)")
             ;;
-        *) errors+=("TTS_PROVIDER='${TTS_PROVIDER}' is not a provider tts-service implements (expected: piper, kokoro, chatterbox, qwen3, auto)") ;;
+        *) errors+=("TTS_PROVIDER='${TTS_PROVIDER}' is not a provider tts-service implements (expected: piper, kokoro, chatterbox, qwen3, azure, auto)") ;;
     esac
+
+    # Azure AI Speech runs on the deployer's own resource: key and region have
+    # no default, and there is no fallback engine. Both services refuse to
+    # start without them, so a missing one is caught here. Only the name is
+    # ever reported, never a value.
+    if [[ "$stt_provider" == "azure" || "$tts_provider" == "azure" ]]; then
+        [[ -z "${AZURE_SPEECH_KEY:-}" ]] && errors+=("AZURE_SPEECH_KEY (required when STT_PROVIDER or TTS_PROVIDER is azure)")
+        [[ -z "${AZURE_SPEECH_REGION:-}" ]] && errors+=("AZURE_SPEECH_REGION (required when STT_PROVIDER or TTS_PROVIDER is azure)")
+    fi
 
     # Encryption key validation (required in production, recommended in local)
     if [[ -z "${ENV_VAR_ENCRYPTION_KEY:-}" ]]; then
