@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-TTS gRPC Service supporting Piper, Kokoro, and ChatterBox providers.
+TTS gRPC Service supporting Piper, Kokoro, ChatterBox, Qwen3 and Azure providers.
 Provides a standardized gRPC interface for text-to-speech synthesis.
 """
 
@@ -18,7 +18,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tts_pb2
 import tts_pb2_grpc
 
-from providers import KokoroProvider, PiperProvider, ChatterBoxProvider, Qwen3Provider, TTSProvider
+from providers import (
+    KokoroProvider, PiperProvider, ChatterBoxProvider, Qwen3Provider,
+    AzureTTSProvider, TTSProvider,
+)
 
 DEFAULT_PROVIDER = 'piper'
 
@@ -39,7 +42,7 @@ class TTSEngine:
     """TTS Engine that manages provider selection and fallback."""
 
     # Values TTS_PROVIDER may take.
-    IMPLEMENTED_PROVIDERS = ('piper', 'kokoro', 'chatterbox', 'qwen3', 'auto')
+    IMPLEMENTED_PROVIDERS = ('piper', 'kokoro', 'chatterbox', 'qwen3', 'azure', 'auto')
     # Configurable elsewhere in the project but never implemented here. Listed
     # so the error says "not implemented" instead of "unknown", which would
     # send the operator hunting for a typo that isn't there.
@@ -102,6 +105,12 @@ class TTSEngine:
                 factories = [KokoroProvider]
             elif tts_provider == 'qwen3':
                 factories = [Qwen3Provider]
+            elif tts_provider == 'azure':
+                # A single entry on purpose: the fallback loop below only ever
+                # picks from this list, so a rejected key or an unreachable
+                # region surfaces as a failed request, not as another engine
+                # answering in its place.
+                factories = [AzureTTSProvider]
             else:
                 # `auto` only includes the providers the Dockerfile installs in
                 # `auto` mode (piper + kokoro). Other providers are not present
@@ -110,7 +119,7 @@ class TTSEngine:
 
             # Construct only the selected chain. Every provider's __init__
             # parses that provider's OWN environment (int()/float() over
-            # KOKORO_*, CHATTERBOX_*, QWEN3_*), so constructing all of them up
+            # KOKORO_*, CHATTERBOX_*, QWEN3_*, AZURE_TTS_*), so constructing all of them up
             # front let one unparseable value in a provider nobody asked for
             # raise here. TTS_PROVIDER=piper must not care that
             # CHATTERBOX_EXAGGERATION is a typo.

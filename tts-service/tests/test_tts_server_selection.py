@@ -19,6 +19,9 @@ generates it for the test run.
     cd tts-service && python -m pytest tests/test_tts_server_selection.py
 """
 
+import os
+
+import numpy as np
 import pytest
 
 import fakes
@@ -43,6 +46,7 @@ def engine(tts_server_module, monkeypatch, set_env):
             ("PiperProvider", "piper"),
             ("ChatterBoxProvider", "chatterbox"),
             ("Qwen3Provider", "qwen3"),
+            ("AzureTTSProvider", "azure"),
         ):
             replacement = overrides.get(
                 attr, fakes.counting_provider_class(name, record))
@@ -110,7 +114,7 @@ def test_an_unimplemented_provider_says_so_instead_of_unknown(engine, set_env):
     assert record == []
 
 
-@pytest.mark.parametrize("value", ["none", "off", "pipe", "Piper2", "true"])
+@pytest.mark.parametrize("value", ["none", "off", "pipe", "azur", "Piper2", "true"])
 def test_every_other_bogus_value_is_fatal_too(engine, set_env, value):
     module, install, record = engine
     set_env(TTS_PROVIDER=value)
@@ -123,7 +127,7 @@ def test_every_other_bogus_value_is_fatal_too(engine, set_env, value):
 def test_the_implemented_list_is_exactly_what_the_service_supports(engine):
     module, _, _ = engine
     assert module.TTSEngine.IMPLEMENTED_PROVIDERS == (
-        "piper", "kokoro", "chatterbox", "qwen3", "auto")
+        "piper", "kokoro", "chatterbox", "qwen3", "azure", "auto")
     assert module.TTSEngine.UNIMPLEMENTED_PROVIDERS == ("elevenlabs",)
 
 
@@ -134,6 +138,7 @@ def test_the_implemented_list_is_exactly_what_the_service_supports(engine):
 @pytest.mark.parametrize("value,expected", [
     ("piper", "piper"),
     ("PIPER", "piper"),
+    ("Azure", "azure"),
     ("kokoro", "kokoro"),
     ("chatterbox", "chatterbox"),
     ("qwen3", "qwen3"),
@@ -184,6 +189,74 @@ def test_a_provider_reporting_unavailable_leaves_the_engine_uninitialized(
 
 
 # ---------------------------------------------------------------------------
+# azure never degrades to a local provider
+# ---------------------------------------------------------------------------
+
+def test_azure_is_selected_alone_with_no_fallback(engine, set_env):
+    module, install, record = engine
+    set_env(TTS_PROVIDER="azure")
+    piper = fakes.StubProvider(name="piper")
+    eng = install(PiperProvider=lambda *a, **k: piper)
+
+    assert fakes.run(eng.initialize()) is True
+    assert eng.provider_name == "azure"
+    assert eng.fallback_provider is None
+    assert piper.initialize_calls == 0, "a local engine must not stand in for Azure"
+    assert record == ["azure"]
+
+
+def test_an_azure_configuration_error_is_fatal_and_never_becomes_piper(engine, set_env):
+    """The whole reason initialize() re-raises.
+
+    A missing key or region raises out of AzureTTSProvider.initialize().
+    Flattening that to `return False` would demote an operator error to
+    "provider not available".
+    """
+    module, install, record = engine
+    set_env(TTS_PROVIDER="azure")
+    piper = fakes.StubProvider(name="piper")
+    broken = fakes.StubProvider(
+        name="azure", init_error=ValueError("AZURE_SPEECH_KEY is not set"))
+    eng = install(AzureTTSProvider=lambda *a, **k: broken,
+                  PiperProvider=lambda *a, **k: piper)
+
+    with pytest.raises(ValueError, match="AZURE_SPEECH_KEY is not set"):
+        fakes.run(eng.initialize())
+
+    assert eng.provider is None
+    assert eng.initialized is False
+    assert piper.initialize_calls == 0
+
+
+def test_azure_without_its_sdk_leaves_the_engine_uninitialized(engine, set_env):
+    # An image built for another provider: is_available is False, which is not
+    # an exception. No local engine steps in, and serve() exits 1 (below).
+    module, install, record = engine
+    set_env(TTS_PROVIDER="azure")
+    piper = fakes.StubProvider(name="piper")
+    eng = install(AzureTTSProvider=lambda *a, **k: fakes.StubProvider(
+                      name="azure", available=False),
+                  PiperProvider=lambda *a, **k: piper)
+
+    assert fakes.run(eng.initialize()) is False
+    assert eng.provider is None
+    assert eng.provider_name == "none"
+    assert piper.initialize_calls == 0
+
+
+def test_a_broken_unselected_provider_does_not_crash_azure(engine, set_env):
+    module, install, record = engine
+    set_env(TTS_PROVIDER="azure")
+    exploding = fakes.exploding_provider_class("no torch")
+    eng = install(Qwen3Provider=exploding)
+
+    assert fakes.run(eng.initialize()) is True
+    assert eng.provider_name == "azure"
+    assert exploding.instantiations == 0
+    assert record == ["azure"], "azure must not drag the local providers into memory"
+
+
+# ---------------------------------------------------------------------------
 # a broken *unselected* provider must not take the service down
 # ---------------------------------------------------------------------------
 
@@ -208,6 +281,7 @@ def test_a_broken_unselected_provider_does_not_crash_the_service(engine, set_env
     ("kokoro", ["kokoro"]),
     ("chatterbox", ["chatterbox"]),
     ("qwen3", ["qwen3"]),
+    ("azure", ["azure"]),
     ("auto", ["piper", "kokoro"]),
 ])
 def test_only_the_selected_chain_is_ever_constructed(
@@ -284,6 +358,67 @@ def test_engine_refuses_to_synthesize_before_initialize(engine, set_env):
 
 
 # ---------------------------------------------------------------------------
+# the streaming contract the agent sees over gRPC, through the Azure provider
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def azure_on_fake_sdk(tts_server_module, monkeypatch, set_env):
+    """The real AzureTTSProvider behind the engine, on the fake Speech SDK."""
+    from providers import azure_provider
+
+    for name in [n for n in os.environ if n.startswith("AZURE_")]:
+        monkeypatch.delenv(name, raising=False)
+    sdk = fakes.FakeSpeechSDK()
+    monkeypatch.setattr(azure_provider, "speechsdk", sdk)
+    monkeypatch.setattr(azure_provider, "AZURE_SDK_AVAILABLE", True)
+    set_env(TTS_PROVIDER="azure", AZURE_SPEECH_KEY="fake-key-not-a-secret",
+            AZURE_SPEECH_REGION="westeurope", AZURE_TTS_MAX_CONCURRENCY="1")
+    return sdk
+
+
+def test_engine_stream_numbers_chunks_monotonically_and_flags_one_final(
+        engine, azure_on_fake_sdk):
+    """AudioChunk.chunk_index is what the agent orders frames by, and is_final
+    is what ends the utterance, so both come from the real provider here and
+    not from a stub."""
+    module, install, record = engine
+    azure_on_fake_sdk.default_payload = fakes.ramp_pcm(1200)  # 480 + 480 + 240
+    eng = install(AzureTTSProvider=module.AzureTTSProvider)
+
+    async def scenario():
+        assert await eng.initialize() is True
+        return [(len(data), is_final, index) async for data, is_final, index
+                in eng.synthesize_stream("Good morning", chunk_size=480)]
+
+    chunks = fakes.run(scenario())
+    assert eng.provider_name == "azure"
+    assert [index for _, _, index in chunks] == [0, 1, 2, 3]
+    assert [is_final for _, is_final, _ in chunks] == [False, False, False, True]
+    # bytes, not samples: 480 int16 samples is 960 bytes.
+    assert [size for size, _, _ in chunks] == [960, 960, 480, 0]
+
+
+def test_engine_synthesize_reports_24000_hz(engine, azure_on_fake_sdk):
+    """AudioChunk has no sample-rate field, and the agent plays at 24000."""
+    module, install, record = engine
+    azure_on_fake_sdk.default_payload = fakes.ramp_pcm(24000)  # exactly one second
+    eng = install(AzureTTSProvider=module.AzureTTSProvider)
+
+    async def scenario():
+        assert await eng.initialize() is True
+        return await eng.synthesize("Good morning")
+
+    audio_bytes, sample_rate, duration_ms = fakes.run(scenario())
+    assert sample_rate == 24000
+    assert len(audio_bytes) == 24000 * 2
+    assert duration_ms == 1000
+    # int16 round trip: float32 = n/32768 then *32767, so off by at most one.
+    recovered = np.frombuffer(audio_bytes, dtype=np.int16).astype(np.int32)
+    expected = np.frombuffer(fakes.ramp_pcm(24000), dtype=np.int16).astype(np.int32)
+    assert np.max(np.abs(recovered - expected)) <= 1
+
+
+# ---------------------------------------------------------------------------
 # serve(): a service that cannot synthesize must not stay up
 # ---------------------------------------------------------------------------
 
@@ -316,6 +451,20 @@ def test_serve_exits_1_when_the_provider_is_unavailable(engine, set_env, fake_gr
     assert excinfo.value.code == 1, "exit 0 reads as a clean shutdown"
     server, = fake_grpc.servers
     assert server.calls == [], "nothing may be registered, bound or started"
+
+
+def test_serve_exits_1_when_azure_was_not_built_into_the_image(engine, set_env, fake_grpc):
+    module, install, record = engine
+    set_env(TTS_PROVIDER="azure")
+    install(AzureTTSProvider=lambda *a, **k: fakes.StubProvider(
+        name="azure", available=False))
+
+    with pytest.raises(SystemExit) as excinfo:
+        fakes.run(module.serve())
+
+    assert excinfo.value.code == 1
+    server, = fake_grpc.servers
+    assert server.calls == []
 
 
 def test_serve_exits_1_when_the_provider_initializer_returns_false(engine, set_env, fake_grpc):
