@@ -31,6 +31,31 @@ validate_configuration() {
         errors+=("LIVEKIT_TURN_DOMAIN (required when LIVEKIT_TURN_ENABLED=true)")
     fi
 
+    # Speech providers. Both services treat an unsupported value as fatal and
+    # exit at startup, so an unusable setting has to be caught here. Otherwise
+    # it only shows up as a CrashLoopBackOff with no voice at all. The sets
+    # below mirror stt_server.py's KNOWN_PROVIDERS and tts_server.py's
+    # IMPLEMENTED_PROVIDERS; keep them in step.
+    # Compared exactly as written. The services would accept another case, but
+    # the image build and the init containers compare the raw value, so a
+    # capitalised name would pass here and then build an image for no provider
+    # at all.
+    local stt_provider="${STT_PROVIDER:-sherpa}"
+    local tts_provider="${TTS_PROVIDER:-piper}"
+
+    case "$stt_provider" in
+        sherpa|whisper) ;;
+        *) errors+=("STT_PROVIDER='${STT_PROVIDER}' is not a provider stt-service implements (expected: sherpa, whisper)") ;;
+    esac
+
+    case "$tts_provider" in
+        piper|kokoro|chatterbox|qwen3|auto) ;;
+        elevenlabs)
+            errors+=("TTS_PROVIDER=elevenlabs has no provider implementation in tts-service (expected: piper, kokoro, chatterbox, qwen3, auto)")
+            ;;
+        *) errors+=("TTS_PROVIDER='${TTS_PROVIDER}' is not a provider tts-service implements (expected: piper, kokoro, chatterbox, qwen3, auto)") ;;
+    esac
+
     # Encryption key validation (required in production, recommended in local)
     if [[ -z "${ENV_VAR_ENCRYPTION_KEY:-}" ]]; then
         if [[ "$NODE_ENV" == "production" ]]; then
@@ -45,7 +70,9 @@ validate_configuration() {
 
     # Report errors
     if [[ ${#errors[@]} -gt 0 ]]; then
-        error "Missing required environment variables:"
+        # Not only missing values: a variable can also be set to something no
+        # service implements.
+        error "Configuration problems found:"
         for var in "${errors[@]}"; do
             echo -e "   ${RED}${BULLET}${NC} $var"
         done

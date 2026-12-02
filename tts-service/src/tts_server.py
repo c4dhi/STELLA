@@ -20,9 +20,30 @@ import tts_pb2_grpc
 
 from providers import KokoroProvider, PiperProvider, ChatterBoxProvider, Qwen3Provider, TTSProvider
 
+DEFAULT_PROVIDER = 'piper'
+
+
+def configured_provider() -> str:
+    """The requested provider name, normalised.
+
+    Unset or empty means "not configured" and takes the default; any other
+    value has to name a provider this service implements. A trailing
+    ``# comment`` is tolerated because some env-file parsers (docker's
+    ``--env-file``, for one) pass it through as part of the value.
+    """
+    raw = os.getenv('TTS_PROVIDER') or ''
+    return raw.split('#', 1)[0].strip().lower() or DEFAULT_PROVIDER
+
 
 class TTSEngine:
     """TTS Engine that manages provider selection and fallback."""
+
+    # Values TTS_PROVIDER may take.
+    IMPLEMENTED_PROVIDERS = ('piper', 'kokoro', 'chatterbox', 'qwen3', 'auto')
+    # Configurable elsewhere in the project but never implemented here. Listed
+    # so the error says "not implemented" instead of "unknown", which would
+    # send the operator hunting for a typo that isn't there.
+    UNIMPLEMENTED_PROVIDERS = ('elevenlabs',)
 
     def __init__(self):
         self.provider: TTSProvider = None
@@ -50,37 +71,61 @@ class TTSEngine:
 
     async def initialize(self) -> bool:
         """Initialize TTS with provider selection based on TTS_PROVIDER env var."""
+        tts_provider = configured_provider()
+        print(f"[TTS Engine] TTS_PROVIDER={tts_provider}")
+
+        # Fatal, and raised before anything is constructed. An unrecognised
+        # value used to fall through to Piper, so a typo reported healthy and
+        # quietly spoke in the wrong voice, and the wrong thing got debugged.
+        if tts_provider not in self.IMPLEMENTED_PROVIDERS:
+            reason = ("has no provider implementation in this service"
+                      if tts_provider in self.UNIMPLEMENTED_PROVIDERS
+                      else "is not a known provider")
+            raise ValueError(
+                f"TTS_PROVIDER='{tts_provider}' {reason}. "
+                f"Expected one of: {', '.join(self.IMPLEMENTED_PROVIDERS)}"
+            )
+
         try:
-            tts_provider = os.getenv('TTS_PROVIDER', 'piper').lower()
-            print(f"[TTS Engine] TTS_PROVIDER={tts_provider}")
-
-            # Create providers. Each provider's deps are installed only when
-            # the image was built with --build-arg TTS_PROVIDER=<that one>,
-            # so providers other than the chosen one will report
-            # is_available=False and be skipped silently.
-            kokoro_provider = KokoroProvider()
-            piper_provider = PiperProvider()
-            chatterbox_provider = ChatterBoxProvider()
-            qwen3_provider = Qwen3Provider()
-
+            # Pick the provider CLASSES first and construct only those. Each
+            # provider's deps are installed only when the image was built with
+            # --build-arg TTS_PROVIDER=<that one>, so a provider the image was
+            # not built for reports is_available=False.
+            #
             # The ordering below is the *intended* preference; the actual
             # winner is whichever provider's deps the image was built with.
             if tts_provider == 'piper':
-                primary_providers = [piper_provider]
+                factories = [PiperProvider]
             elif tts_provider == 'chatterbox':
-                primary_providers = [chatterbox_provider]
+                factories = [ChatterBoxProvider]
             elif tts_provider == 'kokoro':
-                primary_providers = [kokoro_provider]
+                factories = [KokoroProvider]
             elif tts_provider == 'qwen3':
-                primary_providers = [qwen3_provider]
-            elif tts_provider == 'auto':
-                # Auto only includes the providers the Dockerfile installs
-                # in `auto` mode (piper + kokoro). Other providers are not
-                # present in an auto-built image.
-                primary_providers = [piper_provider, kokoro_provider]
+                factories = [Qwen3Provider]
             else:
-                # Default to Piper.
-                primary_providers = [piper_provider]
+                # `auto` only includes the providers the Dockerfile installs in
+                # `auto` mode (piper + kokoro). Other providers are not present
+                # in an auto-built image.
+                factories = [PiperProvider, KokoroProvider]
+
+            # Construct only the selected chain. Every provider's __init__
+            # parses that provider's OWN environment (int()/float() over
+            # KOKORO_*, CHATTERBOX_*, QWEN3_*), so constructing all of them up
+            # front let one unparseable value in a provider nobody asked for
+            # raise here. TTS_PROVIDER=piper must not care that
+            # CHATTERBOX_EXAGGERATION is a typo.
+            #
+            # The head of the chain is the requested provider and is
+            # constructed unguarded: its own bad configuration stays fatal.
+            # The tail is fallback-only, so a fallback that cannot even be
+            # constructed costs an optimization, not the service.
+            primary_providers = [factories[0]()]
+            for factory in factories[1:]:
+                try:
+                    primary_providers.append(factory())
+                except Exception as e:
+                    print(f"[TTS Engine] Fallback {factory.__name__} could not be "
+                          f"constructed (non-fatal): {e}")
 
             # Try to initialize providers in priority order
             for provider in primary_providers:
@@ -96,23 +141,36 @@ class TTSEngine:
                 else:
                     print(f"[TTS Engine] {provider.name} not available")
 
-            # Set up fallback provider
+            # Set up fallback provider. Best-effort on purpose, and the only
+            # place a raise is swallowed here: the requested provider is
+            # already running, so a fallback that cannot start costs an
+            # optimization, not the service.
             if self.provider:
                 for provider in primary_providers:
                     if provider != self.provider and provider.is_available:
-                        if await provider.initialize():
-                            self.fallback_provider = provider
-                            print(f"[TTS Engine] Fallback provider: {provider.name}")
-                            break
+                        try:
+                            if await provider.initialize():
+                                self.fallback_provider = provider
+                                print(f"[TTS Engine] Fallback provider: {provider.name}")
+                                break
+                        except Exception as e:
+                            print(f"[TTS Engine] Fallback {provider.name} "
+                                  f"initialization failed (non-fatal): {e}")
 
             self.initialized = self.provider is not None
             return self.initialized
 
-        except Exception as e:
-            print(f"[TTS Engine] Initialization error: {e}")
+        except Exception:
+            # Deliberately re-raised. Only the SELECTED provider can reach
+            # here: an unselected one is never constructed and a fallback's
+            # failure is caught above. The selected provider raising, out of
+            # its constructor or out of initialize(), reports a configuration
+            # it cannot serve at all. Flattening that to `return False` would
+            # demote an operator error to "provider not available".
+            print("[TTS Engine] Initialization error (fatal):")
             import traceback
             traceback.print_exc()
-            return False
+            raise
 
     async def synthesize(
         self,
@@ -402,12 +460,16 @@ async def serve():
 
     servicer = TextToSpeechServicer()
 
-    # Initialize TTS engine
+    # Initialize TTS engine. Fatal, as in stt_server.py: a service that cannot
+    # synthesize must not look like a clean shutdown to docker or kubernetes.
+    # Starting anyway produced a container that stays Up while every Synthesize
+    # aborts INTERNAL and GetCapabilities answers with an empty catalog, which
+    # the deploy UI renders as "no voice selection" instead of as the
+    # misconfiguration it is.
     if not await servicer.initialize():
         print("[TTS Service] CRITICAL: Failed to initialize TTS engine!")
-        print("[TTS Service] Server will start but synthesize requests will fail")
-    else:
-        servicer.engine.start_keepalive()
+        raise SystemExit(1)
+    servicer.engine.start_keepalive()
 
     tts_pb2_grpc.add_TextToSpeechServicer_to_server(servicer, server)
     server.add_insecure_port(f'[::]:{port}')

@@ -9,6 +9,9 @@ Supports:
 Provider selection via STT_PROVIDER environment variable:
 - 'sherpa' (default): Use Sherpa-ONNX
 - 'whisper': Use faster-whisper with Silero VAD
+
+An unrecognised value is fatal: silently running a different engine than the
+one that was configured means the wrong thing gets debugged.
 """
 import asyncio
 import grpc
@@ -25,6 +28,23 @@ import stt_pb2_grpc
 
 from providers import STTProvider, SherpaProvider, WhisperProvider
 
+# Every provider the service knows how to run. An STT_PROVIDER outside this set
+# is a configuration error, not a reason to quietly pick another engine.
+KNOWN_PROVIDERS = ('sherpa', 'whisper')
+DEFAULT_PROVIDER = 'sherpa'
+
+
+def configured_provider() -> str:
+    """The requested provider name, normalised.
+
+    Unset or empty means "not configured" and takes the default; a non-empty
+    value that is not a known provider is a typo and must be fatal. A trailing
+    ``# comment`` is tolerated because some env-file parsers (docker's
+    ``--env-file``, for one) pass it through as part of the value.
+    """
+    raw = os.getenv('STT_PROVIDER') or ''
+    return raw.split('#', 1)[0].strip().lower() or DEFAULT_PROVIDER
+
 
 class STTEngine:
     """STT Engine with provider selection and fallback."""
@@ -37,20 +57,38 @@ class STTEngine:
 
     async def initialize(self) -> bool:
         """Initialize STT engine with configured provider."""
-        stt_provider_env = os.getenv('STT_PROVIDER', 'sherpa').lower()
+        stt_provider_env = configured_provider()
         print(f"[STT Engine] STT_PROVIDER={stt_provider_env}")
 
-        # Create provider instances
-        sherpa = SherpaProvider()
-        whisper = WhisperProvider()
+        if stt_provider_env not in KNOWN_PROVIDERS:
+            print(f"[STT Engine] FATAL: unknown STT_PROVIDER='{stt_provider_env}'. "
+                  f"Valid values: {'|'.join(KNOWN_PROVIDERS)}")
+            raise SystemExit(1)
 
-        # Determine priority order based on STT_PROVIDER
+        # Determine priority order based on STT_PROVIDER. Classes, not
+        # instances: only the selected chain is ever constructed (below).
         if stt_provider_env == 'whisper':
-            providers = [whisper, sherpa]
+            factories = [WhisperProvider, SherpaProvider]
             print("[STT Engine] Priority: whisper -> sherpa (fallback)")
         else:
-            providers = [sherpa, whisper]
+            factories = [SherpaProvider, WhisperProvider]
             print("[STT Engine] Priority: sherpa -> whisper (fallback)")
+
+        # Every provider's __init__ parses that provider's OWN environment
+        # (float()/int() over SHERPA_*, WHISPER_*, VAD_*), so an unparseable
+        # value raises out of the constructor. The head of the chain is the
+        # requested provider and is constructed unguarded: its own bad
+        # configuration stays fatal. The tail exists only as a fallback, so one
+        # bad SHERPA_* value must not take down a service that was asked for
+        # whisper and could serve it. The fallback's initialize() below
+        # already follows the same rule.
+        providers = [factories[0]()]
+        for factory in factories[1:]:
+            try:
+                providers.append(factory())
+            except Exception as e:
+                print(f"[STT Engine] Fallback {factory.__name__} could not be "
+                      f"constructed (non-fatal): {e}")
 
         # Initialize primary provider
         for provider in providers:
@@ -156,8 +194,7 @@ class SpeechToTextServicer(stt_pb2_grpc.SpeechToTextServicer):
                 # Initialize session on first chunk
                 if session is None:
                     if not self.engine.provider:
-                        print("[STT Service] ERROR: No provider available")
-                        return
+                        raise RuntimeError("no STT provider is available")
 
                     session = self.engine.provider.create_session(
                         session_id=chunk.session_id,
@@ -165,8 +202,9 @@ class SpeechToTextServicer(stt_pb2_grpc.SpeechToTextServicer):
                     )
 
                     if not session:
-                        print("[STT Service] ERROR: Failed to create session")
-                        return
+                        raise RuntimeError(
+                            f"{self.engine.provider_name} could not create a session"
+                        )
 
                     print(f"[STT Service] New session: {chunk.session_id}, "
                           f"participant: {chunk.participant_id}, "
@@ -196,6 +234,12 @@ class SpeechToTextServicer(stt_pb2_grpc.SpeechToTextServicer):
             print(f"[STT Service] Stream error: {e}")
             import traceback
             traceback.print_exc()
+            # FAIL the RPC. Returning instead would end the stream with
+            # StatusCode.OK, which the agent SDK reads as "the audio source
+            # ended": it resets its retry counter and reconnects, so a provider
+            # that fails on every chunk would reconnect forever, with the cause
+            # visible only in this log and every utterance left unanswered.
+            await context.abort(grpc.StatusCode.INTERNAL, f"STT stream failed: {e}")
 
         finally:
             if session:
@@ -253,7 +297,9 @@ async def serve():
     engine = STTEngine()
     if not await engine.initialize():
         print("[STT Service] CRITICAL: Engine initialization failed!")
-        return
+        # Exit non-zero: a service that cannot transcribe must not look like a
+        # clean shutdown to docker or kubernetes.
+        raise SystemExit(1)
 
     # Create gRPC server
     server = grpc.aio.server(
@@ -285,7 +331,7 @@ if __name__ == '__main__':
     print("STT gRPC Service - Multi-Provider Architecture")
     print("=" * 60)
     print(f"Environment:")
-    print(f"  STT_PROVIDER: {os.getenv('STT_PROVIDER', 'sherpa')}")
+    print(f"  STT_PROVIDER: {configured_provider()}")
     print(f"  WHISPER_MODEL: {os.getenv('WHISPER_MODEL', 'large-v3')}")
     print(f"  WHISPER_DEVICE: {os.getenv('WHISPER_DEVICE', 'cuda')}")
     print(f"  ONNX_PROVIDER: {os.getenv('ONNX_PROVIDER', 'CPUExecutionProvider')}")

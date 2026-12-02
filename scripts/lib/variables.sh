@@ -105,6 +105,8 @@ get_var_metadata() {
         ELEVENLABS_API_KEY)    echo "ai_apis|password|optional|||ElevenLabs API key (for premium TTS)||" ;;
 
         # --- STT ---
+        # Must stay in step with stt_server.py's KNOWN_PROVIDERS: an
+        # STT_PROVIDER outside that set is fatal at pod start, not a fallback.
         STT_PROVIDER)          echo "stt|select|optional|sherpa|whisper|Speech-to-text engine|sherpa,whisper|" ;;
         WHISPER_MODEL)         echo "stt|select|optional|base.en|large-v3|Whisper model size|tiny.en,base.en,small.en,medium.en,tiny,base,small,medium,large-v3|" ;;
         WHISPER_DEVICE)        echo "stt|select|optional|cpu|cuda|Whisper compute device|cpu,cuda|" ;;
@@ -124,7 +126,11 @@ get_var_metadata() {
         STT_DECODE_DIAGNOSTICS) echo "stt|text|optional|0|0|Extra GPU decodes for STT metrics: 0 or 1||" ;;
 
         # --- TTS ---
-        TTS_PROVIDER)          echo "tts|select|optional|piper|kokoro|Text-to-speech engine|piper,kokoro,chatterbox,qwen3,elevenlabs,auto|" ;;
+        # Must stay in step with tts_server.py's IMPLEMENTED_PROVIDERS. Note
+        # what is NOT here: `elevenlabs` has no provider implementation in
+        # tts-service, and selecting it is fatal at startup, not a fallback to
+        # Piper, so the picker must not offer it.
+        TTS_PROVIDER)          echo "tts|select|optional|piper|kokoro|Text-to-speech engine|piper,kokoro,chatterbox,qwen3,auto|" ;;
         ELEVENLABS_VOICE_ID)   echo "tts|text|optional|Xb7hH8MSUJpSbSDYk0k2|Xb7hH8MSUJpSbSDYk0k2|ElevenLabs voice ID||" ;;
         ELEVENLABS_MODEL_ID)   echo "tts|text|optional|eleven_turbo_v2_5|eleven_turbo_v2_5|ElevenLabs model||" ;;
         ELEVENLABS_STABILITY)  echo "tts|text|optional|0.5|0.5|Voice stability (0-1)||" ;;
@@ -433,8 +439,11 @@ get_option_description() {
         TTS_PROVIDER:kokoro)     echo "Fast local TTS (50-100ms, GPU-accelerated)" ;;
         TTS_PROVIDER:chatterbox) echo "Local multilingual TTS (EN/DE, GPU recommended)" ;;
         TTS_PROVIDER:qwen3)      echo "Real-time Qwen3-TTS via faster-qwen3-tts (GPU required; Apache-2.0 weights, 156ms TTFA on 4090)" ;;
-        TTS_PROVIDER:elevenlabs) echo "Premium cloud TTS (best quality, costs apply)" ;;
         TTS_PROVIDER:auto)       echo "Automatic fallback chain" ;;
+        # Not offered above. Only ever rendered for an existing .env that still
+        # says elevenlabs, which the picker carries over instead of silently
+        # rewriting. The description is the warning that it must be changed.
+        TTS_PROVIDER:elevenlabs) echo "NOT IMPLEMENTED - tts-service refuses to start on this value" ;;
 
         # Whisper models
         WHISPER_MODEL:tiny.en)   echo "Fastest, English only (~75MB)" ;;
