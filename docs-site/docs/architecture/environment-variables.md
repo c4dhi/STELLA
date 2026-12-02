@@ -120,7 +120,7 @@ Configure the speech recognition provider and settings.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `STT_PROVIDER` | No | `sherpa` | STT provider: `sherpa` (lightweight CPU) or `whisper` (GPU-accelerated, best accuracy) |
+| `STT_PROVIDER` | No | `sherpa` | STT provider: `sherpa` (lightweight CPU), `whisper` (GPU-accelerated, best accuracy) or `azure` (Azure AI Speech, cloud). Any other value stops the service at startup |
 
 <details>
 <summary><strong>Whisper Configuration</strong></summary>
@@ -134,6 +134,23 @@ These settings only apply when `STT_PROVIDER=whisper`:
 | `WHISPER_COMPUTE_TYPE` | No | `int8` | Quantization type: `float16`, `int8`, `int8_float16` |
 | `WHISPER_BEAM_SIZE` | No | `5` | Beam search width. Higher = more accurate but slower |
 | `WHISPER_LANGUAGE` | No | (auto-detect) | Force specific language code (e.g., `en`, `de`, `fr`) for the whole STT service. Empty for auto-detection. To fix a *single* agent's language, set `STELLA_LANGUAGE` on that agent instead — it pins transcription per session without affecting other agents |
+
+</details>
+
+<details>
+<summary><strong>Azure AI Speech Configuration</strong></summary>
+
+These settings only apply when `STT_PROVIDER=azure`. See [Azure AI Speech](../deployment/azure-speech) for what they do and for the image build.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `AZURE_SPEECH_KEY` | **Yes** | - | Key of your own Azure AI Speech resource. Shared with `TTS_PROVIDER=azure` |
+| `AZURE_SPEECH_REGION` | **Yes** | - | Azure region of that resource, e.g. `westeurope`. Shared with `TTS_PROVIDER=azure` |
+| `AZURE_SPEECH_LOCALE_MAP` | No | `de=de-DE,en=en-US,fr=fr-FR,it=it-IT` | Recognition locale per language an agent declares for its session |
+| `AZURE_STT_LOCALE` | No | (empty) | The one locale for sessions that declare no language. Empty: such a session's stream fails |
+| `AZURE_STT_FLUSH_BUDGET_MS` | No | `300` | How long the end of a turn waits for Azure's final transcript (ms) |
+| `AZURE_STT_CONFIDENCE_FLOOR` | No | `0.30` | A final transcript below this, of which nothing was shown yet, is dropped as noise |
+| `AZURE_STT_PROFANITY` | No | `raw` | `raw`, `masked` or `removed` |
 
 </details>
 
@@ -171,7 +188,7 @@ Configure the speech synthesis provider and settings.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `TTS_PROVIDER` | No | `piper` | TTS provider: `piper` (fast local CPU), `kokoro` (fast local GPU), `chatterbox` (multilingual), `elevenlabs` (best quality), or `auto` (fallback chain) |
+| `TTS_PROVIDER` | No | `piper` | TTS provider: `piper` (fast local CPU), `kokoro` (fast local GPU), `chatterbox` (multilingual), `azure` (Azure AI Speech, cloud), `elevenlabs` (best quality), or `auto` (fallback chain) |
 
 **Provider Comparison:**
 
@@ -180,6 +197,7 @@ Configure the speech synthesis provider and settings.
 | `piper` | 30-80ms | Good | Free | CPU-only, lowest latency |
 | `kokoro` | 50-100ms | Good | Free | GPU-accelerated |
 | `chatterbox` | 100-200ms | Good | Free | Multilingual |
+| `azure` | 100-200ms | Excellent | Paid | Cloud, neural voices in many languages, no GPU |
 | `elevenlabs` | 200-300ms | Excellent | Paid | Best voice quality |
 | `auto` | Varies | Varies | Mixed | Fallback: piper → chatterbox → kokoro |
 
@@ -193,6 +211,23 @@ These settings only apply when `TTS_PROVIDER=elevenlabs`:
 | `ELEVENLABS_API_KEY` | **Yes** | - | ElevenLabs API key |
 | `ELEVENLABS_VOICE_ID` | No | `Xb7hH8MSUJpSbSDYk0k2` | Voice ID from ElevenLabs |
 | `ELEVENLABS_MODEL_ID` | No | `eleven_turbo_v2_5` | Model ID. `eleven_turbo_v2_5` offers best latency |
+
+</details>
+
+<details>
+<summary><strong>Azure AI Speech Configuration</strong></summary>
+
+These settings only apply when `TTS_PROVIDER=azure`. See [Azure AI Speech](../deployment/azure-speech) for what they do and for the image build.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `AZURE_SPEECH_KEY` | **Yes** | - | Key of your own Azure AI Speech resource. Shared with `STT_PROVIDER=azure` |
+| `AZURE_SPEECH_REGION` | **Yes** | - | Azure region of that resource, e.g. `westeurope`. Shared with `STT_PROVIDER=azure` |
+| `AZURE_TTS_LANGUAGE` | No | `en` | Language of a sentence that names none. Needs a voice in the default map |
+| `AZURE_TTS_VOICE_GENDER` | No | `female` | `female` or `male`: which voice map is the default |
+| `AZURE_TTS_VOICE_FEMALE` | No | `de=de-DE-KatjaNeural,en=en-US-JennyNeural,fr=fr-FR-DeniseNeural,it=it-IT-ElsaNeural` | Female voice per language |
+| `AZURE_TTS_VOICE_MALE` | No | `de=de-DE-ConradNeural,en=en-US-GuyNeural,fr=fr-FR-HenriNeural,it=it-IT-DiegoNeural` | Male voice per language |
+| `AZURE_TTS_MAX_CONCURRENCY` | No | `4` | Sentences that may be synthesised at once |
 
 </details>
 
