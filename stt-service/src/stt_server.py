@@ -230,6 +230,13 @@ class SpeechToTextServicer(stt_pb2_grpc.SpeechToTextServicer):
                 for event in events:
                     yield event
 
+            # The request iterator ended: the agent's audio source stopped (a
+            # hang-up, or the agent shutting down). An utterance still in
+            # progress is resolved here instead of being dropped.
+            if session:
+                for event in await asyncio.to_thread(session.finalize):
+                    yield event
+
         except Exception as e:
             print(f"[STT Service] Stream error: {e}")
             import traceback
@@ -244,6 +251,13 @@ class SpeechToTextServicer(stt_pb2_grpc.SpeechToTextServicer):
         finally:
             if session:
                 print(f"[STT Service] Session ended: {session.session_id}")
+                # Runs on every exit, including a failed or cancelled stream.
+                # A close() that raises must not replace the stream's own
+                # outcome, so it is reported and swallowed.
+                try:
+                    session.close()
+                except Exception as e:
+                    print(f"[STT Service] Session close failed: {e}")
 
     async def HealthCheck(self, request, context):
         """Health check endpoint."""

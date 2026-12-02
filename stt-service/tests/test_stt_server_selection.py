@@ -285,6 +285,12 @@ class _Session:
     def set_language_hint(self, language):
         self.hints.append(language)
 
+    def finalize(self):
+        return []
+
+    def close(self):
+        return None
+
 
 def _engine_with(session):
     engine = stt_server.STTEngine()

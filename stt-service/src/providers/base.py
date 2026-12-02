@@ -40,6 +40,29 @@ class STTSession(ABC):
         """
         return None
 
+    def finalize(self) -> List[stt_pb2.TranscriptEvent]:
+        """Resolve the utterance in progress because the audio stream ended.
+
+        Called once, after the request iterator completes and before
+        :meth:`close`. The agent ends the iterator when its audio source stops
+        (a hang-up, or the agent shutting down), so whatever the session still
+        holds for an open utterance has to be emitted here or it is lost.
+
+        Runs off the event loop, like :meth:`process_audio`. The default
+        returns nothing: a session that keeps an utterance open across chunks
+        overrides this.
+        """
+        return []
+
+    def close(self) -> None:
+        """Release resources held by the session (no-op by default).
+
+        Called once, when the stream is over, whether it ended cleanly, failed
+        or was cancelled. Sessions that hold a connection or a thread override
+        this.
+        """
+        return None
+
 
 class STTProvider(ABC):
     """Abstract base class for STT providers.
