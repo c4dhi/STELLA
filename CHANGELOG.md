@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An AI client can now set up the whole public agent over MCP.** `projects_public_update` takes the single plan (`planTemplateId`), the public agent's own env vars (`envVars`, `removeEnvVarKeys`) and when the link expires (`expiresAt`), and `agentConfigurationId` now also stores that configuration's pipeline settings, as the web setup does. Env var values are write-only: no tool returns them and the MCP audit log redacts them. Values still pass through the chat, as with `env_var_templates_update`, until #1078 settles another way in.
 - **An AI client can pick an agent's voice and language for one deploy.** `agents_deploy` takes `envVars` with the everyday settings the agent type declares, such as `TTS_VOICE` and `STELLA_LANGUAGE`, and refuses secrets, required variables and undeclared names, which still go in an env var template. The new `tts_voices_list` lists the voices and languages the TTS provider offers.
 
+### Changed
+
+- **One tab icon for the app and the docs.** Both now show the STELLA sphere from the landing page in every browser tab and bookmark, in light and dark browsers. On an iPhone or iPad home screen it is the sphere on a dark square. Before, the app and the docs each had a different icon ([#857](https://github.com/c4dhi/STELLA/issues/857))
+
 ### Fixed
 
 - **GPU services keep the GPU when the server's system manager reloads.** The deploy script now runs the NVIDIA Container Toolkit in CDI mode with a fixed device list, instead of legacy mode, where a `systemctl daemon-reload` (unattended-upgrades runs one) took the GPU away from the STT and TTS pods until they restarted. Where the device list can't be written (some drivers crash `nvidia-ctk cdi generate`), it stays in legacy mode and says so. See *GPU gone from running pods* in the production deployment docs.
