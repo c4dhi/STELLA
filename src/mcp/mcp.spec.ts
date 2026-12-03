@@ -804,6 +804,8 @@ function setup() {
       access,
       config as any,
       metrics as any,
+      plans as any,
+      configurations as any,
     ),
     new SessionsTools(
       sessions as any,
@@ -1644,9 +1646,9 @@ describe('One shape for every tool', () => {
       const keys = Object.keys(t.inputSchema.properties ?? {});
       // projects_public_update is a public-setup write, not a plain field
       // update: like agents_deploy, it carries several reference ids
-      // (agent type, configuration, persona, env var template) besides the
-      // project id itself.
-      const expectedIds = t.name === 'projects_public_update' ? 5 : 1;
+      // (agent type, configuration, persona, env var template, plan template)
+      // besides the project id itself.
+      const expectedIds = t.name === 'projects_public_update' ? 6 : 1;
       expect({
         tool: t.name,
         changes: keys.includes('changes'),
@@ -1854,6 +1856,16 @@ describe('summarizeToolArgs', () => {
     });
     expect(summary.name).toBe('Keys');
     expect(summary.variables).toBe('[redacted]');
+  });
+
+  it('redacts an envVars object whole, as projects_public_update sends it (#229)', () => {
+    const summary = summarizeToolArgs({
+      projectId: 'p1',
+      envVars: { DATABASE_URL: 'postgres://u:p@host/db', TTS_VOICE: 'alba' },
+      removeEnvVarKeys: ['OLD'],
+    });
+    expect(summary.envVars).toBe('[redacted]');
+    expect(summary.removeEnvVarKeys).toEqual(['OLD']);
   });
 });
 
@@ -2320,6 +2332,121 @@ describe('MCP project tools', () => {
       name: 'Public agent',
       envVarTemplateId,
       connectorBindings: [{ connectorId, slot: 'elias' }],
+    });
+  });
+
+  describe('projects_public_update: plan, pipeline settings, env vars and expiry (#229)', () => {
+    const planTemplateId = 'd1e7b8e6-6c1a-4e4f-9d37-0e6f3c1b2a88';
+    const agentConfigurationId = 'a1e7b8e6-6c1a-4e4f-9d37-0e6f3c1b2a44';
+
+    it('stores the plan template as the plan, checked as plan_templates_get checks it, and removes it with null', async () => {
+      const { factory, projects, plans, tool } = setup();
+      plans.findOne.mockResolvedValueOnce({ id: planTemplateId, content: { states: [{ id: 'chosen' }] } } as any);
+      const set: any = await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, planTemplateId },
+        READ_WRITE,
+      );
+      expect(set.isError).toBeFalsy();
+      expect(plans.findOne).toHaveBeenCalledWith(planTemplateId, 'u1');
+      const [, setDto] = projects.updatePublicConfig.mock.calls[0] as any[];
+      expect(setDto.agentConfig.plan).toEqual({ states: [{ id: 'chosen' }] });
+      expect(setDto.agentConfig.name).toBe('Public agent');
+
+      await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, planTemplateId: null },
+        READ_WRITE,
+      );
+      const [, clearDto] = projects.updatePublicConfig.mock.calls[1] as any[];
+      expect(clearDto.agentConfig.plan).toBeUndefined();
+    });
+
+    it('refuses a single plan together with companion mode', async () => {
+      const { factory, projects, tool } = setup();
+      const both: any = await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, planTemplateId, mode: 'companion' },
+        READ_WRITE,
+      );
+      expect(parse(both).error.status).toBe(400);
+      expect(projects.updatePublicConfig).not.toHaveBeenCalled();
+    });
+
+    it("stores a configuration's pipeline settings next to its id, as the web setup does", async () => {
+      const { factory, projects, configurations, tool } = setup();
+      configurations.findOne.mockResolvedValueOnce({
+        id: agentConfigurationId,
+        configuration: { nodes: { prompt: 'chosen-config' } },
+      } as any);
+      await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, agentConfigurationId },
+        READ_WRITE,
+      );
+      expect(configurations.findOne).toHaveBeenCalledWith(agentConfigurationId, 'u1');
+      const [, dto] = projects.updatePublicConfig.mock.calls[0] as any[];
+      expect(dto.agentConfig.agentConfigurationId).toBe(agentConfigurationId);
+      expect(dto.agentConfig.pipelineConfig).toEqual({ nodes: { prompt: 'chosen-config' } });
+    });
+
+    it('merges env vars by name, keeps untouched secrets, and never returns a value', async () => {
+      const { factory, projects, tool } = setup();
+      const result: any = await factory.run(
+        tool('projects_public_update'),
+        {
+          projectId: 'p1',
+          isPublic: true,
+          envVars: { TTS_VOICE: 'alba-new-voice' },
+          removeEnvVarKeys: ['NOT_THERE'],
+        },
+        READ_WRITE,
+      );
+      expect(result.isError).toBeFalsy();
+      const [, dto] = projects.updatePublicConfig.mock.calls[0] as any[];
+      expect(dto.agentConfig.envVars).toEqual({
+        OPENAI_API_KEY: 'sk-super-secret',
+        TTS_VOICE: 'alba-new-voice',
+      });
+      const text = JSON.stringify(result);
+      expect(text).not.toContain('alba-new-voice');
+      expect(text).not.toContain('sk-super-secret');
+
+      await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, removeEnvVarKeys: ['OPENAI_API_KEY'] },
+        READ_WRITE,
+      );
+      const [, removeDto] = projects.updatePublicConfig.mock.calls[1] as any[];
+      expect(removeDto.agentConfig.envVars).toBeUndefined();
+    });
+
+    it('sets and clears expiresAt, and refuses a time that is not ISO 8601', async () => {
+      const { factory, projects, tool } = setup();
+      await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, expiresAt: '2026-12-31T23:00:00Z' },
+        READ_WRITE,
+      );
+      const [, setDto] = projects.updatePublicConfig.mock.calls[0] as any[];
+      expect(setDto.expiresAt).toBe('2026-12-31T23:00:00Z');
+      expect(setDto.agentConfig).toBeUndefined();
+
+      await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, expiresAt: null },
+        READ_WRITE,
+      );
+      const [, clearDto] = projects.updatePublicConfig.mock.calls[1] as any[];
+      expect(clearDto.expiresAt).toBeNull();
+
+      const bad: any = await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, expiresAt: 'next friday' },
+        READ_WRITE,
+      );
+      expect(bad.isError).toBe(true);
+      expect(projects.updatePublicConfig).toHaveBeenCalledTimes(2);
     });
   });
 
