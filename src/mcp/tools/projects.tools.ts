@@ -22,6 +22,10 @@ import {
 
 const projectId = idArg('project', 'projects_list');
 const userId = idArg('user', 'project_collaborators_list');
+const projectInvitationId = idArg(
+  'project invitation',
+  'project_collaborators_list (pendingInvitations[].invitationId) or user_messages_list (metadata.invitationId)',
+);
 
 // Same shape as agents_deploy's connectorBindings: raw config and env var
 // values never come in over MCP, only ids.
@@ -473,6 +477,54 @@ export class ProjectsTools implements McpToolProvider {
               ctx.auth.user.userId,
             )),
           };
+        },
+      }),
+      defineTool({
+        name: 'project_invitations_cancel',
+        title: 'Cancel a project invitation',
+        description:
+          "Withdraw a pending invitation to collaborate on a project, and the invitee's inbox message about it. " +
+          'Only the project owner can cancel.',
+        scope: 'mcp:write',
+        input: { invitationId: projectInvitationId },
+        annotations: DELETES,
+        handler: async ({ invitationId }, ctx) => {
+          await this.collaborators.cancelInvitation(
+            invitationId,
+            ctx.auth.user.userId,
+          );
+          return { cancelled: true, id: invitationId };
+        },
+      }),
+      defineTool({
+        name: 'project_invitations_accept',
+        title: 'Accept a project invitation',
+        description:
+          'Accept a pending invitation sent to the caller and become a collaborator on the project; it shows ' +
+          'up in projects_list at once.',
+        scope: 'mcp:write',
+        input: { invitationId: projectInvitationId },
+        annotations: { ...UPDATES, destructiveHint: false, idempotentHint: false },
+        handler: async ({ invitationId }, ctx) => ({
+          ...(await this.collaborators.acceptInvitation(
+            invitationId,
+            ctx.auth.user.userId,
+          )),
+        }),
+      }),
+      defineTool({
+        name: 'project_invitations_decline',
+        title: 'Decline a project invitation',
+        description: 'Decline a pending invitation sent to the caller.',
+        scope: 'mcp:write',
+        input: { invitationId: projectInvitationId },
+        annotations: ENDS,
+        handler: async ({ invitationId }, ctx) => {
+          await this.collaborators.declineInvitation(
+            invitationId,
+            ctx.auth.user.userId,
+          );
+          return { declined: true, id: invitationId };
         },
       }),
       defineTool({
