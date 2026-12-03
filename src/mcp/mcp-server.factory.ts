@@ -35,6 +35,9 @@ const INSTRUCTIONS = [
   'Every write returns the resulting object as the matching _get shows it, so there is no need to fetch it again.',
   'A failed call returns { error: { status, message } }; 404 also means the user has no access to it.',
   'platform_settings_get and platform_settings_update are listed only to system admins.',
+  'whoami returns toolCount, how many tools this connection should list. If your own tool list has a different',
+  'number, it is out of date (STELLA was updated since you connected): tell the user to reconnect the STELLA',
+  'connector in their app, rather than saying a tool or feature does not exist.',
 ].join(' ');
 
 // The same settings as the global pipe in main.ts.
@@ -126,6 +129,7 @@ export class McpServerFactory {
       auth,
       validate: (dto, value) =>
         validationPipe.transform(value ?? {}, { type: 'body', metatype: dto }),
+      visibleToolCount: this.toolNamesFor(auth).length,
     };
     try {
       // Tools a token cannot use are not listed, but a client may still call one by name.

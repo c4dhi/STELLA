@@ -46,6 +46,10 @@ claude mcp add --transport http stella https://backend.stella.example.org/mcp \
 
 A token sent in the address (`?token=`) is refused.
 
+### After an update: reconnect
+
+Apps such as claude.ai keep the tool list they got when they connected, so a tool added in a newer STELLA version doesn't show up until the connector is reconnected. Starting a new chat is not enough. `whoami` reports `serverVersion` and `toolCount`, and the assistant is told to suggest reconnecting when its own list has a different number of tools. To reconnect in Claude, open **Settings → Connectors**, then disconnect Stella and connect it again.
+
 ## Scopes: read and read/write
 
 Every connection has one of two access levels, chosen when you sign in or create the token:

@@ -5,6 +5,7 @@ import { LiveKitService } from './livekit/livekit.service.js';
 import { AgentImageService } from './agent-image/agent-image.service.js';
 import * as os from 'os';
 
+import { stellaVersion } from './common/stella-version.js';
 @Controller()
 export class AppController {
   constructor(
@@ -33,9 +34,7 @@ export class AppController {
   @Get('version')
   version() {
     return {
-      // Set from the deployment manifest by deploy.sh: <semver>-<run>-g<sha>.
-      // 'dev' means the service is running outside a scripted deploy.
-      version: process.env.STELLA_VERSION || 'dev',
+      version: stellaVersion(),
       service: 'session-management-server',
     };
   }
