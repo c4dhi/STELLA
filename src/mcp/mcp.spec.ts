@@ -1876,6 +1876,17 @@ describe('summarizeToolArgs', () => {
     expect(summary.name).toBe('Keys');
     expect(summary.variables).toBe('[redacted]');
   });
+
+  it("redacts connector_tools_call's arguments whole, whatever their keys (#234)", () => {
+    const summary = summarizeToolArgs({
+      connectorId: 'c1',
+      tool: 'search',
+      arguments: { query: 'patient Jane Doe, born 1950', url: 'https://x.test/?k=v' },
+    });
+    expect(summary.connectorId).toBe('c1');
+    expect(summary.tool).toBe('search');
+    expect(summary.arguments).toBe('[redacted]');
+  });
 });
 
 describe('McpBearerGuard', () => {
