@@ -3041,27 +3041,56 @@ describe('MCP delete tools (each follows its REST route, #236)', () => {
     }
   });
 
-  it('delete a project or session only in a project of the caller, an admin included, as REST does', async () => {
-    const { factory, tool, projects, sessions, audit } = setup();
+  it('delete a session only in a project of the caller, an admin included, as REST does', async () => {
+    const { factory, tool, sessions, audit } = setup();
     for (const auth of [READ_WRITE, ADMIN_RW]) {
-      const otherProject: any = await factory.run(
-        tool('projects_delete'),
-        { projectId: 'p2' },
-        auth,
-      );
-      expect(parse(otherProject).error.status).toBe(404);
-      const otherSession: any = await factory.run(
+      const other: any = await factory.run(
         tool('sessions_delete'),
         { sessionId: 's2' },
         auth,
       );
-      expect(parse(otherSession).error.status).toBe(404);
+      expect(parse(other).error.status).toBe(404);
     }
-    expect(projects.remove).not.toHaveBeenCalled();
     expect(sessions.delete).not.toHaveBeenCalled();
-    expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ tool: 'projects_delete', success: false }),
+    const own: any = await factory.run(
+      tool('sessions_delete'),
+      { sessionId: 's1' },
+      READ_WRITE,
     );
+    expect(own.isError).toBeFalsy();
+    expect(sessions.delete).toHaveBeenCalledWith('s1');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: 'sessions_delete', success: false }),
+    );
+  });
+
+  it('delete a project only as its owner or a system admin, narrower than REST on purpose', async () => {
+    const { factory, tool, projects } = setup();
+    const COLLABORATOR_RW: McpAuthContext = {
+      ...READ_WRITE,
+      user: {
+        ...USER,
+        projectIds: ['p1', 'p3'],
+        projectRoles: { p1: 'OWNER', p3: 'MEMBER' },
+      } as any,
+    };
+    const collaborator: any = await factory.run(
+      tool('projects_delete'),
+      { projectId: 'p3' },
+      COLLABORATOR_RW,
+    );
+    expect(parse(collaborator).error.status).toBe(403);
+    const stranger: any = await factory.run(
+      tool('projects_delete'),
+      { projectId: 'p2' },
+      READ_WRITE,
+    );
+    expect(parse(stranger).error.status).toBe(404);
+    expect(projects.remove).not.toHaveBeenCalled();
+    await factory.run(tool('projects_delete'), { projectId: 'p1' }, READ_WRITE);
+    expect(projects.remove).toHaveBeenCalledWith('p1');
+    await factory.run(tool('projects_delete'), { projectId: 'p2' }, ADMIN_RW);
+    expect(projects.remove).toHaveBeenCalledWith('p2');
   });
 
   it('pass the caller, not admin rights, to the owned-row deletes', async () => {
@@ -3099,7 +3128,7 @@ describe('MCP delete tools (each follows its REST route, #236)', () => {
     );
   });
 
-  it('delete a project the admin is a member of', async () => {
+  it('delete a project, as the admin', async () => {
     const { factory, tool, projects } = setup();
     const result: any = await factory.run(
       tool('projects_delete'),

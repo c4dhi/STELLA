@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import { ResourceAccessService } from '../../auth/resource-access.service.js';
@@ -479,14 +479,23 @@ export class ProjectsTools implements McpToolProvider {
         name: 'projects_delete',
         title: 'Delete a project',
         description:
-          'Delete a project the user is a member of, as in the app, where any member can, not only the owner. ' +
-          'Closes its live sessions and stops every running agent in it first, then removes it and ' +
-          'everything under it: sessions, invitations, collaborators.',
+          "Delete a project the user owns; a system admin can delete any. Collaborators can't (narrower than " +
+          'the app today, on purpose). Closes its live sessions and stops every running agent in it first, ' +
+          'then removes it and everything under it: sessions, invitations, collaborators.',
         scope: 'mcp:write',
         input: { projectId },
         annotations: DELETES,
         handler: async ({ projectId }, { auth }) => {
-          this.access.assertProjectMember(auth.user, projectId);
+          // Deliberately narrower than DELETE /projects/:id, which lets any
+          // member delete (#236, @zenith 3 Dec): the owner, or a system admin.
+          if (!auth.user.isSystemAdmin) {
+            this.access.assertProjectMember(auth.user, projectId);
+            if (auth.user.projectRoles?.[projectId] !== 'OWNER') {
+              throw new ForbiddenException(
+                'Only the project owner can delete a project',
+              );
+            }
+          }
           return { ...(await this.projects.remove(projectId)) };
         },
       }),

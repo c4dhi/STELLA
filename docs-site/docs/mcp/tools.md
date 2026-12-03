@@ -423,7 +423,7 @@ Remove a collaborator from a project, and any invitation still pending for them.
 
 ### `projects_delete` · `mcp:write`
 
-Delete a project the user is a member of, as in the app, where any member can, not only the owner. Closes its live sessions and stops every running agent in it first, then removes it and everything under it: sessions, invitations, collaborators. A system admin has no more reach here than any member.
+Delete a project the user owns; a system admin can delete any project. Other members can't, even though the app lets them today: deleting a whole project with its transcripts is kept to the owner on purpose. Closes its live sessions and stops every running agent in it first, then removes it and everything under it: sessions, invitations, collaborators.
 
 **Inputs:** `projectId`.
 
