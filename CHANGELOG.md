@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **One tab icon for the app and the docs.** Both now show the STELLA logo, the purple circle with the white star, in every browser tab and bookmark, sharp at small sizes and in light and dark browsers. On an iPhone or iPad home screen it is a purple square with the star. Before, the app and the docs each had a different icon ([#857](https://github.com/c4dhi/STELLA/issues/857))
+- **One tab icon for the app and the docs.** Both now show the STELLA sphere from the landing page in every browser tab and bookmark, in light and dark browsers. On an iPhone or iPad home screen it is the sphere on a dark square. Before, the app and the docs each had a different icon ([#857](https://github.com/c4dhi/STELLA/issues/857))
 
 ## [2.2.0] - 2026-11-30
 
