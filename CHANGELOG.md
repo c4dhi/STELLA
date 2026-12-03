@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **The backend no longer installs socket.io.** Nothing in STELLA used it. Removing `socket.io`, `@nestjs/platform-socket.io` and `@nestjs/websockets` also removes `engine.io` 6.6.11 and with it a high-severity advisory that did not affect STELLA ([GHSA-v775-f652-7rv6](https://github.com/advisories/GHSA-v775-f652-7rv6)) ([#1114](https://github.com/c4dhi/STELLA/issues/1114))
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
