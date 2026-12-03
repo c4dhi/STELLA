@@ -534,8 +534,29 @@ function setup() {
         capabilities: ['voice'],
         defaultConfig: {},
         configSchema: { type: 'object' },
+        requirements: {
+          env: {
+            required: ['OPENAI_API_KEY'],
+            optional: [
+              { name: 'TTS_VOICE', type: 'string' },
+              { name: 'STELLA_LANGUAGE' },
+              { name: 'WEBHOOK_TOKEN', type: 'secret' },
+            ],
+          },
+        },
       },
     ]),
+  };
+  const tts = {
+    getCapabilities: jest.fn(async () => ({
+      provider: 'qwen3',
+      voices: [
+        { id: 'alba', displayName: 'Alba', languages: ['de', 'en'], defaultLanguage: 'de' },
+      ],
+      languages: ['de', 'en'],
+      defaultVoice: 'alba',
+      supportsVoiceSelection: true,
+    })),
   };
   const connectorRow = {
     id: 'c1',
@@ -794,7 +815,7 @@ function setup() {
     })),
   };
   const providers = [
-    new CatalogTools(agentImages as any),
+    new CatalogTools(agentImages as any, tts as any),
     new PersonasTools(personas as any),
     new PlanTemplatesTools(plans as any, planGenerator as any),
     new AgentConfigurationsTools(configurations as any),
@@ -826,6 +847,8 @@ function setup() {
   const tool = (name: string) =>
     (factory as any).tools.find((t: any) => t.name === name);
   return {
+    tts,
+    agentImages,
     factory,
     platformSettings,
     agentReview,
@@ -1278,7 +1301,6 @@ describe('MCP session and agent tools', () => {
         name: 'Grace',
         planId: '7b0e7b8e-6c1a-4e4f-9d37-0e6f3c1b2a11',
         config: { plan: { id: 'smuggled' } },
-        envVars: { OPENAI_API_KEY: 'sk-x' },
       },
       READ_WRITE,
     );
@@ -2095,6 +2117,76 @@ describe('MCP connector tools', () => {
     );
     expect(connectors.listAvailable).toHaveBeenCalledWith('u1', 'p1');
     expect(available.structuredContent.items[0].owned).toBe(true);
+  });
+
+  it('deploys with the everyday env vars the agent type declares (#231)', async () => {
+    const { factory, agents, tool } = setup();
+    const result: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', envVars: { TTS_VOICE: 'alba', STELLA_LANGUAGE: 'de' } },
+      READ_WRITE,
+    );
+    expect(result.isError).toBeFalsy();
+    const dto = (agents.create.mock.calls[0] as any[])[1];
+    expect(dto).toBeInstanceOf(CreateAgentDto);
+    expect(dto.envVars).toEqual({ TTS_VOICE: 'alba', STELLA_LANGUAGE: 'de' });
+  });
+
+  it('refuses secrets, required variables and undeclared names in envVars, without echoing a value (#231)', async () => {
+    const { factory, agents, tool } = setup();
+    for (const envVars of [
+      { OPENAI_API_KEY: 'sk-never-shown' },
+      { WEBHOOK_TOKEN: 'never-shown' },
+      { NOT_DECLARED: 'never-shown' },
+    ]) {
+      const result: any = await factory.run(
+        tool('agents_deploy'),
+        { sessionId: 's1', name: 'Grace', envVars },
+        READ_WRITE,
+      );
+      expect(parse(result).error.status).toBe(400);
+      expect(parse(result).error.message).toContain(Object.keys(envVars)[0]);
+      expect(result.content[0].text).not.toContain('never-shown');
+    }
+    expect(agents.create).not.toHaveBeenCalled();
+  });
+
+  it('checks envVars against the agent type it deploys, by id', async () => {
+    const { factory, agents, agentImages, tool } = setup();
+    agentImages.getAgentTypesWithInfo.mockResolvedValue([
+      {
+        id: 'at2',
+        slug: 'other-agent',
+        requirements: { env: { required: [], optional: [{ name: 'OTHER_SETTING' }] } },
+      },
+    ] as any);
+    const refused: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Other', agentTypeId: 'at2', envVars: { TTS_VOICE: 'alba' } },
+      READ_WRITE,
+    );
+    expect(parse(refused).error.status).toBe(400);
+    const ok: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Other', agentTypeId: 'at2', envVars: { OTHER_SETTING: 'x' } },
+      READ_WRITE,
+    );
+    expect(ok.isError).toBeFalsy();
+    expect((agents.create.mock.calls[0] as any[])[1].agentType).toBe('other-agent');
+  });
+
+  it('lists the voices and languages of the active TTS provider (#231)', async () => {
+    const { factory, tts, tool } = setup();
+    const result: any = await factory.run(tool('tts_voices_list'), {}, READ);
+    expect(result.isError).toBeFalsy();
+    expect(tts.getCapabilities).toHaveBeenCalled();
+    expect(result.structuredContent).toMatchObject({
+      provider: 'qwen3',
+      defaultVoice: 'alba',
+      supportsVoiceSelection: true,
+      languages: ['de', 'en'],
+      voices: [{ id: 'alba', displayName: 'Alba', languages: ['de', 'en'], defaultLanguage: 'de' }],
+    });
   });
 
   it('passes connector bindings to agents_deploy', async () => {

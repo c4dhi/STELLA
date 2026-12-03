@@ -60,6 +60,7 @@ const TOOL_PROVIDERS = [
 ];
 
 /** Remote MCP server for AI clients (#772). Holds no business logic of its own. */
+import { TtsModule } from '../tts/tts.module.js';
 @Module({
   imports: [
     AuthModule,
@@ -82,6 +83,7 @@ const TOOL_PROVIDERS = [
     MetricsModule,
     UserMessagesModule,
     AdminModule,
+    TtsModule,
   ],
   controllers: [McpController],
   providers: [
