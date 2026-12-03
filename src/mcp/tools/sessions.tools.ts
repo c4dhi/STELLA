@@ -314,6 +314,35 @@ export class SessionsTools implements McpToolProvider {
         },
       }),
       defineTool({
+        name: 'session_monitoring_logs_get',
+        title: "Get a session's recorder logs",
+        description:
+          "The message recorder's log lines for one session, as the session page's monitor view: " +
+          '{ logs: [{ timestamp, level, message, data? }], total }. Only what is still in the server\'s buffer.',
+        scope: 'mcp:read',
+        input: { sessionId },
+        annotations: READ_ONLY,
+        // One session the user can reach, never the whole buffer (REST's
+        // GET /monitoring/logs without a sessionId returns every session's).
+        handler: async ({ sessionId }, { auth }) => {
+          await this.access.assertSessionAccess(auth.user, sessionId);
+          const { logs, total } = await this.sessions.getMonitoringLogs(sessionId);
+          return { logs, total };
+        },
+      }),
+      defineTool({
+        name: 'admin_monitoring_status_get',
+        title: 'Get the recorder status of all active sessions',
+        description:
+          'Every active or closing session on the platform with its room and whether the message recorder ' +
+          'follows it, as GET /monitoring/status.',
+        scope: 'mcp:read',
+        systemAdminOnly: true,
+        input: {},
+        annotations: READ_ONLY,
+        handler: async () => ({ ...(await this.sessions.getMonitoringStatus()) }),
+      }),
+      defineTool({
         name: 'session_timeline_get',
         title: 'Get a session timeline',
         description:

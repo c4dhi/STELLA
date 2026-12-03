@@ -509,6 +509,14 @@ Where a session stands in its plan.
 
 **Returns:** `{ state }`: the current state, progress, turn counters, task status per state and the collected deliverables. `state` is `null` when the session never ran a plan.
 
+### `session_monitoring_logs_get` · `mcp:read`
+
+The message recorder's log lines for one session, as the session page's monitor view. Only what is still in the server's buffer. Unlike `GET /monitoring/logs`, it never returns other sessions' lines.
+
+**Inputs:** `sessionId`.
+
+**Returns:** `{ logs: [{ timestamp, level, message, sessionId, data? }], total }`.
+
 ### `session_timeline_get` · `mcp:read`
 
 Messages and room events (joins, leaves and similar) of a session, interleaved, newest first, one page at a time. `session_transcript_get` has only the messages, oldest first.
@@ -740,6 +748,30 @@ Stop an agent and remove its pod. The agent and its messages stay, and `agents_r
 
 **Returns:** the stopped agent, as `agents_get` shows it. Its `healthState` may still read `ready` ([#807](https://github.com/c4dhi/STELLA/issues/807)).
 
+### `agent_metrics_timeline_get` · `mcp:read`
+
+The raw latency points of one stage for an agent type in a project since a time, oldest first, as the agent metrics page's live chart.
+
+**Inputs:** `projectId`, `agentTypeId`, `since` (ISO date, *optional*, default one hour ago), `stage` (*optional*, default `ttfab`; stage names as in `agent_metrics_get`).
+
+**Returns:** `{ points: [{ timestamp, timing_ms, sessionId }] }`.
+
+### `agent_metrics_stage_points_get` · `mcp:read`
+
+Each session's average for one stage of an agent type in a project over a date range, as the metrics page's drill-down.
+
+**Inputs:** `projectId`, `agentTypeId`, `stageName`, `from` and `to` (ISO dates, *optional*, default the last 30 days).
+
+**Returns:** `{ points }`, one per session.
+
+### `agent_metrics_plan_completion_list` · `mcp:read`
+
+How far each session of an agent type in a project got through its plan over a date range, as the metrics page's plan-completion drill-down.
+
+**Inputs:** `projectId`, `agentTypeId`, `from` and `to` (ISO dates, *optional*, default the last 30 days).
+
+**Returns:** `{ sessions }`.
+
 ## Platform settings (system admins)
 
 The platform-wide switches in Settings → Platform Defaults. Only a system admin sees these two tools; anyone else gets "tool not found" calling them by name — they were never registered for that connection.
@@ -851,6 +883,36 @@ Grant or revoke system admin on a user. An admin can revoke their own.
 **Inputs:** `userId` (from `admin_users_list`), `isAdmin` (boolean).
 
 **Returns:** the user, as `admin_users_list` shows one.
+
+### `admin_monitoring_status_get` · `mcp:read`
+
+Every active or closing session on the platform with its room and whether the message recorder follows it, as `GET /monitoring/status`.
+
+**Inputs:** none. **Returns:** the status object as REST returns it.
+
+### `admin_sessions_list` · `mcp:read`
+
+The 200 newest sessions across every project, with status and live figures, as the admin dashboard's session list.
+
+**Inputs:** none. **Returns:** `{ items }`.
+
+### `admin_session_activity_get` · `mcp:read`
+
+Sessions per day over the last 90 days, as the admin dashboard's activity grid.
+
+**Inputs:** none. **Returns:** `{ items }`, one per day.
+
+### `admin_server_metrics_get` · `mcp:read`
+
+CPU, memory and GPU of the server right now: one frame of the admin dashboard's live view.
+
+**Inputs:** none. **Returns:** the metrics object.
+
+### `admin_usage_history_get` · `mcp:read`
+
+Daily usage figures, as the admin dashboard's bar charts.
+
+**Inputs:** `days` (integer 1–365, *optional*, default 30; the dashboard offers 7, 30 and 90). **Returns:** `{ items }`, one per day.
 
 ### `admin_capacity_get` · `mcp:read`
 

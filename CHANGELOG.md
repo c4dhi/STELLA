@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An AI client can read the monitoring, metrics and admin dashboard
+  figures.** Over MCP: a session's recorder logs, an agent type's latency
+  timeline, per-session stage latency and plan completion, and, for system
+  administrators, the recorder status, all sessions, 90-day activity, server
+  performance and usage history.
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
