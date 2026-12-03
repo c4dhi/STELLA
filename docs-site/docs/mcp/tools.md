@@ -938,6 +938,22 @@ Connect with the stored token (MCP `initialize` and `tools/list`) and store the 
 
 **Returns:** `{ ok, errorCode?, error?, connector }`. `errorCode` is one of `unauthorized`, `unreachable`, `timeout`, `redirect`, `blocked_host` or `protocol`.
 
+### `connector_tools_call` · `mcp:write`
+
+Run one tool of a connector the user owns, with the stored token, as the connector page's **Try it** does. The call can change things on the outside server, so clients ask before running it. It shows up in `connector_calls_list` and in the connector's own call log.
+
+**Inputs:** `connectorId`, `tool` (the tool's name, from `connectors_get` → `tools`, filled by the last `connectors_test`), `arguments` (object, *optional*, as the tool's `inputSchema` describes them).
+
+**Returns:** `{ ok, isError, content, structuredContent?, errorCode?, error?, durationMs }`. A failed connection gives `ok: false` with `errorCode` and `error`; a tool that ran but reported an error gives `isError: true`.
+
+### `connector_calls_list` · `mcp:read`
+
+The latest calls of a connector the user owns, newest first, as on the connector page: tests, `connector_tools_call` and agents' tool calls.
+
+**Inputs:** `connectorId`, `limit` (integer 1–50, *optional*, default 20).
+
+**Returns:** `{ items }`, each `{ id, operation, tool, success, errorCode, durationMs, createdAt, agentName }`. Never the arguments or the token.
+
 ### `connector_shares_set` · `mcp:write`
 
 Replace the set of projects a connector the user owns is shared with. `[]` unshares it everywhere. Only projects the user is a member of.

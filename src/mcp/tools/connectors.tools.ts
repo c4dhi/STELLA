@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { ConnectorsService } from '../../connectors/connectors.service.js';
 import {
+  CallConnectorToolDto,
   CreateConnectorDto,
   SetConnectorSharesDto,
   UpdateConnectorDto,
@@ -177,6 +178,74 @@ export class ConnectorsTools implements McpToolProvider {
             dto.projectIds,
           );
         },
+      }),
+      defineTool({
+        name: 'connector_tools_call',
+        title: "Call one of a connector's tools",
+        description:
+          "Run one tool of a connector the user owns, with the stored token, as the connector page's \"Try it\" " +
+          'does. Tool names and their arguments are in connectors_get (tools, from the last connectors_test). ' +
+          'The call can change things on the outside server, and it shows up in connector_calls_list. Returns ' +
+          '{ ok, isError, content, structuredContent?, errorCode?, error?, durationMs }.',
+        scope: 'mcp:write',
+        input: {
+          connectorId,
+          tool: z
+            .string()
+            .min(1)
+            .max(200)
+            .describe("The tool's name, from connectors_get (tools)"),
+          arguments: z
+            .record(z.string(), z.unknown())
+            .optional()
+            .describe("The tool's arguments, as its inputSchema in connectors_get describes them"),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: false,
+          openWorldHint: true,
+        },
+        handler: async ({ connectorId, tool, arguments: args }, ctx) => {
+          const dto = await ctx.validate(CallConnectorToolDto, {
+            arguments: args,
+          });
+          return {
+            ...(await this.connectors.callTool(
+              connectorId,
+              ctx.auth.user.userId,
+              tool,
+              dto.arguments,
+            )),
+          };
+        },
+      }),
+      defineTool({
+        name: 'connector_calls_list',
+        title: "List a connector's recent calls",
+        description:
+          "The latest calls of a connector the user owns, newest first, as on the connector page: tests, " +
+          'connector_tools_call and agents\' tool calls. Each has the operation, tool, success, errorCode, ' +
+          'durationMs, createdAt and the calling agent\'s name; never the arguments or the token.',
+        scope: 'mcp:read',
+        input: {
+          connectorId,
+          limit: z
+            .number()
+            .int()
+            .min(1)
+            .max(50)
+            .optional()
+            .describe('How many, newest first; default 20, at most 50'),
+        },
+        annotations: READ_ONLY,
+        handler: async ({ connectorId, limit }, { auth }) => ({
+          items: await this.connectors.recentCalls(
+            connectorId,
+            auth.user.userId,
+            limit,
+          ),
+        }),
       }),
     ];
   }

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An AI client can try a connector's tool and read its call log.** Over
+  MCP, `connector_tools_call` runs one tool of the user's own connector, as
+  the connector page's "Try it" does, and `connector_calls_list` shows the
+  connector's recent calls. Neither returns the stored token.
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
