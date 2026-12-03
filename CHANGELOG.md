@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Routine dependency bumps.** `livekit` (message recorder) 1.2.1 → 1.3.0; `grpcio`/`grpcio-tools` (STT, TTS) 1.85.1 → 1.85.4; `ctranslate2` (STT GPU build) 4.9.0 → 4.9.1, checked against the same CUDA-13 trap as #1118 — both versions dlopen the same `libcublas.so.12`, so no base-image change needed; `hono`/`@hono/node-server` (pulled in by the MCP SDK) 4.13.13/2.1.5 → 4.13.23/2.1.11 ([#1090](https://github.com/c4dhi/STELLA/issues/1090))
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
