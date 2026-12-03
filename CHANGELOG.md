@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An AI client notices when its list of STELLA tools is out of date.** MCP
+  `whoami` now reports the server version and how many tools the connection
+  should see, and the assistant is told to suggest reconnecting the connector
+  when its own list differs, instead of saying a feature is missing.
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2

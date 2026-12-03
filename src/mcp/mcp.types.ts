@@ -20,6 +20,8 @@ export interface McpToolContext {
    * settings as main.ts, so MCP and REST accept and reject the same input.
    */
   validate<T extends object>(dto: new () => T, value: unknown): Promise<T>;
+  /** How many tools this token is listed, after scope and admin filtering. */
+  visibleToolCount: number;
 }
 
 /**
