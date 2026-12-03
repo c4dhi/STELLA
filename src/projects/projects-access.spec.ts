@@ -21,7 +21,17 @@ import { ProjectsService } from './projects.service.js';
 const PROJECT = 'proj-a';
 
 const USERS: Record<string, unknown> = {
-  member: { userId: 'u-member', projectIds: [PROJECT] },
+  member: {
+    userId: 'u-member',
+    projectIds: [PROJECT],
+    projectRoles: { [PROJECT]: 'OWNER' },
+  },
+  collaborator: {
+    userId: 'u-collab',
+    projectIds: [PROJECT],
+    projectRoles: { [PROJECT]: 'MEMBER' },
+  },
+  systemAdmin: { userId: 'u-admin', isSystemAdmin: true, projectIds: [] },
   outsider: { userId: 'u-outsider', projectIds: ['proj-b'] },
   participant: {
     type: 'participant',
@@ -122,6 +132,23 @@ describe('project routes check project membership (HTTP)', () => {
       const res = await call('participant', route);
       expect([403, 404]).toContain(res.status);
       expect(serviceCalls()).toBe(0);
+    });
+  });
+
+  // #267: deleting a project is narrower than the other routes.
+  describe('DELETE /projects/:projectId is for the owner or a system admin only', () => {
+    const route: Route = ['DELETE', `/projects/${PROJECT}`];
+
+    it('refuses a collaborator who is not the owner, deleting nothing', async () => {
+      const res = await call('collaborator', route);
+      expect(res.status).toBe(403);
+      expect(projectsService.remove).not.toHaveBeenCalled();
+    });
+
+    it('lets a system admin delete a project they are not in', async () => {
+      const res = await call('systemAdmin', route);
+      expect(res.status).toBeLessThan(300);
+      expect(projectsService.remove).toHaveBeenCalledWith(PROJECT);
     });
   });
 });

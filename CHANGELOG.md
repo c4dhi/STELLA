@@ -11,7 +11,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **An AI client can now set up the whole public agent over MCP.** `projects_public_update` takes the single plan (`planTemplateId`), the public agent's own env vars (`envVars`, `removeEnvVarKeys`) and when the link expires (`expiresAt`), and `agentConfigurationId` now also stores that configuration's pipeline settings, as the web setup does. Env var values are write-only: no tool returns them and the MCP audit log redacts them. Values still pass through the chat, as with `env_var_templates_update`, until #1078 settles another way in.
 - **An AI client can pick an agent's voice and language for one deploy.** `agents_deploy` takes `envVars` with the everyday settings the agent type declares, such as `TTS_VOICE` and `STELLA_LANGUAGE`, and refuses secrets, required variables and undeclared names, which still go in an env var template. The new `tts_voices_list` lists the voices and languages the TTS provider offers.
-
 - **An AI client can now tidy up over MCP what the app lets the user tidy up.**
   It can delete the user's own connectors and inbox messages, delete
   session invitation links, remove a participant from a session, and cancel,
@@ -26,12 +25,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   uploaded agent, session or project was for system admins only. Each delete
   now follows the app's own rule: the user's own personas, templates,
   configurations and uploads, and any session in a project they're a member
-  of. Deleting a whole project stays narrower than in the app: only its owner
-  or a system admin can.
+  of. Deleting a whole project is for its owner or a system admin.
 
 - **One tab icon for the app and the docs.** Both now show the STELLA sphere from the landing page in every browser tab and bookmark, in light and dark browsers. On an iPhone or iPad home screen it is the sphere on a dark square. Before, the app and the docs each had a different icon ([#857](https://github.com/c4dhi/STELLA/issues/857))
 
 ### Fixed
+
+- **Only a project's owner can delete it.** Before, anyone added to a project
+  as a collaborator could delete the whole project, with all its sessions and
+  transcripts, and the dashboard showed them the delete button. Now only the
+  owner and system administrators can, in the app, its API and MCP alike;
+  for everyone else the button is gone.
 
 - **GPU services keep the GPU when the server's system manager reloads.** The deploy script now runs the NVIDIA Container Toolkit in CDI mode with a fixed device list, instead of legacy mode, where a `systemctl daemon-reload` (unattended-upgrades runs one) took the GPU away from the STT and TTS pods until they restarted. Where the device list can't be written (some drivers crash `nvidia-ctk cdi generate`), it stays in legacy mode and says so. See *GPU gone from running pods* in the production deployment docs.
 - **STT's GPU image no longer ships a CUDA runtime production's driver can't load.** `torch` pulled in PyPI's default wheel, which bundles CUDA 13.x; production's driver only supports up to CUDA 12.7, so torch silently fell back to the CPU anyway while carrying ~2GB of unusable CUDA libraries. Nothing in the service needs torch's CUDA build (GPU inference runs through ctranslate2/faster-whisper, and Silero VAD is loaded through its ONNX path), so torch is now pinned to an explicit CPU-only wheel. Silero VAD is bumped to v6.2.3, the first release that doesn't need `torchaudio` to load ([#1118](https://github.com/c4dhi/STELLA/issues/1118))

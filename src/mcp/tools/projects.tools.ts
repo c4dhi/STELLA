@@ -1,11 +1,8 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import { ResourceAccessService } from '../../auth/resource-access.service.js';
+import { assertCanDeleteProject } from '../../projects/project-delete-access.js';
 import { ProjectsService } from '../../projects/projects.service.js';
 import { ProjectInvitationsService } from '../../project-invitations/project-invitations.service.js';
 import { MetricsService } from '../../metrics/metrics.service.js';
@@ -592,23 +589,15 @@ export class ProjectsTools implements McpToolProvider {
         name: 'projects_delete',
         title: 'Delete a project',
         description:
-          "Delete a project the user owns; a system admin can delete any. Collaborators can't (narrower than " +
-          'the app today, on purpose). Closes its live sessions and stops every running agent in it first, ' +
+          "Delete a project the user owns; a system admin can delete any. Other members can't, as in the app. " +
+          'Closes its live sessions and stops every running agent in it first, ' +
           'then removes it and everything under it: sessions, invitations, collaborators.',
         scope: 'mcp:write',
         input: { projectId },
         annotations: DELETES,
         handler: async ({ projectId }, { auth }) => {
-          // Deliberately narrower than DELETE /projects/:id, which lets any
-          // member delete (#236, @zenith 3 Dec): the owner, or a system admin.
-          if (!auth.user.isSystemAdmin) {
-            this.access.assertProjectMember(auth.user, projectId);
-            if (auth.user.projectRoles?.[projectId] !== 'OWNER') {
-              throw new ForbiddenException(
-                'Only the project owner can delete a project',
-              );
-            }
-          }
+          // The owner, or a system admin: the same rule as REST (#267).
+          assertCanDeleteProject(auth.user, projectId);
           return { ...(await this.projects.remove(projectId)) };
         },
       }),

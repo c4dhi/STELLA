@@ -93,7 +93,7 @@ A typical run looks like this:
 - **Connector tokens:** `connectors_create` and `connectors_update` take a connector's token, so it passes through the assistant's chat. No tool returns it, and the audit log records it as `[redacted]`.
 - **Env var template values:** `env_var_templates_create` and `env_var_templates_update` take the actual secret values (API keys and the like), so they pass through the assistant's chat too. No tool returns them, and the audit log redacts the whole `variables` object, not just keys that look like secrets.
 - An assistant only reaches projects its user is a member of, and only personas, plans, configurations and env var templates its user owns. System-default personas can be read but not changed.
-- **Project collaborators:** only the project owner can invite or remove one; any member can read the list. `projects_delete` is for the owner (or a system admin) only, narrower than the app on purpose.
+- **Project collaborators:** only the project owner can invite or remove one; any member can read the list. `projects_delete` is for the owner (or a system admin) only, as in the app.
 - **Public project setup:** `projects_public_update` doesn't take raw plan content or pipeline config, the same as `agents_deploy`: it names a plan template, persona, agent configuration and env var template instead. Its own `envVars` are write-only and never returned. Only the project owner can bind or move connectors on the public agent.
 - **Closed sessions:** agents are refused in a session that is closing or closed. `agents_deploy` and `agents_restart` fail there, and a closed session can't be reopened over MCP.
 - A session has at most one open invitation link. Revoke it before making a new one.
