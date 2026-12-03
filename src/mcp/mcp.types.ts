@@ -103,8 +103,8 @@ export const ENDS: ToolAnnotations = {
   idempotentHint: true,
   openWorldHint: false,
 };
-// Permanently removes a row, system-admin tools only (#202) — nothing else on
-// MCP deletes.
+// Permanently removes a row. Every delete follows its REST route's access rule
+// (#236), with no more reach for a system admin than the app gives one.
 export const DELETES: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: true,

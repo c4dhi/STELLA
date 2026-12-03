@@ -80,9 +80,9 @@ Copy a persona the user can see — their own, or a system default — into a ne
 
 **Returns:** the new persona, as `personas_get` shows it.
 
-### `personas_delete` · `mcp:write` · system admins only
+### `personas_delete` · `mcp:write`
 
-Delete a persona. System defaults cannot be deleted. The underlying ownership check has no admin override, so this only reaches the calling admin's own personas, not every user's. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete one of the user's own personas, as in the app. System defaults cannot be deleted, and nobody — a system admin included — can delete another user's persona.
 
 **Inputs:** `personaId`.
 
@@ -138,9 +138,9 @@ Copy a plan template the user owns into a new one, named "`<name>` (Copy)".
 
 **Returns:** the new plan template, as `plan_templates_get` shows it.
 
-### `plan_templates_delete` · `mcp:write` · system admins only
+### `plan_templates_delete` · `mcp:write`
 
-Delete a plan template. The underlying ownership check has no admin override, so this only reaches the calling admin's own plan templates, not every user's. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete one of the user's own plan templates, as in the app. Nobody — a system admin included — can delete another user's.
 
 **Inputs:** `planId`.
 
@@ -228,9 +228,9 @@ Copy a configuration the user owns into a new one, named "`<name>` (Copy)", for 
 
 **Returns:** the new configuration, as `agent_configurations_get` shows it.
 
-### `agent_configurations_delete` · `mcp:write` · system admins only
+### `agent_configurations_delete` · `mcp:write`
 
-Delete an agent configuration. The underlying ownership check has no admin override, so this only reaches the calling admin's own configurations, not every user's. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete one of the user's own agent configurations, as in the app. Nobody — a system admin included — can delete another user's.
 
 **Inputs:** `agentConfigurationId`.
 
@@ -300,9 +300,9 @@ Share a custom agent with exactly these projects, replacing the current set. The
 
 **Returns:** `{ projectIds }`.
 
-### `agent_uploads_delete` · `mcp:write` · system admins only
+### `agent_uploads_delete` · `mcp:write`
 
-Delete any uploaded agent type. Stops its running agents first, and removes its env var templates and agent configurations with it. Refused while a public project uses it or another user's agent of it still runs. Unlike the other delete tools in this section, this reaches every user's uploads, not only the calling admin's own — the underlying service has always let an admin bypass the ownership check here. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete an uploaded agent type the user owns; a system admin can delete anyone's, as in the app. Stops its running agents first, and removes its env var templates and agent configurations with it. Refused while a public project uses it or another user's agent of it still runs.
 
 **Inputs:** `agentTypeId`.
 
@@ -421,9 +421,9 @@ Remove a collaborator from a project, and any invitation still pending for them.
 
 **Returns:** the project's collaborators afterward, as `project_collaborators_list` shows it.
 
-### `projects_delete` · `mcp:write` · system admins only
+### `projects_delete` · `mcp:write`
 
-Delete any project — any member, not just the owner. Stops every running agent in it first, then removes it and everything under it: sessions, invitations, collaborators. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete a project the user owns; a system admin can delete any project. Other members can't, even though the app lets them today: deleting a whole project with its transcripts is kept to the owner on purpose. Closes its live sessions and stops every running agent in it first, then removes it and everything under it: sessions, invitations, collaborators.
 
 **Inputs:** `projectId`.
 
@@ -539,9 +539,9 @@ Per-stage latency for one session's turns, with a summary across stages. Differe
 
 **Returns:** `stages` (per-stage `count`, `mean_ms` and similar) and `summary`.
 
-### `sessions_delete` · `mcp:write` · system admins only
+### `sessions_delete` · `mcp:write`
 
-Delete any session. Stops its agents first, then removes it and everything in it: the transcript, participants and plan state. Different from `sessions_close`, which ends a session but keeps its transcript readable. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete a session in one of the user's projects, as in the app. Stops its agents first, then removes it and everything in it: the transcript, participants and plan state. Different from `sessions_close`, which ends a session but keeps its transcript readable. A system admin has no more reach here than any member.
 
 **Inputs:** `sessionId`.
 
@@ -653,9 +653,9 @@ Change a template's name, description or variables.
 
 **Returns:** the template, as `env_var_templates_get` shows it.
 
-### `env_var_templates_delete` · `mcp:write` · system admins only
+### `env_var_templates_delete` · `mcp:write`
 
-Delete an env var template. The underlying ownership check has no admin override, so this only reaches the calling admin's own templates, not every user's. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete one of the user's own env var templates, as in the app. Nobody — a system admin included — can delete another user's.
 
 **Inputs:** `envVarTemplateId`.
 
