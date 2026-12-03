@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An AI client can now set up the whole public agent over MCP.** `projects_public_update` takes the single plan (`planTemplateId`), the public agent's own env vars (`envVars`, `removeEnvVarKeys`) and when the link expires (`expiresAt`), and `agentConfigurationId` now also stores that configuration's pipeline settings, as the web setup does. Env var values are write-only: no tool returns them and the MCP audit log redacts them. Values still pass through the chat, as with `env_var_templates_update`, until #1078 settles another way in.
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
