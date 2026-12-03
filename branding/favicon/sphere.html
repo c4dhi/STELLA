@@ -4,8 +4,8 @@
   (docs-site/src/components/landing/SiriOrb.tsx) at 176 px, the size the hero
   shows it at, with the component's default colours and its blur, contrast
   and shadow for that size. Render it with a device scale factor for larger
-  files (README.md). Held still at --angle 100deg, a frame like the
-  hero's: purple with a cyan glint at the lower left.
+  files (README.md). Held still at --angle 60deg (Felix, 3 Dec: a stronger blue part than the
+  hero frame): purple with a cyan band along the lower third.
   ?apple=1 puts it on the landing page's dark background as an opaque square
   for apple-touch-icon.png. See README.md for how the files are rendered.
 -->
@@ -19,7 +19,7 @@
   /* HeroSphereDemo brightens the sphere 1.0-1.5x while it speaks; 1.35 is the look of the hero. */
   .orb { filter: brightness(1.35); }
   .orb {
-    --angle: 100deg;
+    --angle: 60deg;
     --bg: oklch(55% 0.25 295);
     --c1: oklch(65% 0.28 295);
     --c2: oklch(72% 0.22 230);

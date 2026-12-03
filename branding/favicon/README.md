@@ -2,7 +2,7 @@
 
 One icon set for the app (`frontend-ui/public/`) and the docs site (`docs-site/static/`): the sphere from the docs landing page (#133, #857).
 
-The master is `sphere.html`: the landing page's sphere (`docs-site/src/components/landing/SiriOrb.tsx`) at 176 px, the size the hero shows it at, with the component's colours, blur, contrast and shadow for that size, the hero's brightness, and held still at one frame (`--angle: 100deg`, purple with a cyan glint at the lower left). `sphere.html?apple=1` puts it on the landing page's dark background as an opaque square.
+The master is `sphere.html`: the landing page's sphere (`docs-site/src/components/landing/SiriOrb.tsx`) at 176 px, the size the hero shows it at, with the component's colours, blur, contrast and shadow for that size, the hero's brightness, and held still at one frame (`--angle: 60deg`, purple with a cyan band along the lower third, for a stronger blue part). `sphere.html?apple=1` puts it on the landing page's dark background as an opaque square.
 
 | File | Made from | Size |
 |---|---|---|
