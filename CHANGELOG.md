@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The test runner's copies of `glob` are on 14.0.7**, past two moderate advisories ([GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c), [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)). Only jest used them, in development and CI; nothing that ships was affected ([#1113](https://github.com/c4dhi/STELLA/issues/1113))
 - **The docs site's build pulled in a tool with a known minor flaw.** `serialize-javascript`, used only by webpack plugins while building the documentation site, never ships in STELLA itself; raised the existing override from 7.0.5 to 7.1.3 ([#1111](https://github.com/c4dhi/STELLA/issues/1111))
 - **A file-pattern-matching library `archiver` depends on had two moderate flaws, patched upstream only in a newer major (minimatch).** No user-supplied patterns reach it, so exposure was low; every copy, runtime and dev-only, is now 11.0.8 or later ([#1110](https://github.com/c4dhi/STELLA/issues/1110))
+- **The monitoring endpoints check access.** A session's recorder logs are
+  for members of its project, and the recorder status is for system
+  administrators.
 
 ## [2.2.0] - 2026-11-30
 
