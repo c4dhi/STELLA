@@ -24,7 +24,12 @@ Who this connection acts as.
 
 **Inputs:** none.
 
-**Returns:** `userId`, `email`, `name`, `isSystemAdmin`, `projectRoles`, `scopes`, and `connectedVia`. `connectedVia` is `{ app }` for a signed-in app, or `{ personalAccessToken }` with the token's id.
+**Returns:**
+- `serverVersion`: the running backend's version, the same as `GET /version`, or `dev` outside a scripted deploy;
+- `toolCount`: how many tools this connection is listed, after its scopes and the admin-only tools are taken into account;
+- `userId`, `email`, `name`, `isSystemAdmin`, `projectRoles`, `scopes` and `connectedVia`. `connectedVia` is `{ app }` for a signed-in app, or `{ personalAccessToken }` with the token's id.
+
+If the client's own tool list has a different length from `toolCount`, the list is stale. The server's instructions tell the assistant to ask the user to reconnect.
 
 ## Personas
 

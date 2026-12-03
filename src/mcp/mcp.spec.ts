@@ -3907,3 +3907,45 @@ describe('MCP monitoring, analytics and admin reads (#235)', () => {
     expect(admin.getServerMetrics).not.toHaveBeenCalled();
   });
 });
+
+describe('MCP whoami reports the server version and tool count (#240)', () => {
+  const ADMIN_RW: McpAuthContext = {
+    user: { ...USER, userId: 'admin-1', isSystemAdmin: true },
+    tokenId: 't2',
+    scopes: ['mcp:read', 'mcp:write'],
+  };
+  const saved = process.env.STELLA_VERSION;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.STELLA_VERSION;
+    else process.env.STELLA_VERSION = saved;
+  });
+
+  it.each([
+    ['a read token', READ],
+    ['a read/write token', READ_WRITE],
+    ['a system admin', ADMIN_RW],
+  ])('counts the tools %s is listed', async (_label, auth) => {
+    const { factory, tool } = setup();
+    process.env.STELLA_VERSION = '2.3.0-7-gabc1234';
+    const result: any = await factory.run(tool('whoami'), {}, auth);
+    expect(result.structuredContent.serverVersion).toBe('2.3.0-7-gabc1234');
+    expect(result.structuredContent.toolCount).toBe(
+      factory.toolNamesFor(auth).length,
+    );
+    const listed = (await (await connect(factory, auth)).listTools()).tools;
+    expect(result.structuredContent.toolCount).toBe(listed.length);
+  });
+
+  it("says 'dev' outside a scripted deploy", async () => {
+    const { factory, tool } = setup();
+    delete process.env.STELLA_VERSION;
+    const result: any = await factory.run(tool('whoami'), {}, READ);
+    expect(result.structuredContent.serverVersion).toBe('dev');
+  });
+
+  it('tells the assistant to suggest reconnecting when its list differs', async () => {
+    const { factory } = setup();
+    const client = await connect(factory, READ);
+    expect(client.getInstructions()).toMatch(/toolCount.*reconnect/s);
+  });
+});
