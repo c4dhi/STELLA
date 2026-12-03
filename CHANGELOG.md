@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **One tab icon for the app and the docs.** Both now show the STELLA sphere from the landing page in every browser tab and bookmark, in light and dark browsers. On an iPhone or iPad home screen it is the sphere on a dark square. Before, the app and the docs each had a different icon ([#857](https://github.com/c4dhi/STELLA/issues/857))
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
