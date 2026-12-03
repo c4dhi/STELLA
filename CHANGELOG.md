@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **GPU services keep the GPU when the server's system manager reloads.** The deploy script now runs the NVIDIA Container Toolkit in CDI mode with a fixed device list, instead of legacy mode, where a `systemctl daemon-reload` (unattended-upgrades runs one) took the GPU away from the STT and TTS pods until they restarted. Where the device list can't be written (some drivers crash `nvidia-ctk cdi generate`), it stays in legacy mode and says so. See *GPU gone from running pods* in the production deployment docs.
+
 ### Security
 
 - **The backend no longer logs any part of the OpenAI key at startup.** It printed the key's first 7 and last 4 characters; it now logs only the key's length. A key without the `sk-` prefix, such as an Azure OpenAI key, now gets a warning that says so instead of an "invalid format" error (proposed by Valico AG) ([#1102](https://github.com/c4dhi/STELLA/issues/1102))
