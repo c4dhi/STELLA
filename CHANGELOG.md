@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `platform_settings_update` now also takes `ttsPlayback` (`auto`, `stream`,
   `sentence`, or `null` to clear it), as the Platform Defaults page does. The
   MCP switch itself stays in the app.
+- **MCP: `sessions_update` can set `closeWhenEmpty`, and `session_transcript_get` gets the same filters as the session page.** `includeMetadata`, `includeDeliverables`, `mode` and `types` now match the REST transcript route's filters and defaults (`includeDebug` stays as a legacy alias for `mode=full`). New `session_transcript_types_get` tool lists a session's transcript message types with counts, to pass to `types` ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
 
 ### Changed
 
@@ -41,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of. Deleting a whole project is for its owner or a system admin.
 - **One tab icon for the app and the docs.** Both now show the STELLA sphere from the landing page in every browser tab and bookmark, in light and dark browsers. On an iPhone or iPad home screen it is the sphere on a dark square. Before, the app and the docs each had a different icon ([#857](https://github.com/c4dhi/STELLA/issues/857))
 - **Routine dependency bumps.** `livekit` (message recorder) 1.2.1 → 1.3.0; `grpcio`/`grpcio-tools` (STT, TTS) 1.85.1 → 1.85.4; `ctranslate2` (STT GPU build) 4.9.0 → 4.9.1, checked against the same CUDA-13 trap as #1118 — both versions dlopen the same `libcublas.so.12`, so no base-image change needed; `hono`/`@hono/node-server` (pulled in by the MCP SDK) 4.13.13/2.1.5 → 4.13.23/2.1.11 ([#1090](https://github.com/c4dhi/STELLA/issues/1090))
+- **MCP's `session_transcript_get`: `includeDebug` no longer implies `includeMetadata`.** The two were accidentally coupled; request `includeMetadata` explicitly to get message metadata back, whether or not debug rows are included. REST's transcript export already kept them separate ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
 
 ### Fixed
 

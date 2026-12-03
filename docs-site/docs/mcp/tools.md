@@ -513,9 +513,15 @@ Create an empty session in a project. Next, deploy an agent with `agents_deploy`
 
 ### `sessions_update` · `mcp:write`
 
-Rename a session.
+Change a session's name, or whether it closes once everyone leaves.
 
-**Inputs:** `sessionId`, and `name` (string ≤ 255, *optional*).
+**Inputs:**
+
+| Input | Type | Notes |
+|---|---|---|
+| `sessionId` | id | |
+| `name` | string ≤ 255, *optional* | |
+| `closeWhenEmpty` | boolean or `null`, *optional* | `true` closes the session, `false` keeps it open, `null` follows the project default |
 
 **Returns:** the session, as `sessions_get` shows it.
 
@@ -529,7 +535,7 @@ End a session. Its agents stop and nobody can join any more. The transcript stay
 
 ### `session_transcript_get` · `mcp:read`
 
-A session's messages in time order, one page at a time.
+A session's messages in time order, one page at a time. Same filters as the session page.
 
 **Inputs:**
 
@@ -538,9 +544,21 @@ A session's messages in time order, one page at a time.
 | `sessionId` | id | |
 | `cursor` | string, *optional* | A previous page's `nextCursor`, to get the page before it |
 | `limit` | integer 1–100, *optional* | Default 50 |
-| `includeDebug` | boolean, *optional* | Adds the agent's internal messages (expert decisions, plan updates) and each message's `metadata` |
+| `includeDebug` | boolean, *optional* | Legacy alias for `mode=full` |
+| `includeMetadata` | boolean, *optional* | Adds each message's `metadata` |
+| `includeDeliverables` | boolean, *optional* | Default `true`. Attaches deliverables collected within this page's own time span to the nearest message before them. One collected in the gap between two pages — after this page ends but before the next, unfetched one starts — is left off both, unless this is the newest or oldest page |
+| `mode` | `transcript`, `verdicts`, `full` or `custom`, *optional* | `transcript` (default) is the chat only; `verdicts` adds expert/safety-check rows; `full` adds every agent-internal row; `custom` uses `types` |
+| `types` | string[], *optional* | Explicit message types; implies `mode=custom` |
 
-**Returns:** `{ items, hasMore, nextCursor }`. Each item has `id`, `timestamp`, `role`, `messageType` and `content`, plus `metadata` when `includeDebug` is set.
+**Returns:** `{ items, hasMore, nextCursor }`. Each item has `id`, `timestamp`, `role`, `messageType` and `content`, plus `metadata` when `includeMetadata` is set and `collectedDeliverables` when a deliverable attributes to it.
+
+### `session_transcript_types_get` · `mcp:read`
+
+A session's transcript message types with how many of each, most common first. Pass one or more as `types` to `session_transcript_get` to filter to just those.
+
+**Inputs:** `sessionId`.
+
+**Returns:** `{ items }`, each `{ messageType, count }`.
 
 ### `session_state_get` · `mcp:read`
 
