@@ -850,13 +850,19 @@ The platform-wide switches in Settings → Platform Defaults. Only a system admi
 
 ### `platform_settings_update` · `mcp:write`
 
-Turn **Review uploaded agents** on or off. While it is on (the default), no uploaded agent deploys until a system admin approves it, and unreviewed agents stop coming back on restart or wake. While it is off, a user can deploy their own upload as soon as it is built, and members of the projects they share it with can deploy it there. The MCP switch and the TTS playback default can only be changed in the UI.
+Change **Review uploaded agents**, the default **TTS playback** mode, or both. Send at least one.
+
+- **Review uploaded agents:** while it is on (the default), no uploaded agent deploys until a system admin approves it, and unreviewed agents stop coming back on restart or wake. While it is off, a user can deploy their own upload as soon as it is built, and members of the projects they share it with can deploy it there.
+- **TTS playback:** how agents play synthesized speech unless a deployment sets its own. It applies to agents deployed, restarted or woken afterwards; `null` clears it back to the agents' own default.
+
+The MCP switch can only be changed in the UI, so an assistant can't turn off its own access.
 
 **Inputs:**
 
 | Name | Type | |
 |---|---|---|
-| `agentReviewRequired` | boolean | Required |
+| `agentReviewRequired` | boolean | *optional* |
+| `ttsPlayback` | `auto`, `stream`, `sentence` or `null` | *optional* |
 
 **Returns:** the settings, as `platform_settings_get` shows them.
 

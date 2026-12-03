@@ -77,6 +77,10 @@ function setup() {
     setAgentReviewRequired: jest.fn(async (raw: boolean, _userId: string) =>
       settingsView(raw),
     ),
+    setTtsPlayback: jest.fn(async (raw: string | null, _userId: string) => ({
+      ...settingsView(true),
+      ttsPlayback: raw,
+    })),
   };
   const reviewed = (validationStatus: string) => ({
     id: 'up1',
@@ -1655,6 +1659,51 @@ describe('MCP platform settings tools (system admins only)', () => {
       mcpEnabled: true,
       ttsPlayback: null,
     });
+  });
+
+  it('sets and clears the default TTS playback mode (#238)', async () => {
+    const { factory, tool, platformSettings } = setup();
+    const set: any = await factory.run(
+      tool('platform_settings_update'),
+      { ttsPlayback: 'sentence' },
+      ADMIN_RW,
+    );
+    expect(platformSettings.setTtsPlayback).toHaveBeenCalledWith('sentence', 'admin-1');
+    expect(platformSettings.setAgentReviewRequired).not.toHaveBeenCalled();
+    expect(set.structuredContent.ttsPlayback).toBe('sentence');
+    const cleared: any = await factory.run(
+      tool('platform_settings_update'),
+      { ttsPlayback: null },
+      ADMIN_RW,
+    );
+    expect(platformSettings.setTtsPlayback).toHaveBeenLastCalledWith(null, 'admin-1');
+    expect(cleared.structuredContent.ttsPlayback).toBeNull();
+  });
+
+  it('refuses an unknown mode, and an empty update, changing nothing', async () => {
+    const { factory, tool, platformSettings } = setup();
+    // The SDK applies the input schema, so this goes through a client.
+    const client = await connect(factory, ADMIN_RW);
+    const bad: any = await client.callTool({
+      name: 'platform_settings_update',
+      arguments: { ttsPlayback: 'loud' },
+    });
+    expect(bad.isError).toBe(true);
+    const empty: any = await factory.run(tool('platform_settings_update'), {}, ADMIN_RW);
+    expect(parse(empty).error.status).toBe(400);
+    expect(platformSettings.setTtsPlayback).not.toHaveBeenCalled();
+    expect(platformSettings.setAgentReviewRequired).not.toHaveBeenCalled();
+  });
+
+  it('still keeps mcpEnabled out of the tool', async () => {
+    const { factory, platformSettings } = setup();
+    const client = await connect(factory, ADMIN_RW);
+    const result: any = await client.callTool({
+      name: 'platform_settings_update',
+      arguments: { mcpEnabled: false },
+    });
+    expect(result.isError).toBe(true);
+    expect(platformSettings.getView).not.toHaveBeenCalled();
   });
 });
 
