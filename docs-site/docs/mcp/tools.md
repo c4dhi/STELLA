@@ -511,7 +511,7 @@ Where a session stands in its plan.
 
 ### `session_monitoring_logs_get` · `mcp:read`
 
-The message recorder's log lines for one session, as the session page's monitor view. Only what is still in the server's buffer. Unlike `GET /monitoring/logs`, it never returns other sessions' lines.
+The message recorder's log lines for one session, as the session page's monitor view. Only what is still in the server's buffer.
 
 **Inputs:** `sessionId`.
 

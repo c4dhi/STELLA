@@ -322,8 +322,7 @@ export class SessionsTools implements McpToolProvider {
         scope: 'mcp:read',
         input: { sessionId },
         annotations: READ_ONLY,
-        // One session the user can reach, never the whole buffer (REST's
-        // GET /monitoring/logs without a sessionId returns every session's).
+        // One session the user can reach, never the whole buffer.
         handler: async ({ sessionId }, { auth }) => {
           await this.access.assertSessionAccess(auth.user, sessionId);
           const { logs, total } = await this.sessions.getMonitoringLogs(sessionId);
