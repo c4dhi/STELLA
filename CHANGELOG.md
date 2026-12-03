@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An AI client can pick an agent's voice and language for one deploy.** `agents_deploy` takes `envVars` with the everyday settings the agent type declares, such as `TTS_VOICE` and `STELLA_LANGUAGE`, and refuses secrets, required variables and undeclared names, which still go in an env var template. The new `tts_voices_list` lists the voices and languages the TTS provider offers.
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2

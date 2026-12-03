@@ -1,8 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { AgentImageService } from '../../agent-image/agent-image.service.js';
 import { AgentsService } from '../../agents/agents.service.js';
 import { CreateAgentDto } from '../../agents/dto/create-agent.dto.js';
+import type { AgentRequirements } from '../../agents/agent-requirements.js';
+import { defaultAgentType } from '../../agents/default-agent-type.js';
+import { deployEnvVarProblems } from './deploy-env-vars.util.js';
 import { ResourceAccessService } from '../../auth/resource-access.service.js';
 import {
   CREATES,
@@ -56,6 +59,34 @@ export class AgentsTools implements McpToolProvider {
     private readonly agentImages: AgentImageService,
     private readonly access: ResourceAccessService,
   ) {}
+
+  /**
+   * agents_deploy's envVars, checked against the env the agent type declares
+   * (the default type when none is named): only its everyday settings, never
+   * a secret (#231, #230).
+   */
+  private async assertDeployEnvVars(
+    agentTypeId: string | undefined,
+    envVars: Record<string, string> | undefined,
+    userId: string,
+  ): Promise<void> {
+    if (!envVars || Object.keys(envVars).length === 0) return;
+    const types = await this.agentImages.getAgentTypesWithInfo({ userId });
+    const type = agentTypeId
+      ? types.find((t) => t.id === agentTypeId)
+      : types.find((t) => t.slug === defaultAgentType());
+    if (!type) {
+      throw new NotFoundException(`Agent type ${agentTypeId ?? defaultAgentType()} not found`);
+    }
+    const env = (type as { requirements?: AgentRequirements }).requirements?.env ?? {
+      required: [],
+      optional: [],
+    };
+    const problems = deployEnvVarProblems(env, envVars);
+    if (problems.length > 0) {
+      throw new BadRequestException(problems.join('; '));
+    }
+  }
 
   /** The slug AgentsService deploys by, for an agent type id. */
   private async agentTypeSlug(agentTypeId: string): Promise<string> {
@@ -137,11 +168,21 @@ export class AgentsTools implements McpToolProvider {
               'Outside MCP servers the agent may call. Every required slot of the agent type needs one; ' +
                 'the agent never receives their tokens.',
             ),
+          envVars: z
+            .record(z.string().max(255), z.string().max(2000))
+            .optional()
+            .describe(
+              'Everyday settings for this deploy, on top of envVarTemplateId: only the optional, non-secret env ' +
+                "vars the agent type declares (agent_types_get: requirements.env.optional), e.g. TTS_VOICE from " +
+                'tts_voices_list or STELLA_LANGUAGE. Secrets and required variables go in an env var template.',
+            ),
         },
         annotations: CREATES,
         handler: async (args, ctx) => {
           await this.access.assertSessionAccess(ctx.auth.user, args.sessionId);
-          // Named one by one: raw config and env var values never come in over MCP.
+          await this.assertDeployEnvVars(args.agentTypeId, args.envVars, ctx.auth.user.userId);
+          // Named one by one: raw config never comes in over MCP, and envVars
+          // only as the non-secret settings checked above.
           const fields = {
             name: args.name,
             icon: args.icon,
@@ -155,6 +196,7 @@ export class AgentsTools implements McpToolProvider {
             availablePlanIds: args.availablePlanIds,
             envVarTemplateId: args.envVarTemplateId,
             connectorBindings: args.connectorBindings,
+            envVars: args.envVars,
           };
           const agent = await this.agents.create(
             args.sessionId,
