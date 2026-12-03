@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The backend no longer logs any part of the OpenAI key at startup.** It printed the key's first 7 and last 4 characters; it now logs only the key's length. A key without the `sk-` prefix, such as an Azure OpenAI key, now gets a warning that says so instead of an "invalid format" error (proposed by Valico AG) ([#1102](https://github.com/c4dhi/STELLA/issues/1102))
 - **The backend no longer installs socket.io.** Nothing in STELLA used it. Removing `socket.io`, `@nestjs/platform-socket.io` and `@nestjs/websockets` also removes `engine.io` 6.6.11 and with it a high-severity advisory that did not affect STELLA ([GHSA-v775-f652-7rv6](https://github.com/advisories/GHSA-v775-f652-7rv6)) ([#1114](https://github.com/c4dhi/STELLA/issues/1114))
+- **The test runner's copies of `glob` are on 14.0.7**, past two moderate advisories ([GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c), [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)). Only jest used them, in development and CI; nothing that ships was affected ([#1113](https://github.com/c4dhi/STELLA/issues/1113))
 
 ## [2.2.0] - 2026-11-30
 
