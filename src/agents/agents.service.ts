@@ -32,6 +32,7 @@ import { ConnectorsService } from '../connectors/connectors.service.js';
 import { readBindings, type BindingRequest } from '../connectors/connector-bindings.util.js';
 import { CONNECTOR_TOKEN_ENV, issueAgentConnectorToken } from '../connectors/agent-connector-token.util.js';
 import { agentLiveKitCredentials } from './agent-livekit-credentials.js';
+import { describeOpenAIKey } from './openai-key-check.util.js';
 
 /**
  * AgentsService - Manages agent lifecycle.
@@ -79,30 +80,11 @@ export class AgentsService {
    * Validate OpenAI API key format
    */
   private validateOpenAIKey(): void {
-    const apiKey = this.configService.get<string>('OPENAI_API_KEY');
-
-    if (!apiKey) {
-      this.logger.error('❌ OPENAI_API_KEY is not set in environment variables');
-      this.logger.error('   Agents will fail to start. Please set OPENAI_API_KEY in .env file');
-      return;
+    // Logs the key's length only, never any of its characters (#243).
+    const report = describeOpenAIKey(this.configService.get<string>('OPENAI_API_KEY'));
+    for (const line of report.lines) {
+      this.logger[report.level](line);
     }
-
-    // Check basic format
-    if (!apiKey.startsWith('sk-')) {
-      this.logger.error(`❌ OPENAI_API_KEY has invalid format: ${apiKey.substring(0, 7)}...`);
-      this.logger.error('   Valid OpenAI keys start with "sk-"');
-      return;
-    }
-
-    // Check reasonable length (OpenAI keys are typically 48-51 characters)
-    if (apiKey.length < 40) {
-      this.logger.error(`❌ OPENAI_API_KEY appears truncated (${apiKey.length} chars)`);
-      this.logger.error('   Expected length: 48-51 characters');
-      return;
-    }
-
-    this.logger.log(`✅ OPENAI_API_KEY is set (${apiKey.substring(0, 7)}...${apiKey.substring(apiKey.length - 4)})`);
-    this.logger.log(`   Key length: ${apiKey.length} characters`);
   }
 
   /**

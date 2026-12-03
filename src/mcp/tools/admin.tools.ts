@@ -17,9 +17,9 @@ const targetUserId = idArg('user', 'admin_users_list');
 /**
  * Platform-wide admin tools: live metrics, user management and measured
  * voice capacity. Mirrors admin.controller.ts's users/capacity/dashboard
- * endpoints only — admin/sessions, sessions/activity, server-metrics and
- * usage/history are not in #202's scope, and the dashboard/server-metrics
- * SSE streams have no one-shot MCP shape. System admins only.
+ * endpoints, plus sessions, activity, server metrics and usage history (#235).
+ * The dashboard/server-metrics SSE streams have no one-shot MCP shape.
+ * System admins only.
  */
 @Injectable()
 export class AdminTools implements McpToolProvider {
@@ -87,6 +87,61 @@ export class AdminTools implements McpToolProvider {
         annotations: UPDATES,
         handler: async ({ userId, isAdmin }) => ({
           ...(await this.admin.toggleAdminStatus(userId, isAdmin)),
+        }),
+      }),
+      defineTool({
+        name: 'admin_sessions_list',
+        title: 'List all sessions on the platform',
+        description:
+          'The 200 newest sessions across every project, with status and live figures, as the admin ' +
+          "dashboard's session list.",
+        scope: 'mcp:read',
+        systemAdminOnly: true,
+        input: {},
+        annotations: READ_ONLY,
+        handler: async () => ({ items: await this.admin.getAllSessions() }),
+      }),
+      defineTool({
+        name: 'admin_session_activity_get',
+        title: 'Get session activity for 90 days',
+        description:
+          "Sessions per day over the last 90 days, as the admin dashboard's activity grid.",
+        scope: 'mcp:read',
+        systemAdminOnly: true,
+        input: {},
+        annotations: READ_ONLY,
+        handler: async () => ({ items: await this.admin.getSessionActivity() }),
+      }),
+      defineTool({
+        name: 'admin_server_metrics_get',
+        title: 'Get server performance',
+        description:
+          "CPU, memory and GPU of the server right now, as one frame of the admin dashboard's live view.",
+        scope: 'mcp:read',
+        systemAdminOnly: true,
+        input: {},
+        annotations: READ_ONLY,
+        handler: async () => ({ ...(await this.admin.getServerMetrics()) }),
+      }),
+      defineTool({
+        name: 'admin_usage_history_get',
+        title: 'Get usage history',
+        description:
+          "Daily usage figures over the last days, as the admin dashboard's bar charts.",
+        scope: 'mcp:read',
+        systemAdminOnly: true,
+        input: {
+          days: z
+            .number()
+            .int()
+            .min(1)
+            .max(365)
+            .optional()
+            .describe('How many days back; default 30 (the dashboard offers 7, 30 and 90)'),
+        },
+        annotations: READ_ONLY,
+        handler: async ({ days }) => ({
+          items: await this.admin.getUsageHistory(days ?? 30),
         }),
       }),
       defineTool({

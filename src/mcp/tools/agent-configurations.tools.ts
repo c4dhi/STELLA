@@ -161,10 +161,9 @@ export class AgentConfigurationsTools implements McpToolProvider {
         name: 'agent_configurations_delete',
         title: 'Delete an agent configuration',
         description:
-          'Delete an agent configuration, as a system admin. The underlying ownership check has no admin ' +
-          "override, so today this only reaches the calling admin's own configurations, not every user's.",
+          "Delete one of the user's own agent configurations, as in the app. Nobody, a system admin included, " +
+          "can delete another user's.",
         scope: 'mcp:write',
-        systemAdminOnly: true,
         input: { agentConfigurationId },
         annotations: DELETES,
         handler: async ({ agentConfigurationId }, ctx) => ({

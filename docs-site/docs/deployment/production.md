@@ -328,6 +328,28 @@ nvidia-smi
 docker run --rm --gpus all nvidia/cuda:12.0-base nvidia-smi
 ```
 
+### GPU gone from running pods: "Failed to initialize NVML: Unknown Error"
+
+`nvidia-smi` works on the host, but inside the STT or TTS pod it prints `Failed to initialize NVML: Unknown Error`, and the services fall back to CPU or fail. It usually starts right after a `systemctl daemon-reload`, which unattended-upgrades also runs.
+
+The cause is the NVIDIA Container Toolkit's legacy mode under K3s with the systemd cgroup driver: a reload takes the GPU devices away from containers that are already running. In CDI mode the devices are in each container's own spec, and a reload leaves them alone.
+
+The deploy script sets CDI mode by itself: it writes the device list with `nvidia-ctk cdi generate` to `/var/run/cdi/nvidia.yaml`, moves an old `/etc/cdi/nvidia.yaml` aside, sets `mode = "cdi"` in `/etc/nvidia-container-runtime/config.toml`, restarts K3s once and recreates the pods. It also enables the toolkit's `nvidia-cdi-refresh` units: `/var/run` is cleared at every boot, and `nvidia-cdi-refresh.service` writes the spec again at boot, while `nvidia-cdi-refresh.path` rewrites it when the driver changes. If the spec can't be written and none exists, the deploy switches back to legacy mode so the GPU pods can still start. Check the result:
+
+```bash
+grep -E '^\s*mode' /etc/nvidia-container-runtime/config.toml   # mode = "cdi"
+sudo nvidia-ctk cdi list                                         # nvidia.com/gpu=all and one per GPU
+systemctl is-enabled nvidia-cdi-refresh.service nvidia-cdi-refresh.path   # enabled, enabled
+kubectl -n ai-agents exec deploy/stt-service -c stt-service -- nvidia-smi -L
+```
+
+If the deploy warns that `nvidia-ctk could not write a CDI spec`, the server stays in legacy mode. Some drivers make `nvidia-ctk cdi generate` crash (driver 565.57.01 with toolkit 1.19.1 aborts with `free(): invalid pointer`). Then:
+
+- **Right away:** restart the GPU pods to give them the GPU back: `kubectl -n ai-agents rollout restart deploy/stt-service deploy/tts-service deploy/session-management-server`.
+- **For good:** upgrade the driver (580 works) and redeploy, so the script can switch to CDI mode.
+
+Keep only one NVIDIA spec across `/etc/cdi` and `/var/run/cdi`: an older copy names the same devices, possibly with an older driver's files.
+
 ### STT service shows "unknown" status
 
 The Whisper large-v3 model (~3GB) takes a few minutes to load into GPU memory on first startup. Check the logs:

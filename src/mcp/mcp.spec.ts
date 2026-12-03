@@ -77,6 +77,10 @@ function setup() {
     setAgentReviewRequired: jest.fn(async (raw: boolean, _userId: string) =>
       settingsView(raw),
     ),
+    setTtsPlayback: jest.fn(async (raw: string | null, _userId: string) => ({
+      ...settingsView(true),
+      ttsPlayback: raw,
+    })),
   };
   const reviewed = (validationStatus: string) => ({
     id: 'up1',
@@ -296,6 +300,13 @@ function setup() {
     remove: jest.fn(async () => ({ message: 'Project deleted successfully' })),
   };
   const projectInvitations = {
+    cancelInvitation: jest.fn(async () => undefined),
+    acceptInvitation: jest.fn(async (id: string) => ({
+      id,
+      projectId: 'p3',
+      status: 'ACCEPTED',
+    })),
+    declineInvitation: jest.fn(async () => undefined),
     getCollaborators: jest.fn(async (projectId: string) => {
       if (projectId === 'p2')
         throw new ForbiddenException('You do not have access to this project');
@@ -365,6 +376,12 @@ function setup() {
     })),
   };
   const sessions = {
+    getMonitoringLogs: jest.fn(async (sessionId?: string) => ({
+      logs: [{ timestamp: new Date(0), level: 'log', message: 'joined', sessionId }],
+      total: 1,
+      sessionId: sessionId ?? null,
+    })),
+    getMonitoringStatus: jest.fn(async () => ({ activeSessions: 0, sessions: [] })),
     findAll: jest.fn(async () => ({ data: [], total: 0, skip: 0, take: 20 })),
     getMessages: jest.fn(async () => ({
       messages: [
@@ -389,6 +406,10 @@ function setup() {
       room: { livekitRoomName: 'room-s3' },
     })),
     close: jest.fn(async () => ({ message: 'Session closed' })),
+    getTranscriptMessageTypes: jest.fn(async (sessionId: string) => ({
+      sessionId,
+      types: [{ messageType: 'transcript', count: 3 }],
+    })),
     findOne: jest.fn(async (id: string) => ({
       id,
       projectId: 'p1',
@@ -428,6 +449,9 @@ function setup() {
       ],
       total: 2,
     })),
+    removeParticipant: jest.fn(async () => ({
+      message: 'Participant removed successfully',
+    })),
     listParticipants: jest.fn(async () => [
       {
         id: 'p1',
@@ -451,11 +475,17 @@ function setup() {
     manualEnvVarsEncrypted: 'ciphertext',
   };
   const agents = {
+    getMetricsTimeline: jest.fn(async () => ({
+      points: [{ timestamp: '2026-12-03T00:00:00Z', timing_ms: 800, sessionId: 's1' }],
+    })),
+    getStageDataPoints: jest.fn(async () => ({ points: [] })),
+    getPlanCompletionSessions: jest.fn(async () => ({ sessions: [] })),
     create: jest.fn(async () => agentRow),
     findOne: jest.fn(async () => ({ ...agentRow, podStatus: 'Running' })),
     getLogs: jest.fn(async () => 'line 1\nline 2'),
     restart: jest.fn(async () => agentRow),
     remove: jest.fn(async () => ({ message: 'Agent stopped successfully' })),
+    delete: jest.fn(async () => ({ message: 'Agent deleted successfully' })),
     getAgentMetrics: jest.fn(async () => ({
       stages: [
         {
@@ -488,6 +518,9 @@ function setup() {
     revoke: jest.fn(async () => ({
       message: 'Invitation revoked successfully',
     })),
+    delete: jest.fn(async () => ({
+      message: 'Invitation deleted successfully',
+    })),
     findOne: jest.fn(async (id: string) => ({
       id,
       token: 'tok',
@@ -518,6 +551,14 @@ function setup() {
         }),
       ),
     },
+    participant: {
+      findUnique: jest.fn(
+        byId({
+          p1: { session: { projectId: 'p1' } },
+          p2: { session: { projectId: 'p2' } },
+        }),
+      ),
+    },
   };
   const audit = { record: jest.fn(async () => undefined) };
   const access = new ResourceAccessService(prisma as any);
@@ -534,8 +575,29 @@ function setup() {
         capabilities: ['voice'],
         defaultConfig: {},
         configSchema: { type: 'object' },
+        requirements: {
+          env: {
+            required: ['OPENAI_API_KEY'],
+            optional: [
+              { name: 'TTS_VOICE', type: 'string' },
+              { name: 'STELLA_LANGUAGE' },
+              { name: 'WEBHOOK_TOKEN', type: 'secret' },
+            ],
+          },
+        },
       },
     ]),
+  };
+  const tts = {
+    getCapabilities: jest.fn(async () => ({
+      provider: 'qwen3',
+      voices: [
+        { id: 'alba', displayName: 'Alba', languages: ['de', 'en'], defaultLanguage: 'de' },
+      ],
+      languages: ['de', 'en'],
+      defaultVoice: 'alba',
+      supportsVoiceSelection: true,
+    })),
   };
   const connectorRow = {
     id: 'c1',
@@ -613,7 +675,7 @@ function setup() {
     update: jest.fn(async () => connectorRow),
     test: jest.fn(async () => ({ ok: true, connector: connectorRow })),
     setShares: jest.fn(async () => connectorRow),
-    remove: jest.fn(),
+    remove: jest.fn(async () => ({ deleted: true as const })),
   };
   const agentUploadService = {
     createFromPackage: jest.fn(async (buffer: Buffer, userId: string) => ({
@@ -692,6 +754,11 @@ function setup() {
       totalPages: 1,
     })),
     getUnreadCount: jest.fn(async () => ({ count: 1 })),
+    deleteMessage: jest.fn(async (_userId: string, messageId: string) => {
+      if (messageId === 'msg-other') {
+        throw new ForbiddenException('You do not have access to this message');
+      }
+    }),
     markAsRead: jest.fn(async (userId: string, messageId: string) => {
       if (messageId === 'msg-other') {
         throw new ForbiddenException('You do not have access to this message');
@@ -712,6 +779,10 @@ function setup() {
     }),
   };
   const admin = {
+    getAllSessions: jest.fn(async () => [{ id: 's9', status: 'ACTIVE' }]),
+    getSessionActivity: jest.fn(async () => [{ date: '2026-12-03', count: 2 }]),
+    getServerMetrics: jest.fn(async () => ({ cpu: { usage: 10 } })),
+    getUsageHistory: jest.fn(async () => []),
     getDashboardMetrics: jest.fn(async () => ({
       timestamp: '2026-10-01T00:00:00Z',
       activeParticipants: 2,
@@ -794,7 +865,7 @@ function setup() {
     })),
   };
   const providers = [
-    new CatalogTools(agentImages as any),
+    new CatalogTools(agentImages as any, tts as any),
     new PersonasTools(personas as any),
     new PlanTemplatesTools(plans as any, planGenerator as any),
     new AgentConfigurationsTools(configurations as any),
@@ -804,6 +875,8 @@ function setup() {
       access,
       config as any,
       metrics as any,
+      plans as any,
+      configurations as any,
     ),
     new SessionsTools(
       sessions as any,
@@ -824,6 +897,8 @@ function setup() {
   const tool = (name: string) =>
     (factory as any).tools.find((t: any) => t.name === name);
   return {
+    tts,
+    agentImages,
     factory,
     platformSettings,
     agentReview,
@@ -877,7 +952,10 @@ describe('MCP server over the SDK client', () => {
         'agent_configurations_create',
       ]),
     );
-    expect(allNames.some((n) => n.includes('delete'))).toBe(false);
+    // Every delete follows its REST route's rule now (#236), so a
+    // read/write token sees them; a read-only one never does.
+    expect(allNames.some((n) => n.includes('delete'))).toBe(true);
+    expect(readNames.some((n) => n.includes('delete'))).toBe(false);
   });
 
   it('marks read tools read-only for the client', async () => {
@@ -1057,7 +1135,7 @@ describe('MCP tool runner', () => {
     expect(sessions.getMessages).not.toHaveBeenCalled();
   });
 
-  it('returns a compact transcript, with metadata only when asked for debug', async () => {
+  it('returns a compact transcript, with metadata only when asked for it', async () => {
     const { factory, tool } = setup();
     const plain: any = await factory.run(
       tool('session_transcript_get'),
@@ -1071,12 +1149,63 @@ describe('MCP tool runner', () => {
       messageType: 'user_text',
       content: 'hi',
     });
+    // includeDebug alone widens the message types fetched; it no longer implies metadata.
     const debug: any = await factory.run(
       tool('session_transcript_get'),
       { sessionId: 's1', includeDebug: true },
       READ,
     );
-    expect(debug.structuredContent.items[0].metadata).toEqual({ x: 1 });
+    expect(debug.structuredContent.items[0].metadata).toBeUndefined();
+
+    const withMetadata: any = await factory.run(
+      tool('session_transcript_get'),
+      { sessionId: 's1', includeMetadata: true },
+      READ,
+    );
+    expect(withMetadata.structuredContent.items[0].metadata).toEqual({ x: 1 });
+  });
+
+  it('passes mode/types/includeDeliverables through to getMessages, defaulting includeDeliverables to true', async () => {
+    const { factory, sessions, tool } = setup();
+    await factory.run(
+      tool('session_transcript_get'),
+      { sessionId: 's1', mode: 'full' },
+      READ,
+    );
+    expect(sessions.getMessages).toHaveBeenLastCalledWith('s1', {
+      cursor: undefined,
+      limit: 50,
+      includeDebug: undefined,
+      includeDeliverables: true,
+      mode: 'full',
+      types: undefined,
+    });
+
+    await factory.run(
+      tool('session_transcript_get'),
+      { sessionId: 's1', types: ['debug'], includeDeliverables: false },
+      READ,
+    );
+    expect(sessions.getMessages).toHaveBeenLastCalledWith('s1', {
+      cursor: undefined,
+      limit: 50,
+      includeDebug: undefined,
+      includeDeliverables: false,
+      mode: undefined,
+      types: ['debug'],
+    });
+  });
+
+  it('lists a session transcript message types', async () => {
+    const { factory, tool } = setup();
+    const result: any = await factory.run(
+      tool('session_transcript_types_get'),
+      { sessionId: 's1' },
+      READ,
+    );
+    expect(result.structuredContent.items).toEqual([
+      { messageType: 'transcript', count: 3 },
+    ]);
   });
 });
 
@@ -1276,7 +1405,6 @@ describe('MCP session and agent tools', () => {
         name: 'Grace',
         planId: '7b0e7b8e-6c1a-4e4f-9d37-0e6f3c1b2a11',
         config: { plan: { id: 'smuggled' } },
-        envVars: { OPENAI_API_KEY: 'sk-x' },
       },
       READ_WRITE,
     );
@@ -1587,6 +1715,51 @@ describe('MCP platform settings tools (system admins only)', () => {
       ttsPlayback: null,
     });
   });
+
+  it('sets and clears the default TTS playback mode (#238)', async () => {
+    const { factory, tool, platformSettings } = setup();
+    const set: any = await factory.run(
+      tool('platform_settings_update'),
+      { ttsPlayback: 'sentence' },
+      ADMIN_RW,
+    );
+    expect(platformSettings.setTtsPlayback).toHaveBeenCalledWith('sentence', 'admin-1');
+    expect(platformSettings.setAgentReviewRequired).not.toHaveBeenCalled();
+    expect(set.structuredContent.ttsPlayback).toBe('sentence');
+    const cleared: any = await factory.run(
+      tool('platform_settings_update'),
+      { ttsPlayback: null },
+      ADMIN_RW,
+    );
+    expect(platformSettings.setTtsPlayback).toHaveBeenLastCalledWith(null, 'admin-1');
+    expect(cleared.structuredContent.ttsPlayback).toBeNull();
+  });
+
+  it('refuses an unknown mode, and an empty update, changing nothing', async () => {
+    const { factory, tool, platformSettings } = setup();
+    // The SDK applies the input schema, so this goes through a client.
+    const client = await connect(factory, ADMIN_RW);
+    const bad: any = await client.callTool({
+      name: 'platform_settings_update',
+      arguments: { ttsPlayback: 'loud' },
+    });
+    expect(bad.isError).toBe(true);
+    const empty: any = await factory.run(tool('platform_settings_update'), {}, ADMIN_RW);
+    expect(parse(empty).error.status).toBe(400);
+    expect(platformSettings.setTtsPlayback).not.toHaveBeenCalled();
+    expect(platformSettings.setAgentReviewRequired).not.toHaveBeenCalled();
+  });
+
+  it('still keeps mcpEnabled out of the tool', async () => {
+    const { factory, platformSettings } = setup();
+    const client = await connect(factory, ADMIN_RW);
+    const result: any = await client.callTool({
+      name: 'platform_settings_update',
+      arguments: { mcpEnabled: false },
+    });
+    expect(result.isError).toBe(true);
+    expect(platformSettings.getView).not.toHaveBeenCalled();
+  });
 });
 
 describe('One shape for every tool', () => {
@@ -1644,9 +1817,9 @@ describe('One shape for every tool', () => {
       const keys = Object.keys(t.inputSchema.properties ?? {});
       // projects_public_update is a public-setup write, not a plain field
       // update: like agents_deploy, it carries several reference ids
-      // (agent type, configuration, persona, env var template) besides the
-      // project id itself.
-      const expectedIds = t.name === 'projects_public_update' ? 5 : 1;
+      // (agent type, configuration, persona, env var template, plan template)
+      // besides the project id itself.
+      const expectedIds = t.name === 'projects_public_update' ? 6 : 1;
       expect({
         tool: t.name,
         changes: keys.includes('changes'),
@@ -1855,6 +2028,16 @@ describe('summarizeToolArgs', () => {
     expect(summary.name).toBe('Keys');
     expect(summary.variables).toBe('[redacted]');
   });
+
+  it('redacts an envVars object whole, as projects_public_update sends it (#229)', () => {
+    const summary = summarizeToolArgs({
+      projectId: 'p1',
+      envVars: { DATABASE_URL: 'postgres://u:p@host/db', TTS_VOICE: 'alba' },
+      removeEnvVarKeys: ['OLD'],
+    });
+    expect(summary.envVars).toBe('[redacted]');
+    expect(summary.removeEnvVarKeys).toEqual(['OLD']);
+  });
 });
 
 describe('McpBearerGuard', () => {
@@ -1982,7 +2165,7 @@ describe('McpOriginGuard', () => {
 });
 
 describe('MCP connector tools', () => {
-  it('lists and tests with read/write, and offers no delete', () => {
+  it('lists and tests with read/write, and deletes only with read/write', () => {
     const { factory } = setup();
     const read = factory.toolNamesFor(READ);
     expect(read).toEqual(
@@ -1997,11 +2180,8 @@ describe('MCP connector tools', () => {
       expect(read).not.toContain(write);
       expect(factory.toolNamesFor(READ_WRITE)).toContain(write);
     }
-    expect(
-      factory
-        .toolNamesFor(READ_WRITE)
-        .some((n) => n.startsWith('connector') && n.includes('delete')),
-    ).toBe(false);
+    expect(read).not.toContain('connectors_delete');
+    expect(factory.toolNamesFor(READ_WRITE)).toContain('connectors_delete');
   });
 
   it('creates through the REST DTO and keeps the token out of the audit log', async () => {
@@ -2085,6 +2265,76 @@ describe('MCP connector tools', () => {
     expect(available.structuredContent.items[0].owned).toBe(true);
   });
 
+  it('deploys with the everyday env vars the agent type declares (#231)', async () => {
+    const { factory, agents, tool } = setup();
+    const result: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', envVars: { TTS_VOICE: 'alba', STELLA_LANGUAGE: 'de' } },
+      READ_WRITE,
+    );
+    expect(result.isError).toBeFalsy();
+    const dto = (agents.create.mock.calls[0] as any[])[1];
+    expect(dto).toBeInstanceOf(CreateAgentDto);
+    expect(dto.envVars).toEqual({ TTS_VOICE: 'alba', STELLA_LANGUAGE: 'de' });
+  });
+
+  it('refuses secrets, required variables and undeclared names in envVars, without echoing a value (#231)', async () => {
+    const { factory, agents, tool } = setup();
+    for (const envVars of [
+      { OPENAI_API_KEY: 'sk-never-shown' },
+      { WEBHOOK_TOKEN: 'never-shown' },
+      { NOT_DECLARED: 'never-shown' },
+    ]) {
+      const result: any = await factory.run(
+        tool('agents_deploy'),
+        { sessionId: 's1', name: 'Grace', envVars },
+        READ_WRITE,
+      );
+      expect(parse(result).error.status).toBe(400);
+      expect(parse(result).error.message).toContain(Object.keys(envVars)[0]);
+      expect(result.content[0].text).not.toContain('never-shown');
+    }
+    expect(agents.create).not.toHaveBeenCalled();
+  });
+
+  it('checks envVars against the agent type it deploys, by id', async () => {
+    const { factory, agents, agentImages, tool } = setup();
+    agentImages.getAgentTypesWithInfo.mockResolvedValue([
+      {
+        id: 'at2',
+        slug: 'other-agent',
+        requirements: { env: { required: [], optional: [{ name: 'OTHER_SETTING' }] } },
+      },
+    ] as any);
+    const refused: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Other', agentTypeId: 'at2', envVars: { TTS_VOICE: 'alba' } },
+      READ_WRITE,
+    );
+    expect(parse(refused).error.status).toBe(400);
+    const ok: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Other', agentTypeId: 'at2', envVars: { OTHER_SETTING: 'x' } },
+      READ_WRITE,
+    );
+    expect(ok.isError).toBeFalsy();
+    expect((agents.create.mock.calls[0] as any[])[1].agentType).toBe('other-agent');
+  });
+
+  it('lists the voices and languages of the active TTS provider (#231)', async () => {
+    const { factory, tts, tool } = setup();
+    const result: any = await factory.run(tool('tts_voices_list'), {}, READ);
+    expect(result.isError).toBeFalsy();
+    expect(tts.getCapabilities).toHaveBeenCalled();
+    expect(result.structuredContent).toMatchObject({
+      provider: 'qwen3',
+      defaultVoice: 'alba',
+      supportsVoiceSelection: true,
+      languages: ['de', 'en'],
+      voices: [{ id: 'alba', displayName: 'Alba', languages: ['de', 'en'], defaultLanguage: 'de' }],
+    });
+  });
+
   it('passes connector bindings to agents_deploy', async () => {
     const { factory, agents, tool } = setup();
     const result: any = await factory.run(
@@ -2113,7 +2363,7 @@ describe('MCP connector tools', () => {
 });
 
 describe('MCP project tools', () => {
-  it('lists read tools to a read-only token, write tools only to read/write, and offers no delete', () => {
+  it('lists read tools to a read-only token, write tools only to read/write, including delete', () => {
     const { factory } = setup();
     const read = factory.toolNamesFor(READ);
     expect(read).toEqual(
@@ -2140,7 +2390,7 @@ describe('MCP project tools', () => {
       factory
         .toolNamesFor(READ_WRITE)
         .some((n) => n.startsWith('project') && n.includes('delete')),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('only shows a project the user is a member of', async () => {
@@ -2233,7 +2483,11 @@ describe('MCP project tools', () => {
     const { factory, projects, tool } = setup();
     const set: any = await factory.run(
       tool('projects_public_update'),
-      { projectId: 'p1', isPublic: true, welcomeMessage: 'Thank you for taking part.' },
+      {
+        projectId: 'p1',
+        isPublic: true,
+        welcomeMessage: 'Thank you for taking part.',
+      },
       READ_WRITE,
     );
     expect(set.isError).toBeFalsy();
@@ -2320,6 +2574,121 @@ describe('MCP project tools', () => {
       name: 'Public agent',
       envVarTemplateId,
       connectorBindings: [{ connectorId, slot: 'elias' }],
+    });
+  });
+
+  describe('projects_public_update: plan, pipeline settings, env vars and expiry (#229)', () => {
+    const planTemplateId = 'd1e7b8e6-6c1a-4e4f-9d37-0e6f3c1b2a88';
+    const agentConfigurationId = 'a1e7b8e6-6c1a-4e4f-9d37-0e6f3c1b2a44';
+
+    it('stores the plan template as the plan, checked as plan_templates_get checks it, and removes it with null', async () => {
+      const { factory, projects, plans, tool } = setup();
+      plans.findOne.mockResolvedValueOnce({ id: planTemplateId, content: { states: [{ id: 'chosen' }] } } as any);
+      const set: any = await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, planTemplateId },
+        READ_WRITE,
+      );
+      expect(set.isError).toBeFalsy();
+      expect(plans.findOne).toHaveBeenCalledWith(planTemplateId, 'u1');
+      const [, setDto] = projects.updatePublicConfig.mock.calls[0] as any[];
+      expect(setDto.agentConfig.plan).toEqual({ states: [{ id: 'chosen' }] });
+      expect(setDto.agentConfig.name).toBe('Public agent');
+
+      await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, planTemplateId: null },
+        READ_WRITE,
+      );
+      const [, clearDto] = projects.updatePublicConfig.mock.calls[1] as any[];
+      expect(clearDto.agentConfig.plan).toBeUndefined();
+    });
+
+    it('refuses a single plan together with companion mode', async () => {
+      const { factory, projects, tool } = setup();
+      const both: any = await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, planTemplateId, mode: 'companion' },
+        READ_WRITE,
+      );
+      expect(parse(both).error.status).toBe(400);
+      expect(projects.updatePublicConfig).not.toHaveBeenCalled();
+    });
+
+    it("stores a configuration's pipeline settings next to its id, as the web setup does", async () => {
+      const { factory, projects, configurations, tool } = setup();
+      configurations.findOne.mockResolvedValueOnce({
+        id: agentConfigurationId,
+        configuration: { nodes: { prompt: 'chosen-config' } },
+      } as any);
+      await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, agentConfigurationId },
+        READ_WRITE,
+      );
+      expect(configurations.findOne).toHaveBeenCalledWith(agentConfigurationId, 'u1');
+      const [, dto] = projects.updatePublicConfig.mock.calls[0] as any[];
+      expect(dto.agentConfig.agentConfigurationId).toBe(agentConfigurationId);
+      expect(dto.agentConfig.pipelineConfig).toEqual({ nodes: { prompt: 'chosen-config' } });
+    });
+
+    it('merges env vars by name, keeps untouched secrets, and never returns a value', async () => {
+      const { factory, projects, tool } = setup();
+      const result: any = await factory.run(
+        tool('projects_public_update'),
+        {
+          projectId: 'p1',
+          isPublic: true,
+          envVars: { TTS_VOICE: 'alba-new-voice' },
+          removeEnvVarKeys: ['NOT_THERE'],
+        },
+        READ_WRITE,
+      );
+      expect(result.isError).toBeFalsy();
+      const [, dto] = projects.updatePublicConfig.mock.calls[0] as any[];
+      expect(dto.agentConfig.envVars).toEqual({
+        OPENAI_API_KEY: 'sk-super-secret',
+        TTS_VOICE: 'alba-new-voice',
+      });
+      const text = JSON.stringify(result);
+      expect(text).not.toContain('alba-new-voice');
+      expect(text).not.toContain('sk-super-secret');
+
+      await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, removeEnvVarKeys: ['OPENAI_API_KEY'] },
+        READ_WRITE,
+      );
+      const [, removeDto] = projects.updatePublicConfig.mock.calls[1] as any[];
+      expect(removeDto.agentConfig.envVars).toBeUndefined();
+    });
+
+    it('sets and clears expiresAt, and refuses a time that is not ISO 8601', async () => {
+      const { factory, projects, tool } = setup();
+      await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, expiresAt: '2026-12-31T23:00:00Z' },
+        READ_WRITE,
+      );
+      const [, setDto] = projects.updatePublicConfig.mock.calls[0] as any[];
+      expect(setDto.expiresAt).toBe('2026-12-31T23:00:00Z');
+      expect(setDto.agentConfig).toBeUndefined();
+
+      await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, expiresAt: null },
+        READ_WRITE,
+      );
+      const [, clearDto] = projects.updatePublicConfig.mock.calls[1] as any[];
+      expect(clearDto.expiresAt).toBeNull();
+
+      const bad: any = await factory.run(
+        tool('projects_public_update'),
+        { projectId: 'p1', isPublic: true, expiresAt: 'next friday' },
+        READ_WRITE,
+      );
+      expect(bad.isError).toBe(true);
+      expect(projects.updatePublicConfig).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -2531,7 +2900,7 @@ describe('MCP project tools', () => {
 });
 
 describe('MCP env var template tools', () => {
-  it('lists and gets with read, creates and updates only with write, and offers no delete', () => {
+  it('lists and gets with read, creates, updates and deletes only with write', () => {
     const { factory } = setup();
     const read = factory.toolNamesFor(READ);
     expect(read).toEqual(
@@ -2551,7 +2920,7 @@ describe('MCP env var template tools', () => {
       factory
         .toolNamesFor(READ_WRITE)
         .some((n) => n.startsWith('env_var_templates') && n.includes('delete')),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('only gets a template the user owns', async () => {
@@ -3009,13 +3378,15 @@ describe('MCP inbox tools', () => {
   });
 });
 
-describe('MCP delete tools (system admins only)', () => {
+describe('MCP delete tools (each follows its REST route, #236)', () => {
   const ADMIN = { ...USER, userId: 'admin-1', isSystemAdmin: true };
   const ADMIN_RW: McpAuthContext = {
     user: ADMIN,
     tokenId: 't2',
     scopes: ['mcp:read', 'mcp:write'],
   };
+  // Deletes that follow their REST route (#236). agents_delete stays
+  // system-admin only (#233, Felix 3 Dec) and is tested on its own below.
   const DELETE_TOOLS = [
     'projects_delete',
     'sessions_delete',
@@ -3026,52 +3397,106 @@ describe('MCP delete tools (system admins only)', () => {
     'agent_uploads_delete',
   ];
 
-  it('are never listed to a non-admin, even with mcp:write', () => {
-    const { factory } = setup();
+  it('are listed to every user with mcp:write, never with mcp:read alone', () => {
+    const { factory, tool } = setup();
+    const read = factory.toolNamesFor(READ);
     const readWrite = factory.toolNamesFor(READ_WRITE);
-    for (const name of DELETE_TOOLS) expect(readWrite).not.toContain(name);
-  });
-
-  it('are listed to a system admin with mcp:write, never with mcp:read alone', () => {
-    const { factory } = setup();
-    const adminRead = factory.toolNamesFor({
-      user: ADMIN,
-      tokenId: 't2',
-      scopes: ['mcp:read'],
-    });
-    const adminRW = factory.toolNamesFor(ADMIN_RW);
     for (const name of DELETE_TOOLS) {
-      expect(adminRead).not.toContain(name);
-      expect(adminRW).toContain(name);
+      expect(read).not.toContain(name);
+      expect(readWrite).toContain(name);
+      expect(tool(name).systemAdminOnly).toBeFalsy();
+      expect(tool(name).annotations.destructiveHint).toBe(true);
     }
   });
 
-  it('refuse a non-admin who calls one by name, and record it', async () => {
-    const { factory, tool, audit } = setup();
-    const args: Record<string, Record<string, unknown>> = {
-      projects_delete: { projectId: 'p1' },
-      sessions_delete: { sessionId: 's1' },
-      agent_configurations_delete: { agentConfigurationId: 'c1' },
-      personas_delete: { personaId: 'pe1' },
-      plan_templates_delete: { planId: 'pl1' },
-      env_var_templates_delete: { envVarTemplateId: 'e1' },
-      agent_uploads_delete: { agentTypeId: 'at-mine' },
-    };
-    for (const name of DELETE_TOOLS) {
-      const result: any = await factory.run(tool(name), args[name], READ_WRITE);
-      expect(result.isError).toBe(true);
-      expect(parse(result).error.status).toBe(403);
-      expect(audit.record).toHaveBeenCalledWith(
-        expect.objectContaining({
-          tool: name,
-          success: false,
-          errorCode: 'not_system_admin',
-        }),
+  it('delete a session only in a project of the caller, an admin included, as REST does', async () => {
+    const { factory, tool, sessions, audit } = setup();
+    for (const auth of [READ_WRITE, ADMIN_RW]) {
+      const other: any = await factory.run(
+        tool('sessions_delete'),
+        { sessionId: 's2' },
+        auth,
       );
+      expect(parse(other).error.status).toBe(404);
     }
+    expect(sessions.delete).not.toHaveBeenCalled();
+    const own: any = await factory.run(
+      tool('sessions_delete'),
+      { sessionId: 's1' },
+      READ_WRITE,
+    );
+    expect(own.isError).toBeFalsy();
+    expect(sessions.delete).toHaveBeenCalledWith('s1');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: 'sessions_delete', success: false }),
+    );
   });
 
-  it('delete a project, as the admin, with no owner check', async () => {
+  it('delete a project only as its owner or a system admin, narrower than REST on purpose', async () => {
+    const { factory, tool, projects } = setup();
+    const COLLABORATOR_RW: McpAuthContext = {
+      ...READ_WRITE,
+      user: {
+        ...USER,
+        projectIds: ['p1', 'p3'],
+        projectRoles: { p1: 'OWNER', p3: 'MEMBER' },
+      } as any,
+    };
+    const collaborator: any = await factory.run(
+      tool('projects_delete'),
+      { projectId: 'p3' },
+      COLLABORATOR_RW,
+    );
+    expect(parse(collaborator).error.status).toBe(403);
+    const stranger: any = await factory.run(
+      tool('projects_delete'),
+      { projectId: 'p2' },
+      READ_WRITE,
+    );
+    expect(parse(stranger).error.status).toBe(404);
+    expect(projects.remove).not.toHaveBeenCalled();
+    await factory.run(tool('projects_delete'), { projectId: 'p1' }, READ_WRITE);
+    expect(projects.remove).toHaveBeenCalledWith('p1');
+    await factory.run(tool('projects_delete'), { projectId: 'p2' }, ADMIN_RW);
+    expect(projects.remove).toHaveBeenCalledWith('p2');
+  });
+
+  it('pass the caller, not admin rights, to the owned-row deletes', async () => {
+    const { factory, tool, personas, plans, configurations, envVarTemplates } =
+      setup();
+    await factory.run(tool('personas_delete'), { personaId: 'pe1' }, READ_WRITE);
+    await factory.run(tool('plan_templates_delete'), { planId: 'pl1' }, READ_WRITE);
+    await factory.run(
+      tool('agent_configurations_delete'),
+      { agentConfigurationId: 'c1' },
+      READ_WRITE,
+    );
+    await factory.run(
+      tool('env_var_templates_delete'),
+      { envVarTemplateId: 'e1' },
+      READ_WRITE,
+    );
+    expect(personas.remove).toHaveBeenCalledWith('pe1', 'u1');
+    expect(plans.remove).toHaveBeenCalledWith('pl1', 'u1');
+    expect(configurations.remove).toHaveBeenCalledWith('c1', 'u1');
+    expect(envVarTemplates.remove).toHaveBeenCalledWith('e1', 'u1');
+  });
+
+  it('delete an uploaded agent as its owner, without admin rights', async () => {
+    const { factory, tool, agentUploadService } = setup();
+    await factory.run(
+      tool('agent_uploads_delete'),
+      { agentTypeId: 'at-mine' },
+      READ_WRITE,
+    );
+    expect(agentUploadService.deleteAgent).toHaveBeenCalledWith(
+      'at-mine',
+      'u1',
+      false,
+    );
+  });
+
+  it('delete a project, as the admin', async () => {
     const { factory, tool, projects } = setup();
     const result: any = await factory.run(
       tool('projects_delete'),
@@ -3084,7 +3509,7 @@ describe('MCP delete tools (system admins only)', () => {
     });
   });
 
-  it('delete a session, as the admin, with no owner check', async () => {
+  it('delete a session in a project the admin is a member of', async () => {
     const { factory, tool, sessions } = setup();
     const result: any = await factory.run(
       tool('sessions_delete'),
@@ -3310,5 +3735,325 @@ describe('MCP admin tools (system admins only)', () => {
       id: 'cap2',
       maxSessions: 42,
     });
+  });
+});
+
+describe('MCP delete and clean-up tools (#233)', () => {
+  const ADMIN_RW: McpAuthContext = {
+    user: { ...USER, userId: 'admin-1', isSystemAdmin: true },
+    tokenId: 't2',
+    scopes: ['mcp:read', 'mcp:write'],
+  };
+  const MEMBER_TOOLS = [
+    'session_invitations_delete',
+    'session_participants_remove',
+    'connectors_delete',
+    'user_messages_delete',
+    'project_invitations_cancel',
+    'project_invitations_accept',
+    'project_invitations_decline',
+  ];
+
+  it('lists the member tools with read/write only, marked destructive except accept', () => {
+    const { factory, tool } = setup();
+    const read = factory.toolNamesFor(READ);
+    const readWrite = factory.toolNamesFor(READ_WRITE);
+    for (const name of MEMBER_TOOLS) {
+      expect(read).not.toContain(name);
+      expect(readWrite).toContain(name);
+      expect(tool(name).annotations.readOnlyHint).toBe(false);
+      expect(tool(name).annotations.destructiveHint).toBe(
+        name !== 'project_invitations_accept',
+      );
+    }
+  });
+
+  it('keeps agents_delete for system admins: hidden from and refused to anyone else', async () => {
+    const { factory, tool, agents, audit } = setup();
+    expect(tool('agents_delete').systemAdminOnly).toBe(true);
+    expect(factory.toolNamesFor(READ_WRITE)).not.toContain('agents_delete');
+    const result: any = await factory.run(
+      tool('agents_delete'),
+      { agentId: 'a1' },
+      READ_WRITE,
+    );
+    expect(parse(result).error.status).toBe(403);
+    expect(agents.delete).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tool: 'agents_delete',
+        success: false,
+        errorCode: 'not_system_admin',
+      }),
+    );
+  });
+
+  it('deletes an agent for good, as the admin, with no project check', async () => {
+    const { factory, tool, agents, audit } = setup();
+    const result: any = await factory.run(
+      tool('agents_delete'),
+      { agentId: 'a2' },
+      ADMIN_RW,
+    );
+    expect(result.isError).toBeFalsy();
+    expect(agents.delete).toHaveBeenCalledWith('a2');
+    expect(agents.remove).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: 'agents_delete', success: true }),
+    );
+  });
+
+  it('deletes a session invitation only in a project of the caller', async () => {
+    const { factory, tool, invitations, audit } = setup();
+    const ok: any = await factory.run(
+      tool('session_invitations_delete'),
+      { invitationId: 'i1' },
+      READ_WRITE,
+    );
+    expect(ok.structuredContent).toEqual({ deleted: true, id: 'i1' });
+    expect(invitations.delete).toHaveBeenCalledWith('i1');
+    const other: any = await factory.run(
+      tool('session_invitations_delete'),
+      { invitationId: 'i2' },
+      READ_WRITE,
+    );
+    expect(parse(other).error.status).toBe(404);
+    expect(invitations.delete).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tool: 'session_invitations_delete',
+        success: true,
+      }),
+    );
+  });
+
+  it('removes a participant only in a project of the caller', async () => {
+    const { factory, tool, sessions } = setup();
+    const ok: any = await factory.run(
+      tool('session_participants_remove'),
+      { participantId: 'p1' },
+      READ_WRITE,
+    );
+    expect(ok.isError).toBeFalsy();
+    expect(sessions.removeParticipant).toHaveBeenCalledWith('p1');
+    const other: any = await factory.run(
+      tool('session_participants_remove'),
+      { participantId: 'p2' },
+      READ_WRITE,
+    );
+    expect(parse(other).error.status).toBe(404);
+    expect(sessions.removeParticipant).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes a connector as its owner, through the service ownership check', async () => {
+    const { factory, tool, connectors } = setup();
+    const result: any = await factory.run(
+      tool('connectors_delete'),
+      { connectorId: 'c1' },
+      READ_WRITE,
+    );
+    expect(result.structuredContent).toEqual({ deleted: true, id: 'c1' });
+    expect(connectors.remove).toHaveBeenCalledWith('c1', 'u1');
+  });
+
+  it("deletes the caller's own inbox message and refuses another's", async () => {
+    const { factory, tool, userMessages } = setup();
+    const ok: any = await factory.run(
+      tool('user_messages_delete'),
+      { messageId: 'msg1' },
+      READ_WRITE,
+    );
+    expect(ok.structuredContent).toEqual({ deleted: true, id: 'msg1' });
+    expect(userMessages.deleteMessage).toHaveBeenCalledWith('u1', 'msg1');
+    const other: any = await factory.run(
+      tool('user_messages_delete'),
+      { messageId: 'msg-other' },
+      READ_WRITE,
+    );
+    expect(parse(other).error.status).toBe(403);
+  });
+
+  it('cancels, accepts and declines a project invitation as the caller', async () => {
+    const { factory, tool, projectInvitations } = setup();
+    const cancelled: any = await factory.run(
+      tool('project_invitations_cancel'),
+      { invitationId: 'pi1' },
+      READ_WRITE,
+    );
+    expect(cancelled.structuredContent).toEqual({
+      cancelled: true,
+      id: 'pi1',
+    });
+    expect(projectInvitations.cancelInvitation).toHaveBeenCalledWith(
+      'pi1',
+      'u1',
+    );
+    const accepted: any = await factory.run(
+      tool('project_invitations_accept'),
+      { invitationId: 'pi2' },
+      READ_WRITE,
+    );
+    expect(accepted.structuredContent).toMatchObject({
+      id: 'pi2',
+      status: 'ACCEPTED',
+    });
+    expect(projectInvitations.acceptInvitation).toHaveBeenCalledWith(
+      'pi2',
+      'u1',
+    );
+    const declined: any = await factory.run(
+      tool('project_invitations_decline'),
+      { invitationId: 'pi3' },
+      READ_WRITE,
+    );
+    expect(declined.structuredContent).toEqual({ declined: true, id: 'pi3' });
+    expect(projectInvitations.declineInvitation).toHaveBeenCalledWith(
+      'pi3',
+      'u1',
+    );
+  });
+});
+
+describe('MCP monitoring, analytics and admin reads (#235)', () => {
+  const ADMIN_READ: McpAuthContext = {
+    user: { ...USER, userId: 'admin-1', isSystemAdmin: true },
+    tokenId: 't2',
+    scopes: ['mcp:read'],
+  };
+  const ADMIN_TOOLS = [
+    'admin_monitoring_status_get',
+    'admin_sessions_list',
+    'admin_session_activity_get',
+    'admin_server_metrics_get',
+    'admin_usage_history_get',
+  ];
+  const MEMBER_TOOLS = [
+    'session_monitoring_logs_get',
+    'agent_metrics_timeline_get',
+    'agent_metrics_stage_points_get',
+    'agent_metrics_plan_completion_list',
+  ];
+
+  it('lists the member reads to a read token and the admin reads to system admins only', () => {
+    const { factory } = setup();
+    expect(factory.toolNamesFor(READ)).toEqual(expect.arrayContaining(MEMBER_TOOLS));
+    for (const name of ADMIN_TOOLS) {
+      expect(factory.toolNamesFor(READ)).not.toContain(name);
+      expect(factory.toolNamesFor(ADMIN_READ)).toContain(name);
+    }
+  });
+
+  it("reads one session's recorder logs, never the whole buffer, and not another project's", async () => {
+    const { factory, tool, sessions } = setup();
+    const own: any = await factory.run(
+      tool('session_monitoring_logs_get'),
+      { sessionId: 's1' },
+      READ,
+    );
+    expect(sessions.getMonitoringLogs).toHaveBeenCalledWith('s1');
+    expect(own.structuredContent).toMatchObject({ total: 1 });
+    const other: any = await factory.run(
+      tool('session_monitoring_logs_get'),
+      { sessionId: 's2' },
+      READ,
+    );
+    expect(parse(other).error.status).toBe(404);
+    expect(sessions.getMonitoringLogs).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads agent metrics by agent type id, as members of the project only', async () => {
+    const { factory, tool, agents } = setup();
+    const timeline: any = await factory.run(
+      tool('agent_metrics_timeline_get'),
+      { projectId: 'p1', agentTypeId: 'at1', stage: 'stt' },
+      READ,
+    );
+    expect(timeline.structuredContent.points).toHaveLength(1);
+    expect(agents.getMetricsTimeline).toHaveBeenCalledWith(
+      'p1',
+      'stella-v2-agent',
+      expect.any(Date),
+      'stt',
+    );
+    await factory.run(
+      tool('agent_metrics_stage_points_get'),
+      {
+        projectId: 'p1',
+        agentTypeId: 'at1',
+        stageName: 'ttfab',
+        from: '2026-11-01T00:00:00Z',
+        to: '2026-12-01T00:00:00Z',
+      },
+      READ,
+    );
+    expect(agents.getStageDataPoints).toHaveBeenCalledWith(
+      'p1',
+      'stella-v2-agent',
+      'ttfab',
+      new Date('2026-11-01T00:00:00Z'),
+      new Date('2026-12-01T00:00:00Z'),
+    );
+    for (const name of MEMBER_TOOLS.filter((n) => n.startsWith('agent_'))) {
+      const other: any = await factory.run(
+        tool(name),
+        { projectId: 'p2', agentTypeId: 'at1', stageName: 'ttfab' },
+        READ,
+      );
+      expect(parse(other).error.status).toBe(404);
+    }
+    expect(agents.getPlanCompletionSessions).not.toHaveBeenCalled();
+  });
+
+  it('gives system admins the dashboard reads, with usage history defaulting to 30 days', async () => {
+    const { factory, tool, admin } = setup();
+    const list: any = await factory.run(tool('admin_sessions_list'), {}, ADMIN_READ);
+    expect(list.structuredContent.items[0].id).toBe('s9');
+    await factory.run(tool('admin_usage_history_get'), {}, ADMIN_READ);
+    expect(admin.getUsageHistory).toHaveBeenCalledWith(30);
+    const notAdmin: any = await factory.run(tool('admin_server_metrics_get'), {}, READ);
+    expect(notAdmin.isError).toBe(true);
+    expect(admin.getServerMetrics).not.toHaveBeenCalled();
+  });
+});
+
+describe('MCP whoami reports the server version and tool count (#240)', () => {
+  const ADMIN_RW: McpAuthContext = {
+    user: { ...USER, userId: 'admin-1', isSystemAdmin: true },
+    tokenId: 't2',
+    scopes: ['mcp:read', 'mcp:write'],
+  };
+  const saved = process.env.STELLA_VERSION;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.STELLA_VERSION;
+    else process.env.STELLA_VERSION = saved;
+  });
+
+  it.each([
+    ['a read token', READ],
+    ['a read/write token', READ_WRITE],
+    ['a system admin', ADMIN_RW],
+  ])('counts the tools %s is listed', async (_label, auth) => {
+    const { factory, tool } = setup();
+    process.env.STELLA_VERSION = '2.3.0-7-gabc1234';
+    const result: any = await factory.run(tool('whoami'), {}, auth);
+    expect(result.structuredContent.serverVersion).toBe('2.3.0-7-gabc1234');
+    expect(result.structuredContent.toolCount).toBe(
+      factory.toolNamesFor(auth).length,
+    );
+    const listed = (await (await connect(factory, auth)).listTools()).tools;
+    expect(result.structuredContent.toolCount).toBe(listed.length);
+  });
+
+  it("says 'dev' outside a scripted deploy", async () => {
+    const { factory, tool } = setup();
+    delete process.env.STELLA_VERSION;
+    const result: any = await factory.run(tool('whoami'), {}, READ);
+    expect(result.structuredContent.serverVersion).toBe('dev');
+  });
+
+  it('tells the assistant to suggest reconnecting when its list differs', async () => {
+    const { factory } = setup();
+    const client = await connect(factory, READ);
+    expect(client.getInstructions()).toMatch(/toolCount.*reconnect/s);
   });
 });

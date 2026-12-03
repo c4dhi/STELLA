@@ -28,4 +28,4 @@ If you delete a project, its live sessions are closed first. A participant who i
 
 ## Over MCP
 
-`projects_public_update` sets up the same things from an AI client: `mode` and `availablePlanIds` for a companion, and `welcomeMessage`. See the [MCP tool reference](../mcp/tools.md).
+`projects_public_update` sets up the same things from an AI client: the plan (`planTemplateId`), or `mode` and `availablePlanIds` for a companion, pipeline settings, env vars, `expiresAt` and `welcomeMessage`. See the [MCP tool reference](../mcp/tools.md).

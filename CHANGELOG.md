@@ -7,6 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An AI client can now set up the whole public agent over MCP.** `projects_public_update` takes the single plan (`planTemplateId`), the public agent's own env vars (`envVars`, `removeEnvVarKeys`) and when the link expires (`expiresAt`), and `agentConfigurationId` now also stores that configuration's pipeline settings, as the web setup does. Env var values are write-only: no tool returns them and the MCP audit log redacts them. Values still pass through the chat, as with `env_var_templates_update`, until #1078 settles another way in.
+- **An AI client can pick an agent's voice and language for one deploy.** `agents_deploy` takes `envVars` with the everyday settings the agent type declares, such as `TTS_VOICE` and `STELLA_LANGUAGE`, and refuses secrets, required variables and undeclared names, which still go in an env var template. The new `tts_voices_list` lists the voices and languages the TTS provider offers.
+- **An AI client can now tidy up over MCP what the app lets the user tidy up.**
+  It can delete the user's own connectors and inbox messages, delete
+  session invitation links, remove a participant from a session, and cancel,
+  accept or decline project invitations. Each tool has the same access check
+  as the app, and every call is in the MCP audit log. Deleting an agent for
+  good (`agents_delete`) is for system admins only.
+- **An AI client can read the monitoring, metrics and admin dashboard
+  figures.** Over MCP: a session's recorder logs, an agent type's latency
+  timeline, per-session stage latency and plan completion, and, for system
+  administrators, the recorder status, all sessions, 90-day activity, server
+  performance and usage history.
+- **An AI client notices when its list of STELLA tools is out of date.** MCP
+  `whoami` now reports the server version and how many tools the connection
+  should see, and the assistant is told to suggest reconnecting the connector
+  when its own list differs, instead of saying a feature is missing.
+- **An administrator's AI client can set the default speech playback.** MCP
+  `platform_settings_update` now also takes `ttsPlayback` (`auto`, `stream`,
+  `sentence`, or `null` to clear it), as the Platform Defaults page does. The
+  MCP switch itself stays in the app.
+- **MCP: `sessions_update` can set `closeWhenEmpty`, and `session_transcript_get` gets the same filters as the session page.** `includeMetadata`, `includeDeliverables`, `mode` and `types` now match the REST transcript route's filters and defaults (`includeDebug` stays as a legacy alias for `mode=full`). New `session_transcript_types_get` tool lists a session's transcript message types with counts, to pass to `types` ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
+
+### Changed
+
+- **An AI client can delete what the user could delete in the app.** Over MCP,
+  deleting a persona, plan template, agent configuration, env var template,
+  uploaded agent, session or project was for system admins only. Each delete
+  now follows the app's own rule: the user's own personas, templates,
+  configurations and uploads, and any session in a project they're a member
+  of. Deleting a whole project is for its owner or a system admin.
+- **One tab icon for the app and the docs.** Both now show the STELLA sphere from the landing page in every browser tab and bookmark, in light and dark browsers. On an iPhone or iPad home screen it is the sphere on a dark square. Before, the app and the docs each had a different icon ([#857](https://github.com/c4dhi/STELLA/issues/857))
+- **Routine dependency bumps.** `livekit` (message recorder) 1.2.1 → 1.3.0; `grpcio`/`grpcio-tools` (STT, TTS) 1.85.1 → 1.85.4; `ctranslate2` (STT GPU build) 4.9.0 → 4.9.1, checked against the same CUDA-13 trap as #1118 — both versions dlopen the same `libcublas.so.12`, so no base-image change needed; `hono`/`@hono/node-server` (pulled in by the MCP SDK) 4.13.13/2.1.5 → 4.13.23/2.1.11 ([#1090](https://github.com/c4dhi/STELLA/issues/1090))
+- **MCP's `session_transcript_get`: `includeDebug` no longer implies `includeMetadata`.** The two were accidentally coupled; request `includeMetadata` explicitly to get message metadata back, whether or not debug rows are included. REST's transcript export already kept them separate ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
+
+### Fixed
+
+- **Only a project's owner can delete it.** Before, anyone added to a project
+  as a collaborator could delete the whole project, with all its sessions and
+  transcripts, and the dashboard showed them the delete button. Now only the
+  owner and system administrators can, in the app, its API and MCP alike;
+  for everyone else the button is gone.
+- **GPU services keep the GPU when the server's system manager reloads.** The deploy script now runs the NVIDIA Container Toolkit in CDI mode with a fixed device list, instead of legacy mode, where a `systemctl daemon-reload` (unattended-upgrades runs one) took the GPU away from the STT and TTS pods until they restarted. Where the device list can't be written (some drivers crash `nvidia-ctk cdi generate`), it stays in legacy mode and says so. See *GPU gone from running pods* in the production deployment docs.
+- **STT's GPU image no longer ships a CUDA runtime production's driver can't load.** `torch` pulled in PyPI's default wheel, which bundles CUDA 13.x; production's driver only supports up to CUDA 12.7, so torch silently fell back to the CPU anyway while carrying ~2GB of unusable CUDA libraries. Nothing in the service needs torch's CUDA build (GPU inference runs through ctranslate2/faster-whisper, and Silero VAD is loaded through its ONNX path), so torch is now pinned to an explicit CPU-only wheel. Silero VAD is bumped to v6.2.3, the first release that doesn't need `torchaudio` to load ([#1118](https://github.com/c4dhi/STELLA/issues/1118))
+- **`onnxruntime-gpu` had the same unpinned-CUDA-version trap as torch above, in the same image.** Unpinned, it followed PyPI to a build linking against CUDA 13 libraries this image's CUDA 12.4.1 base doesn't have. Pinned to 1.26.0, the last release built against CUDA 12 / cuDNN 9 ([#1118](https://github.com/c4dhi/STELLA/issues/1118))
+- **The admin dashboard's server figures load again on request.** `GET
+  /admin/server-metrics` failed on every call because its memory figures were
+  numbers JSON can't carry; it now sends them as strings, the same as the live
+  view already did.
+
+### Security
+
+- **The backend no longer logs any part of the OpenAI key at startup.** It printed the key's first 7 and last 4 characters; it now logs only the key's length. A key without the `sk-` prefix, such as an Azure OpenAI key, now gets a warning that says so instead of an "invalid format" error (proposed by Valico AG) ([#1102](https://github.com/c4dhi/STELLA/issues/1102))
+- **The backend no longer installs socket.io.** Nothing in STELLA used it. Removing `socket.io`, `@nestjs/platform-socket.io` and `@nestjs/websockets` also removes `engine.io` 6.6.11 and with it a high-severity advisory that did not affect STELLA ([GHSA-v775-f652-7rv6](https://github.com/advisories/GHSA-v775-f652-7rv6)) ([#1114](https://github.com/c4dhi/STELLA/issues/1114))
+- **The test runner's copies of `glob` are on 14.0.7**, past two moderate advisories ([GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c), [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)). Only jest used them, in development and CI; nothing that ships was affected ([#1113](https://github.com/c4dhi/STELLA/issues/1113))
+- **The docs site's build pulled in a tool with a known minor flaw.** `serialize-javascript`, used only by webpack plugins while building the documentation site, never ships in STELLA itself; raised the existing override from 7.0.5 to 7.1.3 ([#1111](https://github.com/c4dhi/STELLA/issues/1111))
+- **A file-pattern-matching library `archiver` depends on had two moderate flaws, patched upstream only in a newer major (minimatch).** No user-supplied patterns reach it, so exposure was low; every copy, runtime and dev-only, is now 11.0.8 or later ([#1110](https://github.com/c4dhi/STELLA/issues/1110))
+- **The monitoring endpoints check access.** A session's recorder logs are
+  for members of its project, and the recorder status is for system
+  administrators.
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2

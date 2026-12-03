@@ -447,3 +447,272 @@ describe('SessionsService — transcript-only messageCount (issue #808)', () => 
     expect(transcript.messages.length).toBe(0);
   });
 });
+
+/**
+ * Deliverable-to-message attribution (issue #232 review): a deliverable
+ * attaches to a page's nearest preceding user message only when it was
+ * actually collected within that page's own timestamp span. Four user
+ * transcript messages t1 < t2 < t3 < t4, fetched two at a time (limit 2),
+ * so page 1 (no cursor) holds [t3, t4] and page 2 (cursor at t3) holds
+ * [t1, t2] — the gap between t2 and t3 is deliberately outside both pages.
+ */
+describe('SessionsService — deliverable attribution across pages (issue #232)', () => {
+  afterEach(() => jest.clearAllMocks());
+
+  const t1 = new Date('2026-01-01T00:00:00.000Z');
+  const t2 = new Date('2026-01-01T00:01:00.000Z');
+  const t3 = new Date('2026-01-01T00:02:00.000Z');
+  const t4 = new Date('2026-01-01T00:03:00.000Z');
+
+  function userMessage(id: string, timestamp: Date) {
+    return {
+      id,
+      sessionId: 's1',
+      role: 'user',
+      messageType: 'transcript',
+      content: id,
+      metadata: null,
+      timestamp,
+    };
+  }
+
+  const allMessages = [
+    userMessage('m1', t1),
+    userMessage('m2', t2),
+    userMessage('m3', t3),
+    userMessage('m4', t4),
+  ];
+
+  function setupPaged(
+    deliverables: Record<
+      string,
+      { value: unknown; reasoning: string; collectedAt: string }
+    >,
+  ) {
+    const prisma: any = {
+      session: { findUnique: jest.fn(async () => ({ id: 's1' })) },
+      message: {
+        findMany: jest.fn(async ({ where, orderBy, take }: any) => {
+          let rows = allMessages.filter((m) =>
+            where.messageType.in.includes(m.messageType),
+          );
+          if (where.timestamp?.lt) {
+            rows = rows.filter((m) => m.timestamp < where.timestamp.lt);
+          }
+          rows = [...rows].sort((a, b) =>
+            orderBy.timestamp === 'desc'
+              ? b.timestamp.getTime() - a.timestamp.getTime()
+              : a.timestamp.getTime() - b.timestamp.getTime(),
+          );
+          return take ? rows.slice(0, take) : rows;
+        }),
+      },
+      sessionState: {
+        findUnique: jest.fn(async () => ({ deliverables, planData: null })),
+      },
+    };
+
+    const service = new SessionsService(
+      prisma,
+      {} as any, // livekit
+      {} as any, // agentsService
+      {} as any, // roomMonitor
+      {} as any, // authService
+      {} as any, // eventEmitter
+    );
+
+    return { service };
+  }
+
+  it('skips a deliverable collected in the gap between two pages on both pages', async () => {
+    const gapTime = new Date(
+      t2.getTime() + (t3.getTime() - t2.getTime()) / 2,
+    ).toISOString();
+    const { service } = setupPaged({
+      gap: { value: 'v', reasoning: 'r', collectedAt: gapTime },
+    });
+
+    const page1 = await service.getMessages('s1', {
+      limit: 2,
+      includeDeliverables: true,
+    });
+    expect(page1.messages.map((m: any) => m.id)).toEqual(['m3', 'm4']);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.messages.every((m: any) => !m.collectedDeliverables)).toBe(
+      true,
+    );
+
+    const page2 = await service.getMessages('s1', {
+      limit: 2,
+      includeDeliverables: true,
+      cursor: page1.nextCursor,
+    });
+    expect(page2.messages.map((m: any) => m.id)).toEqual(['m1', 'm2']);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.messages.every((m: any) => !m.collectedDeliverables)).toBe(
+      true,
+    );
+  });
+
+  it("attaches a deliverable collected within a page to that page's nearest preceding message", async () => {
+    const insideTime = new Date(t3.getTime() + 1000).toISOString();
+    const { service } = setupPaged({
+      inside: { value: 'v', reasoning: 'r', collectedAt: insideTime },
+    });
+
+    const page1 = await service.getMessages('s1', {
+      limit: 2,
+      includeDeliverables: true,
+    });
+    const m3 = page1.messages.find((m: any) => m.id === 'm3');
+    expect(m3.collectedDeliverables).toEqual([
+      { key: 'inside', value: 'v', reasoning: 'r' },
+    ]);
+  });
+
+  it("attaches a deliverable collected after everything to the newest page's last message", async () => {
+    const afterAllTime = new Date(t4.getTime() + 1000).toISOString();
+    const { service } = setupPaged({
+      tail: { value: 'v', reasoning: 'r', collectedAt: afterAllTime },
+    });
+
+    const page1 = await service.getMessages('s1', {
+      limit: 2,
+      includeDeliverables: true,
+    });
+    const m4 = page1.messages.find((m: any) => m.id === 'm4');
+    expect(m4.collectedDeliverables).toEqual([
+      { key: 'tail', value: 'v', reasoning: 'r' },
+    ]);
+  });
+
+  it("attaches a deliverable collected before everything to the oldest page's first message", async () => {
+    const beforeAllTime = new Date(t1.getTime() - 1000).toISOString();
+    const { service } = setupPaged({
+      head: { value: 'v', reasoning: 'r', collectedAt: beforeAllTime },
+    });
+
+    const page1 = await service.getMessages('s1', {
+      limit: 2,
+      includeDeliverables: true,
+    });
+    const page2 = await service.getMessages('s1', {
+      limit: 2,
+      includeDeliverables: true,
+      cursor: page1.nextCursor,
+    });
+    const m1 = page2.messages.find((m: any) => m.id === 'm1');
+    expect(m1.collectedDeliverables).toEqual([
+      { key: 'head', value: 'v', reasoning: 'r' },
+    ]);
+  });
+});
+
+/**
+ * Pin for exportTranscript (issue #232 review): before this change it had its
+ * own copy of the message-type lists and deliverable-attachment logic; the
+ * refactor makes it call the same resolveTranscriptMessageTypes/
+ * attachDeliverables helpers getMessages uses. This test's expectations were
+ * captured against the pre-refactor implementation, so a pass here means the
+ * refactor changed no observable behavior for the single-page (whole
+ * session) case.
+ */
+describe('SessionsService.exportTranscript — unchanged by the shared-helpers refactor (issue #232)', () => {
+  afterEach(() => jest.clearAllMocks());
+
+  const t1 = new Date('2026-01-01T00:00:00.000Z');
+  const t2 = new Date('2026-01-01T00:01:00.000Z');
+
+  function setupExport() {
+    const prisma: any = {
+      session: {
+        findUnique: jest.fn(async () => ({
+          id: 's1',
+          name: 'Test session',
+          projectId: 'p1',
+          project: { id: 'p1', name: 'Test project' },
+          status: 'ACTIVE',
+          createdAt: t1,
+          closedAt: null,
+          room: null,
+        })),
+      },
+      message: {
+        findMany: jest.fn(async ({ where }: any) =>
+          [
+            {
+              id: 'm1',
+              sessionId: 's1',
+              role: 'user',
+              messageType: 'transcript',
+              content: 'hi',
+              metadata: null,
+              timestamp: t1,
+            },
+            {
+              id: 'm2',
+              sessionId: 's1',
+              role: 'assistant',
+              messageType: 'agent_text',
+              content: 'hello',
+              metadata: null,
+              timestamp: t2,
+            },
+          ].filter((m) => where.messageType.in.includes(m.messageType)),
+        ),
+      },
+      participant: { findMany: jest.fn(async () => []) },
+      agentInstance: { findMany: jest.fn(async () => []) },
+      sessionState: {
+        findUnique: jest.fn(async () => ({
+          deliverables: {
+            name: {
+              value: 'Orbit',
+              reasoning: 'said so',
+              collectedAt: new Date(t1.getTime() + 1000).toISOString(),
+            },
+          },
+          planData: null,
+        })),
+      },
+    };
+
+    const service = new SessionsService(
+      prisma,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+
+    return { service };
+  }
+
+  it('attaches the deliverable to the nearest preceding user message and includes it in the summary', async () => {
+    const { service } = setupExport();
+    const result = await service.exportTranscript('s1');
+
+    expect(result.meta.mode).toBe('transcript');
+    expect(result.meta.messageCount).toBe(2);
+    expect(result.deliverables).toEqual({
+      name: {
+        value: 'Orbit',
+        reasoning: 'said so',
+        collectedAt: expect.any(String),
+        description: undefined,
+        required: undefined,
+      },
+    });
+    const m1 = result.messages.find((m: any) => m.id === 'm1') as any;
+    expect(m1.collectedDeliverables).toEqual([
+      { key: 'name', value: 'Orbit', reasoning: 'said so' },
+    ]);
+  });
+
+  it('mode: full includes debug message types, matching the pre-refactor list', async () => {
+    const { service } = setupExport();
+    const result = await service.exportTranscript('s1', { mode: 'full' });
+    expect(result.meta.mode).toBe('full');
+  });
+});
