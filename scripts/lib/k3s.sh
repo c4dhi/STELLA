@@ -127,12 +127,53 @@ ensure_docker_data_root() {
 #   1. apt-install nvidia-container-toolkit (NVIDIA's repo) when the
 #      nvidia-container-runtime binary is missing — fixes pods failing with
 #      'no runtime for "nvidia" is configured'.
-#   2. Force the toolkit config to mode = "legacy" — toolkit >=1.19 defaults to
-#      jit-cdi, which fails under K3s with exit status 2.
+#   2. Run the toolkit in CDI mode with a static spec (#261). In legacy mode,
+#      under K3s with the systemd cgroup driver, every `systemctl daemon-reload`
+#      (unattended-upgrades runs one) takes the GPU away from running pods:
+#      "Failed to initialize NVML: Unknown Error". A static spec puts the
+#      devices in the container's own spec, where a reload leaves them. When the
+#      spec can't be written (driver 565's nvidia-ctk crashes in nvsandboxutils),
+#      stay in legacy mode, as before, rather than lose the GPU; the jit-cdi
+#      default of toolkit >=1.19 fails under K3s with exit status 2 either way.
 #   3. Restart K3s once, and only after a change — K3s registers the nvidia
 #      runtime in its containerd config at startup, so it needs one restart to
 #      pick up the newly-installed binary. Guarded so it never restarts on a
 #      no-op deploy.
+# Sets NVIDIA_RUNTIME_MODE_CHANGED=true when the mode changed, so the deploy
+# recreates the running pods, which keep the old mode until then.
+NVIDIA_RUNTIME_CONFIG="${NVIDIA_RUNTIME_CONFIG:-/etc/nvidia-container-runtime/config.toml}"
+NVIDIA_CDI_ETC_DIR="${NVIDIA_CDI_ETC_DIR:-/etc/cdi}"
+NVIDIA_CDI_RUN_DIR="${NVIDIA_CDI_RUN_DIR:-/var/run/cdi}"
+NVIDIA_RUNTIME_MODE_CHANGED=false
+
+# Set the toolkit's runtime mode in its config. Returns 1 if it couldn't.
+set_nvidia_runtime_mode() {
+    local mode="$1" cfg="$NVIDIA_RUNTIME_CONFIG"
+    if grep -qE '^[[:space:]]*mode[[:space:]]*=' "$cfg" 2>/dev/null; then
+        sudo sed -i -E "s|^[[:space:]]*mode[[:space:]]*=.*|mode = \"${mode}\"|" "$cfg" 2>/dev/null
+    else
+        # No mode key present: add one under the [nvidia-container-runtime] table.
+        sudo sed -i -E "s|^[[:space:]]*\[nvidia-container-runtime\][[:space:]]*\$|[nvidia-container-runtime]\nmode = \"${mode}\"|" "$cfg" 2>/dev/null
+    fi
+}
+
+# Write a fresh CDI spec to $NVIDIA_CDI_RUN_DIR/nvidia.yaml. Written to a temp
+# dir first and moved in only when nvidia-ctk exits cleanly, so a crash never
+# leaves a half-written spec where containerd reads specs. The temp file must
+# end in .yaml: nvidia-ctk appends .yaml to any other name.
+write_nvidia_cdi_spec() {
+    local spec="$NVIDIA_CDI_RUN_DIR/nvidia.yaml" tmpdir
+    tmpdir=$(mktemp -d) || return 1
+    local tmp="$tmpdir/nvidia.yaml" ok=1
+    if sudo nvidia-ctk cdi generate --output="$tmp" >/dev/null 2>&1 && sudo test -s "$tmp" \
+       && sudo mkdir -p "$NVIDIA_CDI_RUN_DIR" 2>/dev/null \
+       && sudo mv -f "$tmp" "$spec" && sudo chmod 644 "$spec"; then
+        ok=0
+    fi
+    sudo rm -rf "$tmpdir" 2>/dev/null || rm -rf "$tmpdir" 2>/dev/null || true
+    return $ok
+}
+
 ensure_nvidia_container_toolkit() {
     [[ "$OS_TYPE" == "linux" ]] || return 0
 
@@ -164,22 +205,50 @@ ensure_nvidia_container_toolkit() {
         fi
     fi
 
-    # Step 2: force legacy mode — the jit-cdi default (toolkit >=1.19) breaks
-    # under K3s with exit status 2.
-    local cfg=/etc/nvidia-container-runtime/config.toml
-    if [[ -f "$cfg" ]] && ! grep -qE '^[[:space:]]*mode[[:space:]]*=[[:space:]]*"legacy"' "$cfg" 2>/dev/null; then
+    # Step 2: CDI mode with a static spec, or legacy mode when no spec can be
+    # written. The spec is rewritten on every deploy, so a driver upgrade is
+    # picked up; nvidia-cdi-refresh does the same at boot and on driver changes.
+    local cfg="$NVIDIA_RUNTIME_CONFIG"
+    if [[ -f "$cfg" ]]; then
+        local current=""
+        current=$(grep -E '^[[:space:]]*mode[[:space:]]*=' "$cfg" 2>/dev/null | head -1 | sed -E 's/.*=[[:space:]]*"?([^"]*)"?.*/\1/')
+
         if [[ "$DRY_RUN_MODE" == "true" ]]; then
-            echo -e "   ${ARROW} Would set nvidia-container-runtime mode = \"legacy\" ${YELLOW}[dry-run]${NC}"
-        else
-            verbose "Setting nvidia-container-runtime mode = \"legacy\""
-            if grep -qE '^[[:space:]]*mode[[:space:]]*=' "$cfg" 2>/dev/null; then
-                sudo sed -i -E 's|^[[:space:]]*mode[[:space:]]*=.*|mode = "legacy"|' "$cfg" 2>/dev/null \
-                    && did_change=true || warning "Could not set legacy mode in $cfg."
+            if [[ "$current" != "cdi" ]]; then
+                echo -e "   ${ARROW} Would write a CDI spec to $NVIDIA_CDI_RUN_DIR and set nvidia-container-runtime mode = \"cdi\" (legacy if nvidia-ctk can't write the spec) ${YELLOW}[dry-run]${NC}"
+                [[ -e "$NVIDIA_CDI_ETC_DIR/nvidia.yaml" ]] \
+                    && echo -e "   ${ARROW} Would move the old $NVIDIA_CDI_ETC_DIR/nvidia.yaml aside ${YELLOW}[dry-run]${NC}"
             else
-                # No mode key present: add one under the [nvidia-container-runtime] table.
-                sudo sed -i -E 's|^[[:space:]]*\[nvidia-container-runtime\][[:space:]]*$|[nvidia-container-runtime]\nmode = "legacy"|' "$cfg" 2>/dev/null \
-                    && did_change=true || warning "Could not set legacy mode in $cfg."
+                echo -e "   ${ARROW} Would refresh the CDI spec in $NVIDIA_CDI_RUN_DIR ${YELLOW}[dry-run]${NC}"
             fi
+        elif write_nvidia_cdi_spec; then
+            # One spec only: an old one in /etc/cdi names the same devices and
+            # may name an older driver's files. Kept aside, not deleted.
+            if [[ -e "$NVIDIA_CDI_ETC_DIR/nvidia.yaml" ]]; then
+                sudo mv -f "$NVIDIA_CDI_ETC_DIR/nvidia.yaml" \
+                    "$NVIDIA_CDI_ETC_DIR/nvidia.yaml.replaced-$(date +%Y%m%d%H%M%S)" 2>/dev/null \
+                    || warning "Could not move the old $NVIDIA_CDI_ETC_DIR/nvidia.yaml aside."
+            fi
+            if systemctl list-unit-files nvidia-cdi-refresh.path 2>/dev/null | grep -q nvidia-cdi-refresh.path; then
+                sudo systemctl enable --now nvidia-cdi-refresh.path >/dev/null 2>&1 || true
+            fi
+            if [[ "$current" != "cdi" ]]; then
+                verbose "Setting nvidia-container-runtime mode = \"cdi\""
+                if set_nvidia_runtime_mode cdi; then
+                    did_change=true
+                    NVIDIA_RUNTIME_MODE_CHANGED=true
+                else
+                    warning "Could not set CDI mode in $cfg."
+                fi
+            fi
+        elif [[ "$current" != "cdi" ]]; then
+            warning "nvidia-ctk could not write a CDI spec, so the GPU runs in legacy mode: a \`systemctl daemon-reload\` takes it away from running pods until they restart. See the gpu troubleshooting entry in the deployment docs."
+            if [[ "$current" != "legacy" ]]; then
+                verbose "Setting nvidia-container-runtime mode = \"legacy\""
+                set_nvidia_runtime_mode legacy && did_change=true || warning "Could not set legacy mode in $cfg."
+            fi
+        else
+            warning "nvidia-ctk could not refresh the CDI spec; keeping the one in $NVIDIA_CDI_RUN_DIR."
         fi
     fi
 
