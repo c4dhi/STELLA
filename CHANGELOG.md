@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **A file-pattern-matching library `archiver` depends on had two moderate flaws, patched upstream only in a newer major (minimatch).** No user-supplied patterns reach it, so exposure was low; every copy, runtime and dev-only, is now 11.0.8 or later ([#1110](https://github.com/c4dhi/STELLA/issues/1110))
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2

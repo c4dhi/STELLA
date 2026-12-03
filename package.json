@@ -56,8 +56,17 @@
     "body-parser": "^2.4.0",
     "qs": "^6.17.1",
     "ip-address": "^10.7.6",
+    "minimatch@9": "^11.0.8",
+    "minimatch@10": "^11.0.8",
     "@istanbuljs/load-nyc-config": {
       "js-yaml": "^4.3.1"
+    },
+    "babel-plugin-istanbul": {
+      "test-exclude": {
+        "glob": {
+          "minimatch": "^11.0.8"
+        }
+      }
     }
   },
   "dependencies": {
