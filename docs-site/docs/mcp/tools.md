@@ -505,7 +505,7 @@ A session's messages in time order, one page at a time. Same filters as the sess
 | `limit` | integer 1–100, *optional* | Default 50 |
 | `includeDebug` | boolean, *optional* | Legacy alias for `mode=full` |
 | `includeMetadata` | boolean, *optional* | Adds each message's `metadata` |
-| `includeDeliverables` | boolean, *optional* | Default `true`. Attaches deliverables collected around a message to its `collectedDeliverables`, attributed only within this page — a value collected just before the cursor may land on this page's earliest message instead of its true nearest |
+| `includeDeliverables` | boolean, *optional* | Default `true`. Attaches deliverables collected within this page's own time span to the nearest message before them. One collected in the gap between two pages — after this page ends but before the next, unfetched one starts — is left off both, unless this is the newest or oldest page |
 | `mode` | `transcript`, `verdicts`, `full` or `custom`, *optional* | `transcript` (default) is the chat only; `verdicts` adds expert/safety-check rows; `full` adds every agent-internal row; `custom` uses `types` |
 | `types` | string[], *optional* | Explicit message types; implies `mode=custom` |
 

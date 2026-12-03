@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **`includeDebug` on the transcript routes no longer implies `includeMetadata`.** The two were accidentally coupled; request `includeMetadata` explicitly to get message metadata back, whether or not debug rows are included ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
+- **MCP's `session_transcript_get`: `includeDebug` no longer implies `includeMetadata`.** The two were accidentally coupled; request `includeMetadata` explicitly to get message metadata back, whether or not debug rows are included. REST's transcript export already kept them separate ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
 
 ## [2.2.0] - 2026-11-30
 
