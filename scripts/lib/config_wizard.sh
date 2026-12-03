@@ -365,7 +365,8 @@ configure_section() {
         # Hide provider-specific knobs when their provider isn't selected
         # (e.g. Qwen3 model variant only matters when the user actually
         # picked TTS_PROVIDER=qwen3 earlier in the section).
-        if should_skip_wizard_var "$var_name" "$(get_config_value TTS_PROVIDER)"; then
+        if should_skip_wizard_var "$var_name" "$(get_config_value TTS_PROVIDER)" \
+                                 "$(get_config_value STT_PROVIDER)"; then
             var_idx=$((var_idx + 1))
             continue
         fi
@@ -398,8 +399,12 @@ configure_section() {
                 return 1
             fi
         else
-            # Enforce non-empty required values
-            if is_var_required "$var_name" "$env" && [[ -z "$value" ]]; then
+            # Enforce non-empty required values, including the ones the
+            # selected providers make required (Azure's key and region).
+            if { is_var_required "$var_name" "$env" \
+                 || is_var_required_by_selection "$var_name" \
+                        "$(get_config_value TTS_PROVIDER)" "$(get_config_value STT_PROVIDER)"; } \
+               && [[ -z "$value" ]]; then
                 echo "" >&2
                 warning "${var_name} is required and cannot be empty."
                 echo -e "  ${DIM}Please enter a value to continue.${NC}" >&2
@@ -556,7 +561,9 @@ get_unfilled_required_vars() {
     local var_name
     local -a missing=()
     for var_name in "${ALL_VARIABLES[@]}"; do
-        if ! is_var_required "$var_name" "$env"; then
+        if ! is_var_required "$var_name" "$env" \
+           && ! is_var_required_by_selection "$var_name" \
+                  "$(get_config_value TTS_PROVIDER)" "$(get_config_value STT_PROVIDER)"; then
             continue
         fi
         if has_config_value "$var_name"; then

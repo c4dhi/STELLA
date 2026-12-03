@@ -243,6 +243,53 @@ spec:
           value: "/root/.cache/chatterbox"
         - name: PIPER_CACHE_DIR
           value: "/root/.cache/piper"
+        # Azure AI Speech (when TTS_PROVIDER=azure). The key is a Secret; the
+        # rest is plain configuration, and the same key and region the STT
+        # service uses. Everything is optional here, so a deployment without
+        # Azure is unaffected; with azure, the service itself refuses to start
+        # without key and region.
+        - name: AZURE_SPEECH_KEY
+          valueFrom:
+            secretKeyRef:
+              name: stella-ai-secrets
+              key: azure-speech-key
+              optional: true
+        - name: AZURE_SPEECH_REGION
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_SPEECH_REGION
+              optional: true
+        - name: AZURE_TTS_LANGUAGE
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_TTS_LANGUAGE
+              optional: true
+        - name: AZURE_TTS_VOICE_GENDER
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_TTS_VOICE_GENDER
+              optional: true
+        - name: AZURE_TTS_VOICE_FEMALE
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_TTS_VOICE_FEMALE
+              optional: true
+        - name: AZURE_TTS_VOICE_MALE
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_TTS_VOICE_MALE
+              optional: true
+        - name: AZURE_TTS_MAX_CONCURRENCY
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_TTS_MAX_CONCURRENCY
+              optional: true
         # Qwen3-TTS (auto-enabled when TTS_PROVIDER=qwen3). Runs IN-PROCESS
         # in this container via faster-qwen3-tts (no sidecar). The init
         # container pre-stages weights at /models/qwen3; QWEN3_REF_AUDIO

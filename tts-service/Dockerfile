@@ -9,7 +9,7 @@
 #
 # Build args:
 #   ENABLE_GPU=true       -> CUDA base image + CUDA-enabled wheels
-#   TTS_PROVIDER=<name>   -> piper | kokoro | chatterbox | qwen3
+#   TTS_PROVIDER=<name>   -> piper | kokoro | chatterbox | qwen3 | azure
 #                            (also accepts `auto`, which installs the
 #                             CPU-friendly fallback chain: piper + kokoro)
 #
@@ -17,6 +17,7 @@
 #   docker build --build-arg TTS_PROVIDER=qwen3   --build-arg ENABLE_GPU=true ...
 #   docker build --build-arg TTS_PROVIDER=kokoro  --build-arg ENABLE_GPU=true ...
 #   docker build --build-arg TTS_PROVIDER=piper   ...   # GPL-3.0 image
+#   docker build --build-arg TTS_PROVIDER=azure   ...   # proprietary SDK, see NOTICE.md
 
 ARG ENABLE_GPU=false
 ARG TTS_PROVIDER=piper
@@ -125,7 +126,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 # ----------------------------------------------------------------------------
 # Step 2 — provider-specific installs (selected by TTS_PROVIDER)
 # ----------------------------------------------------------------------------
-COPY requirements-piper.txt requirements-kokoro.txt requirements-chatterbox.txt requirements-qwen3.txt ./
+COPY requirements-piper.txt requirements-kokoro.txt requirements-chatterbox.txt requirements-qwen3.txt requirements-azure.txt ./
 
 # Piper (GPL-3.0). Selected for TTS_PROVIDER=piper, or as the safe
 # CPU-only fallback in `auto`.
@@ -168,6 +169,13 @@ RUN if [ "$TTS_PROVIDER" = "qwen3" ]; then \
         echo "[TTS] Installing faster-qwen3-tts..." && \
         pip install --no-cache-dir -r requirements-qwen3.txt && \
         python3 -c "import torch, torchaudio; print('[TTS] qwen3 torch/torchaudio import OK')"; \
+    fi
+
+# Azure AI Speech. The Speech SDK is proprietary (see NOTICE.md), so only an
+# image that was built for Azure carries it. No model, no GPU.
+RUN if [ "$TTS_PROVIDER" = "azure" ]; then \
+        echo "[TTS] Installing the Azure Speech SDK..." && \
+        pip install --no-cache-dir -r requirements-azure.txt; \
     fi
 
 # ----------------------------------------------------------------------------

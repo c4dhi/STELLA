@@ -681,7 +681,8 @@ setup_configure_section() {
         local var_name="${var_array[$var_idx]}"
 
         # Hide provider-specific knobs when their provider isn't selected.
-        if should_skip_wizard_var "$var_name" "$(get_wizard_config TTS_PROVIDER)"; then
+        if should_skip_wizard_var "$var_name" "$(get_wizard_config TTS_PROVIDER)" \
+                                 "$(get_wizard_config STT_PROVIDER)"; then
             var_idx=$((var_idx + 1))
             continue
         fi
@@ -722,8 +723,12 @@ setup_configure_section() {
                 return 1
             fi
         else
-            # Enforce non-empty required values
-            if is_var_required "$var_name" "$env" && [[ -z "$value" ]]; then
+            # Enforce non-empty required values, including the ones the
+            # selected providers make required (Azure's key and region).
+            if { is_var_required "$var_name" "$env" \
+                 || is_var_required_by_selection "$var_name" \
+                        "$(get_wizard_config TTS_PROVIDER)" "$(get_wizard_config STT_PROVIDER)"; } \
+               && [[ -z "$value" ]]; then
                 echo ""
                 warning "${var_name} is required and cannot be empty."
                 echo -e "  ${DIM}Please enter a value to continue.${NC}"
@@ -893,7 +898,8 @@ configure_optional_section() {
         local var_name="${var_array[$var_idx]}"
 
         # Hide provider-specific knobs when their provider isn't selected.
-        if should_skip_wizard_var "$var_name" "$(get_wizard_config TTS_PROVIDER)"; then
+        if should_skip_wizard_var "$var_name" "$(get_wizard_config TTS_PROVIDER)" \
+                                 "$(get_wizard_config STT_PROVIDER)"; then
             var_idx=$((var_idx + 1))
             continue
         fi
@@ -919,6 +925,17 @@ configure_optional_section() {
                 return 1
             fi
         else
+            # An optional section has no required values of its own, but the
+            # selected providers can make one required (Azure's key and region).
+            if is_var_required_by_selection "$var_name" \
+                    "$(get_wizard_config TTS_PROVIDER)" "$(get_wizard_config STT_PROVIDER)" \
+               && [[ -z "$value" ]]; then
+                echo ""
+                warning "${var_name} is required for Azure AI Speech and cannot be empty."
+                echo -e "  ${DIM}Please enter a value, or go back and choose another provider.${NC}"
+                sleep 1.2
+                continue
+            fi
             set_wizard_config "$var_name" "$value"
             var_idx=$((var_idx + 1))
         fi
@@ -1155,7 +1172,9 @@ get_unfilled_required_vars() {
     local var_name
     local -a missing=()
     for var_name in "${ALL_VARIABLES[@]}"; do
-        if ! is_var_required "$var_name" "$env"; then
+        if ! is_var_required "$var_name" "$env" \
+           && ! is_var_required_by_selection "$var_name" \
+                  "$(get_wizard_config TTS_PROVIDER)" "$(get_wizard_config STT_PROVIDER)"; then
             continue
         fi
         if has_wizard_config "$var_name"; then

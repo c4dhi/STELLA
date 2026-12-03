@@ -1,0 +1,11 @@
+# Azure AI Speech TTS provider.
+#
+# Installed only for --build-arg TTS_PROVIDER=azure. The Speech SDK is
+# proprietary (Microsoft Software License Terms), unlike the rest of this
+# image; see NOTICE.md. An image built for another provider refuses to start
+# on TTS_PROVIDER=azure.
+#
+# The STT service pins the same package: one Azure Speech resource, and one
+# SDK version, serve both.
+
+azure-cognitiveservices-speech>=1.51.2
