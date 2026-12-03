@@ -154,10 +154,9 @@ export class EnvVarTemplatesTools implements McpToolProvider {
         name: 'env_var_templates_delete',
         title: 'Delete an env var template',
         description:
-          'Delete an env var template, as a system admin. The underlying ownership check has no admin ' +
-          "override, so today this only reaches the calling admin's own templates, not every user's.",
+          "Delete one of the user's own env var templates, as in the app. Nobody, a system admin included, " +
+          "can delete another user's.",
         scope: 'mcp:write',
-        systemAdminOnly: true,
         input: { envVarTemplateId },
         annotations: DELETES,
         handler: async ({ envVarTemplateId }, ctx) => ({

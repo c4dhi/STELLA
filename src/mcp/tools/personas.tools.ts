@@ -148,11 +148,9 @@ export class PersonasTools implements McpToolProvider {
         name: 'personas_delete',
         title: 'Delete a persona',
         description:
-          'Delete a persona, as a system admin. System defaults cannot be deleted. The underlying ownership ' +
-          "check has no admin override, so today this only reaches the calling admin's own personas, not " +
-          "every user's.",
+          "Delete one of the user's own personas, as in the app. System defaults cannot be deleted, and " +
+          "nobody, a system admin included, can delete another user's persona.",
         scope: 'mcp:write',
-        systemAdminOnly: true,
         input: { personaId },
         annotations: DELETES,
         handler: async ({ personaId }, ctx) => ({

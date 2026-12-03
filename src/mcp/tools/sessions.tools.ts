@@ -412,16 +412,16 @@ export class SessionsTools implements McpToolProvider {
         name: 'sessions_delete',
         title: 'Delete a session',
         description:
-          'Delete any session, as a system admin. Stops its agents first, then removes it and everything in ' +
+          'Delete a session in one of the user\'s projects, as in the app. Stops its agents first, then removes it and everything in ' +
           'it: the transcript, participants and plan state. Different from sessions_close, which ends a ' +
           'session but keeps its transcript readable.',
         scope: 'mcp:write',
-        systemAdminOnly: true,
         input: { sessionId },
         annotations: DELETES,
-        handler: async ({ sessionId }) => ({
-          ...(await this.sessions.delete(sessionId)),
-        }),
+        handler: async ({ sessionId }, { auth }) => {
+          await this.access.assertSessionAccess(auth.user, sessionId);
+          return { ...(await this.sessions.delete(sessionId)) };
+        },
       }),
     ];
   }

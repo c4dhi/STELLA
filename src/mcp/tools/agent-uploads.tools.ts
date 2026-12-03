@@ -176,11 +176,11 @@ export class AgentUploadsTools implements McpToolProvider {
         name: 'agent_uploads_delete',
         title: 'Delete an uploaded agent',
         description:
-          'Delete any uploaded agent type, as a system admin. Stops its running agents first, and removes ' +
+          'Delete an uploaded agent type the user owns (a system admin: any, as in the app). Stops its ' +
+          'running agents first, and removes ' +
           'its env var templates and agent configurations with it. Refused while a public project uses it or ' +
           "another user's agent of it still runs.",
         scope: 'mcp:write',
-        systemAdminOnly: true,
         input: { agentTypeId },
         annotations: DELETES,
         handler: async ({ agentTypeId }, { auth }) =>

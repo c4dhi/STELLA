@@ -103,9 +103,9 @@ export const ENDS: ToolAnnotations = {
   idempotentHint: true,
   openWorldHint: false,
 };
-// Permanently removes a row. Deletes of shared or project data are for system
-// admins only (#202); a user's own tidy-ups (an inbox message, their own
-// connector, an invitation) follow the REST endpoint's access check (#233).
+// Permanently removes a row. Every delete follows its REST route's access rule
+// (#233, #236), with no more reach for a system admin than the app gives one.
+// The exception is agents_delete, which is for system admins only (#233).
 export const DELETES: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: true,

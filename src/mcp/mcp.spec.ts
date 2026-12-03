@@ -929,13 +929,10 @@ describe('MCP server over the SDK client', () => {
         'agent_configurations_create',
       ]),
     );
-    // A non-admin gets only the deletes of their own things (#233), never
-    // the admin-only ones (#202).
-    expect(allNames.filter((n) => n.includes('delete')).sort()).toEqual([
-      'connectors_delete',
-      'session_invitations_delete',
-      'user_messages_delete',
-    ]);
+    // Every delete follows its REST route's rule now (#236), so a
+    // read/write token sees them; a read-only one never does.
+    expect(allNames.some((n) => n.includes('delete'))).toBe(true);
+    expect(readNames.some((n) => n.includes('delete'))).toBe(false);
   });
 
   it('marks read tools read-only for the client', async () => {
@@ -2247,7 +2244,7 @@ describe('MCP connector tools', () => {
 });
 
 describe('MCP project tools', () => {
-  it('lists read tools to a read-only token, write tools only to read/write, and offers no delete', () => {
+  it('lists read tools to a read-only token, write tools only to read/write, including delete', () => {
     const { factory } = setup();
     const read = factory.toolNamesFor(READ);
     expect(read).toEqual(
@@ -2274,7 +2271,7 @@ describe('MCP project tools', () => {
       factory
         .toolNamesFor(READ_WRITE)
         .some((n) => n.startsWith('project') && n.includes('delete')),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('only shows a project the user is a member of', async () => {
@@ -2780,7 +2777,7 @@ describe('MCP project tools', () => {
 });
 
 describe('MCP env var template tools', () => {
-  it('lists and gets with read, creates and updates only with write, and offers no delete', () => {
+  it('lists and gets with read, creates, updates and deletes only with write', () => {
     const { factory } = setup();
     const read = factory.toolNamesFor(READ);
     expect(read).toEqual(
@@ -2800,7 +2797,7 @@ describe('MCP env var template tools', () => {
       factory
         .toolNamesFor(READ_WRITE)
         .some((n) => n.startsWith('env_var_templates') && n.includes('delete')),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('only gets a template the user owns', async () => {
@@ -3258,15 +3255,16 @@ describe('MCP inbox tools', () => {
   });
 });
 
-describe('MCP delete tools (system admins only)', () => {
+describe('MCP delete tools (each follows its REST route, #236)', () => {
   const ADMIN = { ...USER, userId: 'admin-1', isSystemAdmin: true };
   const ADMIN_RW: McpAuthContext = {
     user: ADMIN,
     tokenId: 't2',
     scopes: ['mcp:read', 'mcp:write'],
   };
+  // Deletes that follow their REST route (#236). agents_delete stays
+  // system-admin only (#233, Felix 3 Dec) and is tested on its own below.
   const DELETE_TOOLS = [
-    'agents_delete',
     'projects_delete',
     'sessions_delete',
     'agent_configurations_delete',
@@ -3276,53 +3274,106 @@ describe('MCP delete tools (system admins only)', () => {
     'agent_uploads_delete',
   ];
 
-  it('are never listed to a non-admin, even with mcp:write', () => {
-    const { factory } = setup();
+  it('are listed to every user with mcp:write, never with mcp:read alone', () => {
+    const { factory, tool } = setup();
+    const read = factory.toolNamesFor(READ);
     const readWrite = factory.toolNamesFor(READ_WRITE);
-    for (const name of DELETE_TOOLS) expect(readWrite).not.toContain(name);
-  });
-
-  it('are listed to a system admin with mcp:write, never with mcp:read alone', () => {
-    const { factory } = setup();
-    const adminRead = factory.toolNamesFor({
-      user: ADMIN,
-      tokenId: 't2',
-      scopes: ['mcp:read'],
-    });
-    const adminRW = factory.toolNamesFor(ADMIN_RW);
     for (const name of DELETE_TOOLS) {
-      expect(adminRead).not.toContain(name);
-      expect(adminRW).toContain(name);
+      expect(read).not.toContain(name);
+      expect(readWrite).toContain(name);
+      expect(tool(name).systemAdminOnly).toBeFalsy();
+      expect(tool(name).annotations.destructiveHint).toBe(true);
     }
   });
 
-  it('refuse a non-admin who calls one by name, and record it', async () => {
-    const { factory, tool, audit } = setup();
-    const args: Record<string, Record<string, unknown>> = {
-      agents_delete: { agentId: 'a1' },
-      projects_delete: { projectId: 'p1' },
-      sessions_delete: { sessionId: 's1' },
-      agent_configurations_delete: { agentConfigurationId: 'c1' },
-      personas_delete: { personaId: 'pe1' },
-      plan_templates_delete: { planId: 'pl1' },
-      env_var_templates_delete: { envVarTemplateId: 'e1' },
-      agent_uploads_delete: { agentTypeId: 'at-mine' },
-    };
-    for (const name of DELETE_TOOLS) {
-      const result: any = await factory.run(tool(name), args[name], READ_WRITE);
-      expect(result.isError).toBe(true);
-      expect(parse(result).error.status).toBe(403);
-      expect(audit.record).toHaveBeenCalledWith(
-        expect.objectContaining({
-          tool: name,
-          success: false,
-          errorCode: 'not_system_admin',
-        }),
+  it('delete a session only in a project of the caller, an admin included, as REST does', async () => {
+    const { factory, tool, sessions, audit } = setup();
+    for (const auth of [READ_WRITE, ADMIN_RW]) {
+      const other: any = await factory.run(
+        tool('sessions_delete'),
+        { sessionId: 's2' },
+        auth,
       );
+      expect(parse(other).error.status).toBe(404);
     }
+    expect(sessions.delete).not.toHaveBeenCalled();
+    const own: any = await factory.run(
+      tool('sessions_delete'),
+      { sessionId: 's1' },
+      READ_WRITE,
+    );
+    expect(own.isError).toBeFalsy();
+    expect(sessions.delete).toHaveBeenCalledWith('s1');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: 'sessions_delete', success: false }),
+    );
   });
 
-  it('delete a project, as the admin, with no owner check', async () => {
+  it('delete a project only as its owner or a system admin, narrower than REST on purpose', async () => {
+    const { factory, tool, projects } = setup();
+    const COLLABORATOR_RW: McpAuthContext = {
+      ...READ_WRITE,
+      user: {
+        ...USER,
+        projectIds: ['p1', 'p3'],
+        projectRoles: { p1: 'OWNER', p3: 'MEMBER' },
+      } as any,
+    };
+    const collaborator: any = await factory.run(
+      tool('projects_delete'),
+      { projectId: 'p3' },
+      COLLABORATOR_RW,
+    );
+    expect(parse(collaborator).error.status).toBe(403);
+    const stranger: any = await factory.run(
+      tool('projects_delete'),
+      { projectId: 'p2' },
+      READ_WRITE,
+    );
+    expect(parse(stranger).error.status).toBe(404);
+    expect(projects.remove).not.toHaveBeenCalled();
+    await factory.run(tool('projects_delete'), { projectId: 'p1' }, READ_WRITE);
+    expect(projects.remove).toHaveBeenCalledWith('p1');
+    await factory.run(tool('projects_delete'), { projectId: 'p2' }, ADMIN_RW);
+    expect(projects.remove).toHaveBeenCalledWith('p2');
+  });
+
+  it('pass the caller, not admin rights, to the owned-row deletes', async () => {
+    const { factory, tool, personas, plans, configurations, envVarTemplates } =
+      setup();
+    await factory.run(tool('personas_delete'), { personaId: 'pe1' }, READ_WRITE);
+    await factory.run(tool('plan_templates_delete'), { planId: 'pl1' }, READ_WRITE);
+    await factory.run(
+      tool('agent_configurations_delete'),
+      { agentConfigurationId: 'c1' },
+      READ_WRITE,
+    );
+    await factory.run(
+      tool('env_var_templates_delete'),
+      { envVarTemplateId: 'e1' },
+      READ_WRITE,
+    );
+    expect(personas.remove).toHaveBeenCalledWith('pe1', 'u1');
+    expect(plans.remove).toHaveBeenCalledWith('pl1', 'u1');
+    expect(configurations.remove).toHaveBeenCalledWith('c1', 'u1');
+    expect(envVarTemplates.remove).toHaveBeenCalledWith('e1', 'u1');
+  });
+
+  it('delete an uploaded agent as its owner, without admin rights', async () => {
+    const { factory, tool, agentUploadService } = setup();
+    await factory.run(
+      tool('agent_uploads_delete'),
+      { agentTypeId: 'at-mine' },
+      READ_WRITE,
+    );
+    expect(agentUploadService.deleteAgent).toHaveBeenCalledWith(
+      'at-mine',
+      'u1',
+      false,
+    );
+  });
+
+  it('delete a project, as the admin', async () => {
     const { factory, tool, projects } = setup();
     const result: any = await factory.run(
       tool('projects_delete'),
@@ -3335,7 +3386,7 @@ describe('MCP delete tools (system admins only)', () => {
     });
   });
 
-  it('delete a session, as the admin, with no owner check', async () => {
+  it('delete a session in a project the admin is a member of', async () => {
     const { factory, tool, sessions } = setup();
     const result: any = await factory.run(
       tool('sessions_delete'),
@@ -3592,6 +3643,26 @@ describe('MCP delete and clean-up tools (#233)', () => {
         name !== 'project_invitations_accept',
       );
     }
+  });
+
+  it('keeps agents_delete for system admins: hidden from and refused to anyone else', async () => {
+    const { factory, tool, agents, audit } = setup();
+    expect(tool('agents_delete').systemAdminOnly).toBe(true);
+    expect(factory.toolNamesFor(READ_WRITE)).not.toContain('agents_delete');
+    const result: any = await factory.run(
+      tool('agents_delete'),
+      { agentId: 'a1' },
+      READ_WRITE,
+    );
+    expect(parse(result).error.status).toBe(403);
+    expect(agents.delete).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tool: 'agents_delete',
+        success: false,
+        errorCode: 'not_system_admin',
+      }),
+    );
   });
 
   it('deletes an agent for good, as the admin, with no project check', async () => {

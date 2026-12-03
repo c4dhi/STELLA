@@ -17,10 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   session invitation links, remove a participant from a session, and cancel,
   accept or decline project invitations. Each tool has the same access check
   as the app, and every call is in the MCP audit log. Deleting an agent for
-  good (`agents_delete`) is for system admins only, like the other deletes of
-  shared data.
+  good (`agents_delete`) is for system admins only.
 
 ### Changed
+
+- **An AI client can delete what the user could delete in the app.** Over MCP,
+  deleting a persona, plan template, agent configuration, env var template,
+  uploaded agent, session or project was for system admins only. Each delete
+  now follows the app's own rule: the user's own personas, templates,
+  configurations and uploads, and any session in a project they're a member
+  of. Deleting a whole project stays narrower than in the app: only its owner
+  or a system admin can.
 
 - **One tab icon for the app and the docs.** Both now show the STELLA sphere from the landing page in every browser tab and bookmark, in light and dark browsers. On an iPhone or iPad home screen it is the sphere on a dark square. Before, the app and the docs each had a different icon ([#857](https://github.com/c4dhi/STELLA/issues/857))
 
