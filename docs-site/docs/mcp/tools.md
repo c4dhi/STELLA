@@ -421,7 +421,6 @@ Remove a collaborator from a project, and any invitation still pending for them.
 
 **Returns:** the project's collaborators afterward, as `project_collaborators_list` shows it.
 
-
 ### `project_invitations_cancel` · `mcp:write`
 
 Withdraw a pending invitation to collaborate on a project, and the invitee's inbox message about it. Only the project owner can cancel, and only while it is pending.
@@ -445,6 +444,7 @@ Decline a pending invitation sent to the caller.
 **Inputs:** `invitationId`, from `user_messages_list` (`metadata.invitationId`).
 
 **Returns:** `{ declined: true, id }`.
+
 ### `projects_delete` · `mcp:write` · system admins only
 
 Delete any project — any member, not just the owner. Stops every running agent in it first, then removes it and everything under it: sessions, invitations, collaborators. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
@@ -555,7 +555,6 @@ Every participant who joined a session, including ones who left, newest first. `
 
 **Returns:** `{ items }`, each `{ id, name, identity, joinedAt, leftAt, lastSeenAt }`.
 
-
 ### `session_participants_remove` · `mcp:write`
 
 Remove a participant from a session: their access is revoked at once and they are marked as left. They stay in `session_participants_list`, and the transcript keeps what they said.
@@ -563,6 +562,7 @@ Remove a participant from a session: their access is revoked at once and they ar
 **Inputs:** `participantId`, from `session_participants_list`.
 
 **Returns:** `{ message }`.
+
 ### `session_analytics_get` · `mcp:read`
 
 Per-stage latency for one session's turns, with a summary across stages. Different from `session_state_get` (plan progress) and `session_transcript_get` (the messages themselves).
@@ -622,7 +622,6 @@ Make an open invitation link stop working. A participant who already joined stay
 
 **Returns:** the revoked invitation, as `session_invitations_list` shows each one.
 
-
 ### `session_invitations_delete` · `mcp:write`
 
 Delete an invitation link for good, so it no longer shows in `session_invitations_list`. Only a link nobody has joined through can be deleted: one a participant joined through is refused, even after `session_participants_remove`, the same as in the app. `session_invitations_revoke` stops a link working and keeps it listed.
@@ -630,6 +629,7 @@ Delete an invitation link for good, so it no longer shows in `session_invitation
 **Inputs:** `invitationId`.
 
 **Returns:** `{ deleted: true, id }`.
+
 ## Env var templates
 
 ### `env_var_templates_list` · `mcp:read`
@@ -780,7 +780,6 @@ Stop an agent and remove its pod. The agent and its messages stay, and `agents_r
 
 **Returns:** the stopped agent, as `agents_get` shows it. Its `healthState` may still read `ready` ([#807](https://github.com/c4dhi/STELLA/issues/807)).
 
-
 ### `agents_delete` · `mcp:write` · system admins only
 
 Delete any agent for good: stops its pod if it still runs, then removes the agent. Different from `agents_stop`, which keeps the agent so `agents_restart` can bring it back. Anyone else gets "tool not found" calling it by name.
@@ -788,6 +787,7 @@ Delete any agent for good: stops its pod if it still runs, then removes the agen
 **Inputs:** `agentId`.
 
 **Returns:** `{ message }`.
+
 ## Platform settings (system admins)
 
 The platform-wide switches in Settings → Platform Defaults. Only a system admin sees these two tools; anyone else gets "tool not found" calling them by name — they were never registered for that connection.
@@ -996,7 +996,6 @@ Members of those projects can bind the connector to their agents. The agents cal
 
 **Returns:** the connector, as `connectors_get` shows it.
 
-
 ### `connectors_delete` · `mcp:write`
 
 Delete a connector the user owns, with its token and its shares. Agents already running with it can no longer call it, and a deploy that binds it is refused.
@@ -1004,6 +1003,7 @@ Delete a connector the user owns, with its token and its shares. Agents already 
 **Inputs:** `connectorId`.
 
 **Returns:** `{ deleted: true, id }`.
+
 ## Inbox
 
 ### `user_messages_list` · `mcp:read`
