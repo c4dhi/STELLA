@@ -24,6 +24,7 @@ import { agentSummary } from './agents.tools.js';
 const projectId = idArg('project', 'projects_list');
 const sessionId = idArg('session', 'sessions_list');
 const invitationId = idArg('invitation', 'session_invitations_list');
+const participantId = idArg('participant', 'session_participants_list');
 
 /** Sessions in projects, and their invitations, only where the user is a member. */
 @Injectable()
@@ -262,6 +263,22 @@ export class SessionsTools implements McpToolProvider {
         },
       }),
       defineTool({
+        name: 'session_invitations_delete',
+        title: 'Delete an invitation link',
+        description:
+          'Delete an invitation link for good, so it no longer shows in session_invitations_list. An accepted ' +
+          'invitation whose participant is still in the session is refused: remove the participant first ' +
+          '(session_participants_remove). session_invitations_revoke only stops a link working and keeps it listed.',
+        scope: 'mcp:write',
+        input: { invitationId },
+        annotations: DELETES,
+        handler: async ({ invitationId }, { auth }) => {
+          await this.access.assertInvitationAccess(auth.user, invitationId);
+          await this.invitations.delete(invitationId);
+          return { deleted: true, id: invitationId };
+        },
+      }),
+      defineTool({
         name: 'session_transcript_get',
         title: 'Get a session transcript',
         description:
@@ -375,6 +392,20 @@ export class SessionsTools implements McpToolProvider {
               lastSeenAt: p.lastSeenAt,
             })),
           };
+        },
+      }),
+      defineTool({
+        name: 'session_participants_remove',
+        title: 'Remove a participant',
+        description:
+          'Remove a participant from a session: their access is revoked at once and they are marked as left. ' +
+          'They stay in session_participants_list and the transcript keeps what they said.',
+        scope: 'mcp:write',
+        input: { participantId },
+        annotations: ENDS,
+        handler: async ({ participantId }, { auth }) => {
+          await this.access.assertParticipantAccess(auth.user, participantId);
+          return { ...(await this.sessions.removeParticipant(participantId)) };
         },
       }),
       defineTool({

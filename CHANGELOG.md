@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An AI client can now tidy up over MCP what the app lets the user tidy up.**
+  It can delete the user's own connectors and inbox messages, delete
+  session invitation links, remove a participant from a session, and cancel,
+  accept or decline project invitations. Each tool has the same access check
+  as the app, and every call is in the MCP audit log. Deleting an agent for
+  good (`agents_delete`) is for system admins only, like the other deletes of
+  shared data.
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
