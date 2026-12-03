@@ -16,10 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **One tab icon for the app and the docs.** Both now show the STELLA sphere from the landing page in every browser tab and bookmark, in light and dark browsers. On an iPhone or iPad home screen it is the sphere on a dark square. Before, the app and the docs each had a different icon ([#857](https://github.com/c4dhi/STELLA/issues/857))
 
-### Fixed
-
-- **GPU services keep the GPU when the server's system manager reloads.** The deploy script now runs the NVIDIA Container Toolkit in CDI mode with a fixed device list, instead of legacy mode, where a `systemctl daemon-reload` (unattended-upgrades runs one) took the GPU away from the STT and TTS pods until they restarted. Where the device list can't be written (some drivers crash `nvidia-ctk cdi generate`), it stays in legacy mode and says so. See *GPU gone from running pods* in the production deployment docs.
-
 ### Security
 
 - **The backend no longer logs any part of the OpenAI key at startup.** It printed the key's first 7 and last 4 characters; it now logs only the key's length. A key without the `sk-` prefix, such as an Azure OpenAI key, now gets a warning that says so instead of an "invalid format" error (proposed by Valico AG) ([#1102](https://github.com/c4dhi/STELLA/issues/1102))
@@ -27,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The test runner's copies of `glob` are on 14.0.7**, past two moderate advisories ([GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c), [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)). Only jest used them, in development and CI; nothing that ships was affected ([#1113](https://github.com/c4dhi/STELLA/issues/1113))
 - **The docs site's build pulled in a tool with a known minor flaw.** `serialize-javascript`, used only by webpack plugins while building the documentation site, never ships in STELLA itself; raised the existing override from 7.0.5 to 7.1.3 ([#1111](https://github.com/c4dhi/STELLA/issues/1111))
 - **A file-pattern-matching library `archiver` depends on had two moderate flaws, patched upstream only in a newer major (minimatch).** No user-supplied patterns reach it, so exposure was low; every copy, runtime and dev-only, is now 11.0.8 or later ([#1110](https://github.com/c4dhi/STELLA/issues/1110))
+
+### Fixed
+
+- **GPU services keep the GPU when the server's system manager reloads.** The deploy script now runs the NVIDIA Container Toolkit in CDI mode with a fixed device list, instead of legacy mode, where a `systemctl daemon-reload` (unattended-upgrades runs one) took the GPU away from the STT and TTS pods until they restarted. Where the device list can't be written (some drivers crash `nvidia-ctk cdi generate`), it stays in legacy mode and says so. See *GPU gone from running pods* in the production deployment docs.
+- **STT's GPU image no longer ships a CUDA runtime production's driver can't load.** `torch` pulled in PyPI's default wheel, which bundles CUDA 13.x; production's driver only supports up to CUDA 12.7, so torch silently fell back to the CPU anyway while carrying ~2GB of unusable CUDA libraries. Nothing in the service needs torch's CUDA build (GPU inference runs through ctranslate2/faster-whisper, and Silero VAD is loaded through its ONNX path), so torch is now pinned to an explicit CPU-only wheel. Silero VAD is bumped to v6.2.3, the first release that doesn't need `torchaudio` to load ([#1118](https://github.com/c4dhi/STELLA/issues/1118))
+- **`onnxruntime-gpu` had the same unpinned-CUDA-version trap as torch above, in the same image.** Unpinned, it followed PyPI to a build linking against CUDA 13 libraries this image's CUDA 12.4.1 base doesn't have. Pinned to 1.26.0, the last release built against CUDA 12 / cuDNN 9 ([#1118](https://github.com/c4dhi/STELLA/issues/1118))
 
 ## [2.2.0] - 2026-11-30
 

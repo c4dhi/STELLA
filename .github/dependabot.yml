@@ -93,6 +93,21 @@ updates:
       - dependency-name: "huggingface-hub"
         versions:
           - ">=2"
+      # NOT SAFELY BUMPABLE. torch is pinned to the CPU-only build from
+      # PyTorch's own `/whl/cpu` index (stt-service/requirements-gpu.txt).
+      # A Dependabot-proposed bump to a bare version drops the `+cpu` local
+      # version and the `--extra-index-url` pairing, which resolves back to
+      # the default PyPI wheel -- that wheel bundles a CUDA runtime the
+      # production driver can't load (#1118, the same trap as #466). Bump
+      # torch only by hand, keeping the `+cpu` suffix and extra index, and
+      # only after a local GPU image build.
+      - dependency-name: "torch"
+      # NOT SAFELY BUMPABLE. onnxruntime-gpu is pinned to 1.26.0, the last
+      # release built against CUDA 12 / cuDNN 9 (stt-service/requirements-gpu.txt).
+      # A later release dlopen()s CUDA 13 libraries this image's CUDA 12.4.1
+      # base doesn't have (#1118, the same trap as torch above). Bump
+      # onnxruntime-gpu only by hand, after a local GPU image build.
+      - dependency-name: "onnxruntime-gpu"
     groups:
       pip-minor-and-patch:
         applies-to: version-updates
