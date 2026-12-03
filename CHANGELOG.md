@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **The test runner's copies of `glob` are on 14.0.7**, past two moderate advisories ([GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c), [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)). Only jest used them, in development and CI; nothing that ships was affected ([#1113](https://github.com/c4dhi/STELLA/issues/1113))
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
