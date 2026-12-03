@@ -15,7 +15,7 @@ import {
 import { Observable } from 'rxjs';
 import { AdminService, DashboardMetrics, SessionActivityDay, HistoricalUsageData, UserListItem, SessionStatusItem } from './admin.service.js';
 import { SystemAdminGuard } from '../auth/guards/system-admin.guard.js';
-import { ServerMetrics } from './services/server-metrics.service.js';
+import { SerializableServerMetrics } from './services/server-metrics.service.js';
 import { CapacityService, CapacityMeasurementView } from './services/capacity.service.js';
 import { RecordCapacityDto } from './dto/capacity.dto.js';
 
@@ -91,7 +91,7 @@ export class AdminController {
    * Get current server performance metrics
    */
   @Get('server-metrics')
-  async getServerMetrics(): Promise<ServerMetrics> {
+  async getServerMetrics(): Promise<SerializableServerMetrics> {
     this.logger.log('Getting server metrics');
     return this.adminService.getServerMetrics();
   }
