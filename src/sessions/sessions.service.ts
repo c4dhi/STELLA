@@ -78,6 +78,19 @@ export const TRANSCRIPT_MESSAGE_TYPES = [
   'participant_joined', 'participant_left', 'participant_event',
 ];
 
+/** Agent-internal rows (expert decisions, plan updates) — exportTranscript's `mode=full`/`includeDebug`. */
+const DEBUG_MESSAGE_TYPES = [
+  'debug', 'decision_stream', 'expert_status', 'prompt_execution',
+  'safety_check', 'plan_progress_update', 'plan_deliverable_update',
+  'state_change_notification', 'complete_todo_list', 'llm_config',
+  'task_progress_update', 'progress_update', 'task_update',
+];
+
+/** Sub-agent verdict types — exportTranscript's `mode=verdicts`, surfaced alongside the chat. */
+const VERDICT_MESSAGE_TYPES = ['expert_status', 'safety_check'];
+
+export type TranscriptMode = 'transcript' | 'verdicts' | 'full' | 'custom';
+
 @Injectable()
 export class SessionsService {
   private readonly logger = new Logger(SessionsService.name);
@@ -939,6 +952,126 @@ export class SessionsService {
     return { success: true, lastSeenAt: new Date().toISOString() };
   }
 
+  /**
+   * Same message-type resolution exportTranscript and getMessages both use:
+   * explicit `types` wins, then `mode`, then the legacy `includeDebug`
+   * boolean, defaulting to transcript-only.
+   */
+  private resolveTranscriptMessageTypes(options: {
+    mode?: TranscriptMode;
+    types?: string[];
+    includeDebug?: boolean;
+  }): { mode: TranscriptMode; messageTypes: string[] } {
+    const mode: TranscriptMode =
+      options.types && options.types.length > 0
+        ? 'custom'
+        : (options.mode ?? (options.includeDebug ? 'full' : 'transcript'));
+
+    const messageTypes =
+      mode === 'custom'
+        ? (options.types ?? [])
+        : mode === 'full'
+          ? [...TRANSCRIPT_MESSAGE_TYPES, ...DEBUG_MESSAGE_TYPES]
+          : mode === 'verdicts'
+            ? [...TRANSCRIPT_MESSAGE_TYPES, ...VERDICT_MESSAGE_TYPES]
+            : TRANSCRIPT_MESSAGE_TYPES;
+
+    return { mode, messageTypes };
+  }
+
+  /**
+   * Deliverables collected during the session, attributed to the nearest
+   * preceding user message in `messages`. Shared by exportTranscript (the
+   * whole session, so attribution is exact) and getMessages (one page, so a
+   * value collected based on an exchange outside that page attributes to
+   * the earliest user message the page does have).
+   */
+  private async attachDeliverables(
+    sessionId: string,
+    messages: {
+      id: string;
+      role: string | null;
+      messageType: string;
+      timestamp: Date;
+    }[],
+  ): Promise<{
+    deliverablesSummary?: Record<string, TranscriptDeliverableSummaryEntry>;
+    messageDeliverables: Map<string, TranscriptMessageDeliverable[]>;
+  }> {
+    const messageDeliverables = new Map<
+      string,
+      TranscriptMessageDeliverable[]
+    >();
+
+    const sessionState = await this.prisma.sessionState.findUnique({
+      where: { sessionId },
+      select: { deliverables: true, planData: true },
+    });
+    const collected = this.parseJsonRecord<DeliverableValue>(
+      sessionState?.deliverables,
+    );
+    if (!collected) {
+      return { deliverablesSummary: undefined, messageDeliverables };
+    }
+
+    const planData = sessionState!.planData as PlanData | null;
+    const planLookup = new Map<
+      string,
+      { description: string; required?: boolean }
+    >();
+    for (const state of planData?.states ?? []) {
+      for (const task of state.tasks) {
+        for (const del of task.deliverables ?? []) {
+          planLookup.set(del.key, {
+            description: del.description,
+            required: del.required,
+          });
+        }
+      }
+    }
+
+    const deliverablesSummary: Record<
+      string,
+      TranscriptDeliverableSummaryEntry
+    > = {};
+    for (const [key, del] of Object.entries(collected)) {
+      const plan = planLookup.get(key);
+      deliverablesSummary[key] = {
+        value: del.value,
+        reasoning: del.reasoning,
+        collectedAt: del.collectedAt,
+        description: plan?.description,
+        required: plan?.required,
+      };
+    }
+
+    const userMessages = messages.filter(
+      (m) =>
+        m.role === 'user' &&
+        (m.messageType === 'transcript' ||
+          m.messageType === 'transcript_chunk' ||
+          m.messageType === 'user_text'),
+    );
+    for (const [key, del] of Object.entries(collected)) {
+      if (!del.collectedAt || userMessages.length === 0) continue;
+      const collectedAt = new Date(del.collectedAt);
+
+      let targetId = userMessages[0].id;
+      for (let i = userMessages.length - 1; i >= 0; i--) {
+        if (userMessages[i].timestamp <= collectedAt) {
+          targetId = userMessages[i].id;
+          break;
+        }
+      }
+
+      const list = messageDeliverables.get(targetId) ?? [];
+      list.push({ key, value: del.value, reasoning: del.reasoning });
+      messageDeliverables.set(targetId, list);
+    }
+
+    return { deliverablesSummary, messageDeliverables };
+  }
+
   // Message retrieval methods
   async getMessages(
     sessionId: string,
@@ -947,6 +1080,10 @@ export class SessionsService {
       limit?: number;
       before?: string;
       includeDebug?: boolean;
+      /** Attach each collected deliverable to the page's nearest preceding user message. Off by default: an extra query, and no caller needed it before #232. */
+      includeDeliverables?: boolean;
+      mode?: TranscriptMode;
+      types?: string[];
     } = {},
   ) {
     const session = await this.prisma.session.findUnique({
@@ -958,19 +1095,7 @@ export class SessionsService {
     }
 
     const limit = options.limit || 50;
-
-    // Define message types to include (matching getChatHistory logic)
-    const chatMessageTypes = TRANSCRIPT_MESSAGE_TYPES;
-    const debugMessageTypes = [
-      'debug', 'decision_stream', 'expert_status', 'prompt_execution',
-      'safety_check', 'plan_progress_update', 'plan_deliverable_update',
-      'state_change_notification', 'complete_todo_list', 'llm_config',
-      'task_progress_update', 'progress_update', 'task_update'
-    ];
-
-    const messageTypes = options.includeDebug
-      ? [...chatMessageTypes, ...debugMessageTypes]
-      : chatMessageTypes;
+    const { messageTypes } = this.resolveTranscriptMessageTypes(options);
 
     // Cursor is now a timestamp (ISO string) instead of a UUID.
     // UUID-based cursoring (`id < cursor`) is broken for random UUIDs (non-sequential).
@@ -997,8 +1122,23 @@ export class SessionsService {
       ? oldestResult.timestamp.toISOString()
       : null;
 
+    const ordered = results.reverse(); // Return in ascending order (oldest first)
+
+    // Attribution is scoped to this page (see attachDeliverables) — a value
+    // collected based on an exchange just before the cursor attributes to
+    // the earliest user message this page does have, not its true nearest.
+    const messageDeliverables = options.includeDeliverables
+      ? (await this.attachDeliverables(sessionId, ordered)).messageDeliverables
+      : undefined;
+
     return {
-      messages: results.reverse(), // Return in ascending order (oldest first)
+      messages: messageDeliverables
+        ? ordered.map((m) =>
+            messageDeliverables.has(m.id)
+              ? { ...m, collectedDeliverables: messageDeliverables.get(m.id) }
+              : m,
+          )
+        : ordered,
       hasMore,
       nextCursor,
     };

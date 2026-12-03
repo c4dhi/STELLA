@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **MCP: `sessions_update` can set `closeWhenEmpty`, and `session_transcript_get` gets the same filters as the session page.** `includeMetadata`, `includeDeliverables`, `mode` and `types` now match the REST transcript route's filters and defaults (`includeDebug` stays as a legacy alias for `mode=full`). New `session_transcript_types_get` tool lists a session's transcript message types with counts, to pass to `types` ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2

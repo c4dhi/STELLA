@@ -169,10 +169,16 @@ export class SessionsTools implements McpToolProvider {
       }),
       defineTool({
         name: 'sessions_update',
-        title: 'Rename a session',
-        description: 'Change fields of a session; for now that is its name.',
+        title: 'Update a session',
+        description:
+          "Change a session's name, or whether it closes once everyone leaves. closeWhenEmpty: " +
+          'true closes it, false keeps it open, null (omit to leave unset) follows the project default.',
         scope: 'mcp:write',
-        input: { sessionId, name: z.string().max(255).optional() },
+        input: {
+          sessionId,
+          name: z.string().max(255).optional(),
+          closeWhenEmpty: z.boolean().nullable().optional(),
+        },
         annotations: UPDATES,
         handler: async ({ sessionId, ...fields }, ctx) => {
           await this.access.assertSessionAccess(ctx.auth.user, sessionId);
@@ -266,17 +272,38 @@ export class SessionsTools implements McpToolProvider {
         title: 'Get a session transcript',
         description:
           'Messages (items) of a session in time order, oldest first, one page at a time. Pass nextCursor back as cursor ' +
-          'to get the page before. includeDebug adds agent-internal messages (expert decisions, plan updates).',
+          'to get the page before. Same filters as the session page: mode picks a preset message-type set ' +
+          '(transcript, the default; verdicts adds expert/safety-check rows; full adds every agent-internal row); ' +
+          'types overrides mode with an explicit list; includeDebug is a legacy alias for mode=full. includeMetadata ' +
+          "adds each message's raw metadata. includeDeliverables (default true) attaches deliverables collected " +
+          'around a message to its collectedDeliverables — attributed only within this page, so a value collected ' +
+          "just before the cursor may land on this page's earliest message instead of its true nearest.",
         scope: 'mcp:read',
         input: {
           sessionId,
           cursor: z.string().optional(),
           limit: z.number().int().min(1).max(100).optional(),
           includeDebug: z.boolean().optional(),
+          includeMetadata: z.boolean().optional(),
+          includeDeliverables: z.boolean().optional(),
+          mode: z.enum(['transcript', 'verdicts', 'full', 'custom']).optional(),
+          types: z
+            .array(z.string())
+            .optional()
+            .describe('Explicit message types; implies mode=custom'),
         },
         annotations: READ_ONLY,
         handler: async (
-          { sessionId, cursor, limit, includeDebug },
+          {
+            sessionId,
+            cursor,
+            limit,
+            includeDebug,
+            includeMetadata,
+            includeDeliverables,
+            mode,
+            types,
+          },
           { auth },
         ) => {
           await this.access.assertSessionAccess(auth.user, sessionId);
@@ -284,6 +311,9 @@ export class SessionsTools implements McpToolProvider {
             cursor,
             limit: limit ?? 50,
             includeDebug,
+            includeDeliverables: includeDeliverables ?? true,
+            mode,
+            types,
           });
           return {
             items: page.messages.map((m) => ({
@@ -292,11 +322,30 @@ export class SessionsTools implements McpToolProvider {
               role: m.role,
               messageType: m.messageType,
               content: m.content,
-              ...(includeDebug ? { metadata: m.metadata } : {}),
+              ...(includeMetadata ? { metadata: m.metadata } : {}),
+              ...('collectedDeliverables' in m
+                ? { collectedDeliverables: m.collectedDeliverables }
+                : {}),
             })),
             hasMore: page.hasMore,
             nextCursor: page.nextCursor,
           };
+        },
+      }),
+      defineTool({
+        name: 'session_transcript_types_get',
+        title: "List a session transcript's message types",
+        description:
+          "A session's transcript message types with how many of each, most common first. Pass one or more " +
+          'as types to session_transcript_get to filter to just those.',
+        scope: 'mcp:read',
+        input: { sessionId },
+        annotations: READ_ONLY,
+        handler: async ({ sessionId }, { auth }) => {
+          await this.access.assertSessionAccess(auth.user, sessionId);
+          const { types } =
+            await this.sessions.getTranscriptMessageTypes(sessionId);
+          return { items: types };
         },
       }),
       defineTool({
