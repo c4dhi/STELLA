@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **The backend no longer logs any part of the OpenAI key at startup.** It printed the key's first 7 and last 4 characters; it now logs only the key's length. A key without the `sk-` prefix, such as an Azure OpenAI key, now gets a warning that says so instead of an "invalid format" error (proposed by Valico AG) ([#1102](https://github.com/c4dhi/STELLA/issues/1102))
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
