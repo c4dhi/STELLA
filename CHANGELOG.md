@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **STT's GPU image no longer ships a CUDA runtime production's driver can't load.** `torch` pulled in PyPI's default wheel, which bundles CUDA 13.x; production's driver only supports up to CUDA 12.7, so torch silently fell back to the CPU anyway while carrying ~2GB of unusable CUDA libraries. Nothing in the service needs torch's CUDA build (GPU inference runs through ctranslate2/faster-whisper, and Silero VAD is loaded through its ONNX path), so torch is now pinned to an explicit CPU-only wheel. Silero VAD is bumped to v6.2.3, the first release that doesn't need `torchaudio` to load ([#1118](https://github.com/c4dhi/STELLA/issues/1118))
+- **`onnxruntime-gpu` had the same unpinned-CUDA-version trap as torch above, in the same image.** Unpinned, it followed PyPI to a build linking against CUDA 13 libraries this image's CUDA 12.4.1 base doesn't have. Pinned to 1.26.0, the last release built against CUDA 12 / cuDNN 9 ([#1118](https://github.com/c4dhi/STELLA/issues/1118))
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
