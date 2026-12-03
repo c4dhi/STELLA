@@ -239,6 +239,93 @@ export class AgentsTools implements McpToolProvider {
         },
       }),
       defineTool({
+        name: 'agent_metrics_timeline_get',
+        title: "Get an agent type's latency timeline",
+        description:
+          'The raw latency points of one stage for an agent type in a project since a time, oldest first, as ' +
+          "the agent metrics page's live chart: { points: [{ timestamp, timing_ms, sessionId }] }. " +
+          'agent_metrics_get has the summary.',
+        scope: 'mcp:read',
+        input: {
+          projectId,
+          agentTypeId,
+          since: z
+            .string()
+            .datetime()
+            .optional()
+            .describe('ISO date; defaults to one hour ago'),
+          stage: z
+            .string()
+            .min(1)
+            .max(100)
+            .optional()
+            .describe("Stage name, as in agent_metrics_get; defaults to 'ttfab'"),
+        },
+        annotations: READ_ONLY,
+        handler: async ({ projectId, agentTypeId, since, stage }, { auth }) => {
+          this.access.assertProjectMember(auth.user, projectId);
+          const slug = await this.agentTypeSlug(agentTypeId);
+          return {
+            ...(await this.agents.getMetricsTimeline(
+              projectId,
+              slug,
+              since ? new Date(since) : new Date(Date.now() - 3600000),
+              stage ?? 'ttfab',
+            )),
+          };
+        },
+      }),
+      defineTool({
+        name: 'agent_metrics_stage_points_get',
+        title: "Get one stage's per-session latency",
+        description:
+          "Each session's average for one stage of an agent type in a project over a date range, as the " +
+          "metrics page's drill-down: { points }. Stage names are in agent_metrics_get.",
+        scope: 'mcp:read',
+        input: {
+          projectId,
+          agentTypeId,
+          stageName: z.string().min(1).max(100).describe('Stage name, as in agent_metrics_get'),
+          ...dateRangeFields,
+        },
+        annotations: READ_ONLY,
+        handler: async ({ projectId, agentTypeId, stageName, from, to }, { auth }) => {
+          this.access.assertProjectMember(auth.user, projectId);
+          const slug = await this.agentTypeSlug(agentTypeId);
+          return {
+            ...(await this.agents.getStageDataPoints(
+              projectId,
+              slug,
+              stageName,
+              from ? new Date(from) : new Date(Date.now() - 30 * 86400000),
+              to ? new Date(to) : new Date(),
+            )),
+          };
+        },
+      }),
+      defineTool({
+        name: 'agent_metrics_plan_completion_list',
+        title: 'List plan completion per session',
+        description:
+          "How far each session of an agent type in a project got through its plan over a date range, as the " +
+          "metrics page's plan-completion drill-down: { sessions }.",
+        scope: 'mcp:read',
+        input: { projectId, agentTypeId, ...dateRangeFields },
+        annotations: READ_ONLY,
+        handler: async ({ projectId, agentTypeId, from, to }, { auth }) => {
+          this.access.assertProjectMember(auth.user, projectId);
+          const slug = await this.agentTypeSlug(agentTypeId);
+          return {
+            ...(await this.agents.getPlanCompletionSessions(
+              projectId,
+              slug,
+              from ? new Date(from) : new Date(Date.now() - 30 * 86400000),
+              to ? new Date(to) : new Date(),
+            )),
+          };
+        },
+      }),
+      defineTool({
         name: 'session_analytics_get',
         title: "Get a session's latency analytics",
         description:

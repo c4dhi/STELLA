@@ -48,6 +48,29 @@ interface CpuTimes {
  * - nvidia-smi for GPU (auto-detected, graceful fallback)
  * - Kubernetes API for cluster stats (optional)
  */
+/**
+ * ServerMetrics with its byte counts as decimal strings: JSON has no BigInt,
+ * so REST, the SSE stream and MCP all send this shape (#235).
+ */
+export function serializableServerMetrics(metrics: ServerMetrics) {
+  return {
+    ...metrics,
+    memoryTotal: metrics.memoryTotal.toString(),
+    memoryUsed: metrics.memoryUsed.toString(),
+    memoryFree: metrics.memoryFree.toString(),
+    gpuMemoryUsed: metrics.gpuMemoryUsed?.toString() || null,
+    gpuMemoryTotal: metrics.gpuMemoryTotal?.toString() || null,
+    gpus: metrics.gpus.map((gpu) => ({
+      ...gpu,
+      memoryUsed: gpu.memoryUsed.toString(),
+      memoryTotal: gpu.memoryTotal.toString(),
+    })),
+    k8sMemoryUsed: metrics.k8sMemoryUsed?.toString() || null,
+  };
+}
+
+export type SerializableServerMetrics = ReturnType<typeof serializableServerMetrics>;
+
 @Injectable()
 export class ServerMetricsService implements OnModuleInit {
   private readonly logger = new Logger(ServerMetricsService.name);

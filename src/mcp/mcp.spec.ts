@@ -365,6 +365,12 @@ function setup() {
     })),
   };
   const sessions = {
+    getMonitoringLogs: jest.fn(async (sessionId?: string) => ({
+      logs: [{ timestamp: new Date(0), level: 'log', message: 'joined', sessionId }],
+      total: 1,
+      sessionId: sessionId ?? null,
+    })),
+    getMonitoringStatus: jest.fn(async () => ({ activeSessions: 0, sessions: [] })),
     findAll: jest.fn(async () => ({ data: [], total: 0, skip: 0, take: 20 })),
     getMessages: jest.fn(async () => ({
       messages: [
@@ -451,6 +457,11 @@ function setup() {
     manualEnvVarsEncrypted: 'ciphertext',
   };
   const agents = {
+    getMetricsTimeline: jest.fn(async () => ({
+      points: [{ timestamp: '2026-12-03T00:00:00Z', timing_ms: 800, sessionId: 's1' }],
+    })),
+    getStageDataPoints: jest.fn(async () => ({ points: [] })),
+    getPlanCompletionSessions: jest.fn(async () => ({ sessions: [] })),
     create: jest.fn(async () => agentRow),
     findOne: jest.fn(async () => ({ ...agentRow, podStatus: 'Running' })),
     getLogs: jest.fn(async () => 'line 1\nline 2'),
@@ -712,6 +723,10 @@ function setup() {
     }),
   };
   const admin = {
+    getAllSessions: jest.fn(async () => [{ id: 's9', status: 'ACTIVE' }]),
+    getSessionActivity: jest.fn(async () => [{ date: '2026-12-03', count: 2 }]),
+    getServerMetrics: jest.fn(async () => ({ cpu: { usage: 10 } })),
+    getUsageHistory: jest.fn(async () => []),
     getDashboardMetrics: jest.fn(async () => ({
       timestamp: '2026-10-01T00:00:00Z',
       activeParticipants: 2,
@@ -3310,5 +3325,107 @@ describe('MCP admin tools (system admins only)', () => {
       id: 'cap2',
       maxSessions: 42,
     });
+  });
+});
+
+describe('MCP monitoring, analytics and admin reads (#235)', () => {
+  const ADMIN_READ: McpAuthContext = {
+    user: { ...USER, userId: 'admin-1', isSystemAdmin: true },
+    tokenId: 't2',
+    scopes: ['mcp:read'],
+  };
+  const ADMIN_TOOLS = [
+    'admin_monitoring_status_get',
+    'admin_sessions_list',
+    'admin_session_activity_get',
+    'admin_server_metrics_get',
+    'admin_usage_history_get',
+  ];
+  const MEMBER_TOOLS = [
+    'session_monitoring_logs_get',
+    'agent_metrics_timeline_get',
+    'agent_metrics_stage_points_get',
+    'agent_metrics_plan_completion_list',
+  ];
+
+  it('lists the member reads to a read token and the admin reads to system admins only', () => {
+    const { factory } = setup();
+    expect(factory.toolNamesFor(READ)).toEqual(expect.arrayContaining(MEMBER_TOOLS));
+    for (const name of ADMIN_TOOLS) {
+      expect(factory.toolNamesFor(READ)).not.toContain(name);
+      expect(factory.toolNamesFor(ADMIN_READ)).toContain(name);
+    }
+  });
+
+  it("reads one session's recorder logs, never the whole buffer, and not another project's", async () => {
+    const { factory, tool, sessions } = setup();
+    const own: any = await factory.run(
+      tool('session_monitoring_logs_get'),
+      { sessionId: 's1' },
+      READ,
+    );
+    expect(sessions.getMonitoringLogs).toHaveBeenCalledWith('s1');
+    expect(own.structuredContent).toMatchObject({ total: 1 });
+    const other: any = await factory.run(
+      tool('session_monitoring_logs_get'),
+      { sessionId: 's2' },
+      READ,
+    );
+    expect(parse(other).error.status).toBe(404);
+    expect(sessions.getMonitoringLogs).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads agent metrics by agent type id, as members of the project only', async () => {
+    const { factory, tool, agents } = setup();
+    const timeline: any = await factory.run(
+      tool('agent_metrics_timeline_get'),
+      { projectId: 'p1', agentTypeId: 'at1', stage: 'stt' },
+      READ,
+    );
+    expect(timeline.structuredContent.points).toHaveLength(1);
+    expect(agents.getMetricsTimeline).toHaveBeenCalledWith(
+      'p1',
+      'stella-v2-agent',
+      expect.any(Date),
+      'stt',
+    );
+    await factory.run(
+      tool('agent_metrics_stage_points_get'),
+      {
+        projectId: 'p1',
+        agentTypeId: 'at1',
+        stageName: 'ttfab',
+        from: '2026-11-01T00:00:00Z',
+        to: '2026-12-01T00:00:00Z',
+      },
+      READ,
+    );
+    expect(agents.getStageDataPoints).toHaveBeenCalledWith(
+      'p1',
+      'stella-v2-agent',
+      'ttfab',
+      new Date('2026-11-01T00:00:00Z'),
+      new Date('2026-12-01T00:00:00Z'),
+    );
+    for (const name of MEMBER_TOOLS.filter((n) => n.startsWith('agent_'))) {
+      const other: any = await factory.run(
+        tool(name),
+        { projectId: 'p2', agentTypeId: 'at1', stageName: 'ttfab' },
+        READ,
+      );
+      expect(parse(other).error.status).toBe(404);
+    }
+    expect(agents.getPlanCompletionSessions).not.toHaveBeenCalled();
+  });
+
+  it('gives system admins the dashboard reads, with usage history defaulting to 30 days', async () => {
+    const { factory, tool, admin } = setup();
+    const list: any = await factory.run(tool('admin_sessions_list'), {}, ADMIN_READ);
+    expect(list.structuredContent.items[0].id).toBe('s9');
+    await factory.run(tool('admin_usage_history_get'), {}, ADMIN_READ);
+    expect(admin.getUsageHistory).toHaveBeenCalledWith(30);
+    const notAdmin: any = await factory.run(tool('admin_server_metrics_get'), {}, READ);
+    expect(notAdmin.isError).toBe(true);
+    expect(admin.getServerMetrics).not.toHaveBeenCalled();
   });
 });
