@@ -389,6 +389,10 @@ function setup() {
       room: { livekitRoomName: 'room-s3' },
     })),
     close: jest.fn(async () => ({ message: 'Session closed' })),
+    getTranscriptMessageTypes: jest.fn(async (sessionId: string) => ({
+      sessionId,
+      types: [{ messageType: 'transcript', count: 3 }],
+    })),
     findOne: jest.fn(async (id: string) => ({
       id,
       projectId: 'p1',
@@ -1057,7 +1061,7 @@ describe('MCP tool runner', () => {
     expect(sessions.getMessages).not.toHaveBeenCalled();
   });
 
-  it('returns a compact transcript, with metadata only when asked for debug', async () => {
+  it('returns a compact transcript, with metadata only when asked for it', async () => {
     const { factory, tool } = setup();
     const plain: any = await factory.run(
       tool('session_transcript_get'),
@@ -1071,12 +1075,63 @@ describe('MCP tool runner', () => {
       messageType: 'user_text',
       content: 'hi',
     });
+    // includeDebug alone widens the message types fetched; it no longer implies metadata.
     const debug: any = await factory.run(
       tool('session_transcript_get'),
       { sessionId: 's1', includeDebug: true },
       READ,
     );
-    expect(debug.structuredContent.items[0].metadata).toEqual({ x: 1 });
+    expect(debug.structuredContent.items[0].metadata).toBeUndefined();
+
+    const withMetadata: any = await factory.run(
+      tool('session_transcript_get'),
+      { sessionId: 's1', includeMetadata: true },
+      READ,
+    );
+    expect(withMetadata.structuredContent.items[0].metadata).toEqual({ x: 1 });
+  });
+
+  it('passes mode/types/includeDeliverables through to getMessages, defaulting includeDeliverables to true', async () => {
+    const { factory, sessions, tool } = setup();
+    await factory.run(
+      tool('session_transcript_get'),
+      { sessionId: 's1', mode: 'full' },
+      READ,
+    );
+    expect(sessions.getMessages).toHaveBeenLastCalledWith('s1', {
+      cursor: undefined,
+      limit: 50,
+      includeDebug: undefined,
+      includeDeliverables: true,
+      mode: 'full',
+      types: undefined,
+    });
+
+    await factory.run(
+      tool('session_transcript_get'),
+      { sessionId: 's1', types: ['debug'], includeDeliverables: false },
+      READ,
+    );
+    expect(sessions.getMessages).toHaveBeenLastCalledWith('s1', {
+      cursor: undefined,
+      limit: 50,
+      includeDebug: undefined,
+      includeDeliverables: false,
+      mode: undefined,
+      types: ['debug'],
+    });
+  });
+
+  it('lists a session transcript message types', async () => {
+    const { factory, tool } = setup();
+    const result: any = await factory.run(
+      tool('session_transcript_types_get'),
+      { sessionId: 's1' },
+      READ,
+    );
+    expect(result.structuredContent.items).toEqual([
+      { messageType: 'transcript', count: 3 },
+    ]);
   });
 });
 
@@ -2233,7 +2288,11 @@ describe('MCP project tools', () => {
     const { factory, projects, tool } = setup();
     const set: any = await factory.run(
       tool('projects_public_update'),
-      { projectId: 'p1', isPublic: true, welcomeMessage: 'Thank you for taking part.' },
+      {
+        projectId: 'p1',
+        isPublic: true,
+        welcomeMessage: 'Thank you for taking part.',
+      },
       READ_WRITE,
     );
     expect(set.isError).toBeFalsy();
