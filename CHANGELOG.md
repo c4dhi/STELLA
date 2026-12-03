@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An administrator's AI client can set the default speech playback.** MCP
+  `platform_settings_update` now also takes `ttsPlayback` (`auto`, `stream`,
+  `sentence`, or `null` to clear it), as the Platform Defaults page does. The
+  MCP switch itself stays in the app.
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
