@@ -155,10 +155,9 @@ export class PlanTemplatesTools implements McpToolProvider {
         name: 'plan_templates_delete',
         title: 'Delete a plan template',
         description:
-          'Delete a plan template, as a system admin. The underlying ownership check has no admin override, ' +
-          "so today this only reaches the calling admin's own plan templates, not every user's.",
+          "Delete one of the user's own plan templates, as in the app. Nobody, a system admin included, can " +
+          "delete another user's.",
         scope: 'mcp:write',
-        systemAdminOnly: true,
         input: { planId },
         annotations: DELETES,
         handler: async ({ planId }, ctx) => ({

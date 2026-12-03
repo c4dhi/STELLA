@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import { ResourceAccessService } from '../../auth/resource-access.service.js';
+import { assertCanDeleteProject } from '../../projects/project-delete-access.js';
 import { ProjectsService } from '../../projects/projects.service.js';
 import { ProjectInvitationsService } from '../../project-invitations/project-invitations.service.js';
 import { MetricsService } from '../../metrics/metrics.service.js';
@@ -479,15 +480,17 @@ export class ProjectsTools implements McpToolProvider {
         name: 'projects_delete',
         title: 'Delete a project',
         description:
-          'Delete any project, as a system admin — any member, not just the owner. Stops every running ' +
-          'agent in it first, then removes it and everything under it: sessions, invitations, collaborators.',
+          "Delete a project the user owns; a system admin can delete any. Other members can't, as in the app. " +
+          'Closes its live sessions and stops every running agent in it first, ' +
+          'then removes it and everything under it: sessions, invitations, collaborators.',
         scope: 'mcp:write',
-        systemAdminOnly: true,
         input: { projectId },
         annotations: DELETES,
-        handler: async ({ projectId }) => ({
-          ...(await this.projects.remove(projectId)),
-        }),
+        handler: async ({ projectId }, { auth }) => {
+          // The owner, or a system admin: the same rule as REST (#267).
+          assertCanDeleteProject(auth.user, projectId);
+          return { ...(await this.projects.remove(projectId)) };
+        },
       }),
     ];
   }

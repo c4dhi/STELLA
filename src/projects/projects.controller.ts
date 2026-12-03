@@ -18,6 +18,7 @@ import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { UpdatePublicConfigDto } from './dto/update-public-config.dto.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { ProjectAccessGuard } from '../auth/guards/project-access.guard.js';
+import { assertCanDeleteProject } from './project-delete-access.js';
 
 @Controller('projects')
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
@@ -61,9 +62,11 @@ export class ProjectsController {
     return this.projectsService.update(id, updateProjectDto);
   }
 
+  // Owner or system admin only (#267), not every member: the project goes
+  // with all its sessions and transcripts.
   @Delete(':projectId')
-  @UseGuards(ProjectAccessGuard)
-  remove(@Param('projectId') id: string) {
+  remove(@Param('projectId') id: string, @CurrentUser() user: any) {
+    assertCanDeleteProject(user, id);
     return this.projectsService.remove(id);
   }
 
