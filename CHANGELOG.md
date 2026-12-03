@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accept or decline project invitations. Each tool has the same access check
   as the app, and every call is in the MCP audit log. Deleting an agent for
   good (`agents_delete`) is for system admins only.
+- **An AI client can read the monitoring, metrics and admin dashboard
+  figures.** Over MCP: a session's recorder logs, an agent type's latency
+  timeline, per-session stage latency and plan completion, and, for system
+  administrators, the recorder status, all sessions, 90-day activity, server
+  performance and usage history.
+- **An AI client notices when its list of STELLA tools is out of date.** MCP
+  `whoami` now reports the server version and how many tools the connection
+  should see, and the assistant is told to suggest reconnecting the connector
+  when its own list differs, instead of saying a feature is missing.
+- **An administrator's AI client can set the default speech playback.** MCP
+  `platform_settings_update` now also takes `ttsPlayback` (`auto`, `stream`,
+  `sentence`, or `null` to clear it), as the Platform Defaults page does. The
+  MCP switch itself stays in the app.
 
 ### Changed
 
@@ -26,7 +39,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now follows the app's own rule: the user's own personas, templates,
   configurations and uploads, and any session in a project they're a member
   of. Deleting a whole project is for its owner or a system admin.
-
 - **One tab icon for the app and the docs.** Both now show the STELLA sphere from the landing page in every browser tab and bookmark, in light and dark browsers. On an iPhone or iPad home screen it is the sphere on a dark square. Before, the app and the docs each had a different icon ([#857](https://github.com/c4dhi/STELLA/issues/857))
 
 ### Fixed
@@ -36,10 +48,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transcripts, and the dashboard showed them the delete button. Now only the
   owner and system administrators can, in the app, its API and MCP alike;
   for everyone else the button is gone.
-
 - **GPU services keep the GPU when the server's system manager reloads.** The deploy script now runs the NVIDIA Container Toolkit in CDI mode with a fixed device list, instead of legacy mode, where a `systemctl daemon-reload` (unattended-upgrades runs one) took the GPU away from the STT and TTS pods until they restarted. Where the device list can't be written (some drivers crash `nvidia-ctk cdi generate`), it stays in legacy mode and says so. See *GPU gone from running pods* in the production deployment docs.
 - **STT's GPU image no longer ships a CUDA runtime production's driver can't load.** `torch` pulled in PyPI's default wheel, which bundles CUDA 13.x; production's driver only supports up to CUDA 12.7, so torch silently fell back to the CPU anyway while carrying ~2GB of unusable CUDA libraries. Nothing in the service needs torch's CUDA build (GPU inference runs through ctranslate2/faster-whisper, and Silero VAD is loaded through its ONNX path), so torch is now pinned to an explicit CPU-only wheel. Silero VAD is bumped to v6.2.3, the first release that doesn't need `torchaudio` to load ([#1118](https://github.com/c4dhi/STELLA/issues/1118))
 - **`onnxruntime-gpu` had the same unpinned-CUDA-version trap as torch above, in the same image.** Unpinned, it followed PyPI to a build linking against CUDA 13 libraries this image's CUDA 12.4.1 base doesn't have. Pinned to 1.26.0, the last release built against CUDA 12 / cuDNN 9 ([#1118](https://github.com/c4dhi/STELLA/issues/1118))
+- **The admin dashboard's server figures load again on request.** `GET
+  /admin/server-metrics` failed on every call because its memory figures were
+  numbers JSON can't carry; it now sends them as strings, the same as the live
+  view already did.
 
 ### Security
 
