@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **An AI client can delete what the user could delete in the app.** Over MCP,
+  deleting a persona, plan template, agent configuration, env var template,
+  uploaded agent, session or project was for system admins only. Each delete
+  now follows the app's own rule: the user's own personas, templates,
+  configurations and uploads, and any session or project they're a member
+  of. A system admin has no more reach over MCP than in the app.
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
