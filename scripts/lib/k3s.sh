@@ -229,6 +229,15 @@ ensure_nvidia_container_toolkit() {
                     "$NVIDIA_CDI_ETC_DIR/nvidia.yaml.replaced-$(date +%Y%m%d%H%M%S)" 2>/dev/null \
                     || warning "Could not move the old $NVIDIA_CDI_ETC_DIR/nvidia.yaml aside."
             fi
+            # /var/run is tmpfs: the service rewrites the spec at every boot,
+            # the path unit whenever the driver changes. Without the service,
+            # CDI mode after a reboot has no spec and GPU pods can't start.
+            if systemctl list-unit-files nvidia-cdi-refresh.service 2>/dev/null | grep -q nvidia-cdi-refresh.service; then
+                sudo systemctl enable nvidia-cdi-refresh.service >/dev/null 2>&1 \
+                    || warning "Could not enable nvidia-cdi-refresh.service: after a reboot the CDI spec is missing until the next deploy."
+            else
+                warning "nvidia-cdi-refresh.service is not installed: after a reboot the CDI spec is missing until the next deploy."
+            fi
             if systemctl list-unit-files nvidia-cdi-refresh.path 2>/dev/null | grep -q nvidia-cdi-refresh.path; then
                 sudo systemctl enable --now nvidia-cdi-refresh.path >/dev/null 2>&1 || true
             fi
@@ -247,8 +256,18 @@ ensure_nvidia_container_toolkit() {
                 verbose "Setting nvidia-container-runtime mode = \"legacy\""
                 set_nvidia_runtime_mode legacy && did_change=true || warning "Could not set legacy mode in $cfg."
             fi
+        elif sudo test -s "$NVIDIA_CDI_RUN_DIR/nvidia.yaml" || sudo test -s "$NVIDIA_CDI_ETC_DIR/nvidia.yaml"; then
+            warning "nvidia-ctk could not refresh the CDI spec; keeping the one already there."
         else
-            warning "nvidia-ctk could not refresh the CDI spec; keeping the one in $NVIDIA_CDI_RUN_DIR."
+            # CDI mode with no spec: GPU pods would not start at all. Legacy
+            # mode at least runs them, with the reload problem.
+            warning "nvidia-ctk could not write a CDI spec and there is no CDI spec, so the GPU goes back to legacy mode: a \`systemctl daemon-reload\` takes it away from running pods until they restart. See the gpu troubleshooting entry in the deployment docs."
+            if set_nvidia_runtime_mode legacy; then
+                did_change=true
+                NVIDIA_RUNTIME_MODE_CHANGED=true
+            else
+                warning "Could not set legacy mode in $NVIDIA_RUNTIME_CONFIG."
+            fi
         fi
     fi
 

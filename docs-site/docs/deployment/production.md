@@ -334,11 +334,12 @@ docker run --rm --gpus all nvidia/cuda:12.0-base nvidia-smi
 
 The cause is the NVIDIA Container Toolkit's legacy mode under K3s with the systemd cgroup driver: a reload takes the GPU devices away from containers that are already running. In CDI mode the devices are in each container's own spec, and a reload leaves them alone.
 
-The deploy script sets CDI mode by itself: it writes the device list with `nvidia-ctk cdi generate` to `/var/run/cdi/nvidia.yaml`, moves an old `/etc/cdi/nvidia.yaml` aside, sets `mode = "cdi"` in `/etc/nvidia-container-runtime/config.toml`, restarts K3s once and recreates the pods. Check the result:
+The deploy script sets CDI mode by itself: it writes the device list with `nvidia-ctk cdi generate` to `/var/run/cdi/nvidia.yaml`, moves an old `/etc/cdi/nvidia.yaml` aside, sets `mode = "cdi"` in `/etc/nvidia-container-runtime/config.toml`, restarts K3s once and recreates the pods. It also enables the toolkit's `nvidia-cdi-refresh` units: `/var/run` is cleared at every boot, and `nvidia-cdi-refresh.service` writes the spec again at boot, while `nvidia-cdi-refresh.path` rewrites it when the driver changes. If the spec can't be written and none exists, the deploy switches back to legacy mode so the GPU pods can still start. Check the result:
 
 ```bash
 grep -E '^\s*mode' /etc/nvidia-container-runtime/config.toml   # mode = "cdi"
 sudo nvidia-ctk cdi list                                         # nvidia.com/gpu=all and one per GPU
+systemctl is-enabled nvidia-cdi-refresh.service nvidia-cdi-refresh.path   # enabled, enabled
 kubectl -n ai-agents exec deploy/stt-service -c stt-service -- nvidia-smi -L
 ```
 

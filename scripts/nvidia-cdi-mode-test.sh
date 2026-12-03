@@ -49,7 +49,7 @@ cat > "$WORK/bin/systemctl" <<'EOF'
 echo "systemctl $*" >> "$CALLS"
 case "$1" in
     is-active) exit 0 ;;
-    list-unit-files) echo "nvidia-cdi-refresh.path enabled enabled" ;;
+    list-unit-files) printf '%s enabled enabled\n' "${@:2}" ;;
 esac
 exit 0
 EOF
@@ -105,6 +105,7 @@ check "stale /etc/cdi spec is out of the CDI dir" '[[ ! -e "$H/etc-cdi/nvidia.ya
 check "stale spec kept aside, not deleted" 'ls "$H/etc-cdi" | grep -q "nvidia.yaml.replaced-"'
 check "only one spec in the run dir" '[[ "$(ls -A "$H/run-cdi")" == "nvidia.yaml" ]]'
 check "refresh on driver change is switched on" 'grep -q "systemctl enable --now nvidia-cdi-refresh.path" "$H/calls"'
+check "spec is rewritten at boot (/var/run is tmpfs)" 'grep -qE "systemctl enable( --now)? nvidia-cdi-refresh.service" "$H/calls"'
 check "K3s restarted once" '[[ $(grep -c "systemctl restart k3s" "$H/calls") -eq 1 ]]'
 check "tells the deploy to recreate the GPU pods" 'grep -qx "MODE_CHANGED=true" <<<"$OUT"'
 
@@ -138,6 +139,21 @@ check "no warning" '! grep -q "could not" <<<"$OUT"'
 check "no K3s restart" '! grep -q "restart k3s" "$H/calls"'
 check "no pod recreation" 'grep -qx "MODE_CHANGED=false" <<<"$OUT"'
 
+echo "already in CDI mode, generator crashes, spec still there: keeps CDI"
+H=$(make_host g 'mode = "cdi"' current)
+OUT=$(run_ensure "$H" crash false)
+check "mode stays cdi" 'grep -qx "mode = \"cdi\"" "$H/config.toml"'
+check "says it keeps the existing spec" 'grep -q "keeping the one" <<<"$OUT"'
+check "no K3s restart" '! grep -q "restart k3s" "$H/calls"'
+
+echo "already in CDI mode, generator crashes, no spec (e.g. after a reboot): back to legacy"
+H=$(make_host h 'mode = "cdi"' none)
+OUT=$(run_ensure "$H" crash false)
+check "mode is legacy, so the GPU pods can still start" 'grep -qx "mode = \"legacy\"" "$H/config.toml"'
+check "says there is no spec" 'grep -q "no CDI spec" <<<"$OUT"'
+check "K3s restarted once" '[[ $(grep -c "systemctl restart k3s" "$H/calls") -eq 1 ]]'
+check "tells the deploy to recreate the GPU pods" 'grep -qx "MODE_CHANGED=true" <<<"$OUT"'
+
 echo "dry run: says what it would do, changes nothing"
 H=$(make_host f 'mode = "legacy"' stale)
 OUT=$(run_ensure "$H" ok true)
@@ -149,5 +165,11 @@ check "nothing run" '[[ ! -s "$H/calls" ]]'
 echo "the deploy recreates every pod after a mode change"
 check "restart_services restarts all deployments on NVIDIA_RUNTIME_MODE_CHANGED" \
     'grep -q "NVIDIA_RUNTIME_MODE_CHANGED" "$REPO/scripts/lib/deploy.sh"'
+# Each branch logs its own reason: the ConfigMap message stays in the ConfigMap branch.
+RESTART_BRANCHES=$(sed -n '/^restart_services()/,/^}/p' "$REPO/scripts/lib/deploy.sh")
+check "the ConfigMap branch still says ConfigMap changed" \
+    'awk "/CONFIGMAP_CHANGED/{b=1} /NVIDIA_RUNTIME_MODE_CHANGED/{b=0} b && /ConfigMap changed - restarting/{f=1} END{exit !f}" <<<"$RESTART_BRANCHES"'
+check "the NVIDIA branch logs only its own reason" \
+    '! awk "/NVIDIA_RUNTIME_MODE_CHANGED/{b=1} /REBUILT_SERVICES\[@\]/{b=0} b && /ConfigMap changed/{f=1} END{exit !f}" <<<"$RESTART_BRANCHES"'
 
 exit $FAILED

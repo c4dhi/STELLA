@@ -1423,12 +1423,12 @@ restart_services() {
     elif [[ "${CONFIGMAP_CHANGED:-false}" == "true" ]]; then
         # ConfigMap changed - restart all services to pick up new env values
         services_to_restart="$ALL_DEPLOYMENTS"
+        verbose "ConfigMap changed - restarting all services..."
     elif [[ "${NVIDIA_RUNTIME_MODE_CHANGED:-false}" == "true" ]]; then
         # The NVIDIA runtime mode changed (#261): running pods keep the old
         # mode until they are recreated.
         services_to_restart="$ALL_DEPLOYMENTS"
         verbose "NVIDIA runtime mode changed - restarting all services..."
-        verbose "ConfigMap changed - restarting all services..."
     elif [[ ${#REBUILT_SERVICES[@]} -gt 0 ]]; then
         # Restart only rebuilt services
         for service in $ALL_SERVICES; do
