@@ -31,10 +31,14 @@ def download_silero_vad():
     print("[Silero VAD Download] Cloning silero-vad repository...")
 
     try:
-        # Pinned to v6.2.1 — upstream has been MIT since v4. Do not move to an
-        # unpinned ref without re-verifying the license.
+        # Pinned to v6.2.3 — upstream has been MIT since v4, confirmed again at
+        # this tag. v6.2.3 is also the first release whose hubconf.py drops
+        # torchaudio from its declared hub dependencies (#1118); the
+        # OnnxWrapper/VADIterator classes this service actually uses are
+        # byte-identical to v6.2.1. Do not move to an unpinned ref without
+        # re-verifying the license.
         result = subprocess.run(
-            ["git", "clone", "--depth", "1", "--branch", "v6.2.1",
+            ["git", "clone", "--depth", "1", "--branch", "v6.2.3",
              "https://github.com/snakers4/silero-vad.git", local_repo],
             capture_output=True,
             text=True,
