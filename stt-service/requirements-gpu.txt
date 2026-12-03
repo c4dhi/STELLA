@@ -26,3 +26,13 @@ torch==2.15.0+cpu
 
 # CTranslate2 - CUDA-optimized inference engine
 ctranslate2==4.9.0
+
+# onnxruntime-gpu for the GPU build (the CPU-only onnxruntime from
+# requirements.txt is also installed, for Sherpa-ONNX).
+#
+# Pinned for the same reason as torch above: unpinned, PyPI's latest links
+# against CUDA 13 libraries (confirmed via libonnxruntime_providers_cuda.so's
+# own NEEDED entries) that this image's CUDA 12.4.1 base doesn't have. 1.26.0
+# is the last release built against CUDA 12 / cuDNN 9 -- see the matching
+# dependabot ignore rule (#1118).
+onnxruntime-gpu==1.26.0
