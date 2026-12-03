@@ -29,8 +29,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # GPU base image
 # ============================================================================
 # PINNED, AND NOT SAFELY BUMPABLE. The CUDA version here must be supported by
-# the GPU node's *driver*. The torch wheel installed below is unpinned and
-# bundles its own CUDA runtime, so the base only has to satisfy the driver.
+# the GPU node's *driver*. torch is pinned to a CPU-only build (see
+# requirements-gpu.txt, #1118) and bundles no CUDA runtime of its own, so
+# this base version is driven by onnxruntime-gpu and ctranslate2 instead,
+# and still only has to satisfy the driver.
 #
 # Dependabot bumped this to 13.3.1 on 2026-07-30. When it was first rebuilt on
 # 2026-08-25 every pod failed in the NVIDIA prestart hook before the container

@@ -4,10 +4,25 @@
 # faster-whisper with CTranslate2 backend
 faster-whisper>=1.2.1
 
-# PyTorch for Silero VAD (CPU version is sufficient for VAD)
-# The ONNX backend handles GPU inference
-torch==2.15.0
-torchaudio>=2.11.1
+# PyTorch for Silero VAD only (CPU version is sufficient for VAD; the ONNX
+# backend handles GPU inference, and the VAD is loaded with onnx=True, so
+# torch never touches the GPU either).
+#
+# Must stay on the CPU-only build. Plain `torch==2.15.0` resolves on PyPI to
+# a manylinux wheel that bundles its own CUDA 13.x runtime, which the
+# production driver (565.x, max CUDA 12.7) cannot load -- the STT pod then
+# silently runs its VAD on the CPU anyway, just carrying ~2GB of unusable
+# CUDA libraries in the image (#1118). The `+cpu` local version and the
+# extra index must be kept together, or a bare version bump walks straight
+# back into the same trap -- see the torch ignore rule in
+# .github/dependabot.yml.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+
+# torchaudio is NOT a runtime dependency here (nothing in stt-service
+# imports it -- Silero VAD is loaded via onnx=True, not torchaudio's audio
+# I/O) and PyTorch stopped publishing it past 2.11.x, which cannot pair with
+# torch 2.15.0 above. Dropped rather than pinned to a mismatched version.
 
 # CTranslate2 - CUDA-optimized inference engine
 ctranslate2==4.9.0
