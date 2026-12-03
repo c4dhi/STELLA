@@ -266,9 +266,9 @@ export class SessionsTools implements McpToolProvider {
         name: 'session_invitations_delete',
         title: 'Delete an invitation link',
         description:
-          'Delete an invitation link for good, so it no longer shows in session_invitations_list. An accepted ' +
-          'invitation whose participant is still in the session is refused: remove the participant first ' +
-          '(session_participants_remove). session_invitations_revoke only stops a link working and keeps it listed.',
+          'Delete an invitation link for good, so it no longer shows in session_invitations_list. Only a link ' +
+          'nobody has joined through can be deleted; one a participant joined through is refused, even after ' +
+          'session_participants_remove, as in the app. session_invitations_revoke stops a link working and keeps it listed.',
         scope: 'mcp:write',
         input: { invitationId },
         annotations: DELETES,

@@ -24,7 +24,7 @@ const projectId = idArg('project', 'projects_list');
 const userId = idArg('user', 'project_collaborators_list');
 const projectInvitationId = idArg(
   'project invitation',
-  'project_collaborators_list (pendingInvitations) or user_messages_list (metadata.invitationId)',
+  'project_collaborators_list (pendingInvitations[].invitationId) or user_messages_list (metadata.invitationId)',
 );
 
 // Same shape as agents_deploy's connectorBindings: raw config and env var

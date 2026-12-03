@@ -426,7 +426,7 @@ Remove a collaborator from a project, and any invitation still pending for them.
 
 Withdraw a pending invitation to collaborate on a project, and the invitee's inbox message about it. Only the project owner can cancel, and only while it is pending.
 
-**Inputs:** `invitationId`, from `project_collaborators_list` (`pendingInvitations`).
+**Inputs:** `invitationId`, from `project_collaborators_list` (`pendingInvitations[].invitationId`).
 
 **Returns:** `{ cancelled: true, id }`.
 
@@ -625,7 +625,7 @@ Make an open invitation link stop working. A participant who already joined stay
 
 ### `session_invitations_delete` · `mcp:write`
 
-Delete an invitation link for good, so it no longer shows in `session_invitations_list`. An accepted invitation whose participant is still in the session is refused: remove the participant first. `session_invitations_revoke` only stops a link working and keeps it listed.
+Delete an invitation link for good, so it no longer shows in `session_invitations_list`. Only a link nobody has joined through can be deleted: one a participant joined through is refused, even after `session_participants_remove`, the same as in the app. `session_invitations_revoke` stops a link working and keeps it listed.
 
 **Inputs:** `invitationId`.
 
