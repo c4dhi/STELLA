@@ -276,10 +276,10 @@ export class SessionsTools implements McpToolProvider {
           '(transcript, the default; verdicts adds expert/safety-check rows; full adds every agent-internal row); ' +
           'types overrides mode with an explicit list; includeDebug is a legacy alias for mode=full. includeMetadata ' +
           "adds each message's raw metadata. includeDeliverables (default true) attaches deliverables collected " +
-          "within this page's own time span to the nearest message before them — a deliverable collected in the " +
-          'gap between two pages (after this page ends, before the next one you have not fetched yet starts) is ' +
-          'left off both until you reach the page it actually falls in, unless this is the newest or oldest page, ' +
-          'where there is nowhere else for it to go.',
+          "within this page's own time span to the nearest message before them — one collected in the gap " +
+          'between two pages (after this page ends, before the next one you have not fetched yet starts) is left ' +
+          'off every page, unless this is the newest or oldest page, where there is nowhere else for it to go. ' +
+          'Only the full transcript export shows it.',
         scope: 'mcp:read',
         input: {
           sessionId,
