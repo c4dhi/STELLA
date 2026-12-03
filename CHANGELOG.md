@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **The docs site's build pulled in a tool with a known minor flaw.** `serialize-javascript`, used only by webpack plugins while building the documentation site, never ships in STELLA itself; raised the existing override from 7.0.5 to 7.1.3 ([#1111](https://github.com/c4dhi/STELLA/issues/1111))
+
 ## [2.2.0] - 2026-11-30
 
 What an expert's verdict leads to is now part of the configuration. STELLA V2
