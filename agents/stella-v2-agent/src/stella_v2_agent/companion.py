@@ -37,9 +37,10 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from stella_agent_sdk import AgentOutput
+from stella_agent_sdk.language import detect_language
 from stella_agent_sdk.llm import LLMConfig, LLMMessage, LLMProvider
 
 from stella_v2_agent.companion_settings import CompanionSettings, load_settings
@@ -508,6 +509,64 @@ _DECISIONS = {
 }
 
 
+# Decision kinds that settle the offer, as `Companion.note` counts them live.
+_OFFER_KINDS = {"activities_offered", "activity_started", "activity_start_proposed"}
+# Going to sleep and being woken both start the opening over (`Companion.rest`).
+_WOKEN_KIND = "woken_up"
+_RESTART_KINDS = {_DECISIONS[Change.DISMISSED][0], _WOKEN_KIND}
+
+
+def language_from_history(
+    history: List[Dict[str, Any]], *, supported: Tuple[str, ...] = ("de", "en"), bar: float = 0.85,
+) -> Optional[str]:
+    """The language the user was last speaking, read from the transcript (#159).
+
+    A pod that wakes a paused session has resolved no language yet: that only
+    happens on the first user turn it handles. When the first thing it does is
+    the wake opening, this is what keeps her from greeting a German speaker in
+    English. Only the user's own words count, the last three of them, and only
+    as clearly as a typed turn would have to be (the resolver's text bar).
+    """
+    said = [e.get("content", "") for e in history if e.get("role") == "user"][-3:]
+    language, confidence = detect_language(" ".join(said))
+    return language if language in supported and confidence >= bar else None
+
+
+def recorded_decision(envelope: Any) -> Dict[str, Any]:
+    """The companion decision a persisted envelope records, or ``{}``.
+
+    Other notes use a ``decision`` field too (a barge-in stores the string
+    ``"commit"``), and a transcript is never trusted to be well formed, so
+    every level is checked before it is read."""
+    def field(value: Any, key: str) -> Any:
+        return value.get(key) if isinstance(value, dict) else None
+    found = field(field(field(envelope, "data"), "metadata"), "decision")
+    return found if isinstance(found, dict) else {}
+
+
+def opening_from_history(messages: List[Any]) -> Tuple[bool, bool]:
+    """``(greeted, offered)`` as the recorded transcript leaves them (#159).
+
+    For a pod resuming a paused session: the opening lived only in the old
+    pod's memory, but its reasons are in the transcript. The same rules as
+    `Companion.note`: going to sleep or being woken starts the opening over, a reply of hers
+    means she has greeted, and an offer or a start settles the offer. Only
+    what came after the last of those counts.
+
+    ``messages`` are chronological ``ChatMessage``s, debug ones included.
+    """
+    greeted = offered = False
+    for msg in messages:
+        kind = recorded_decision(getattr(msg, "envelope", None)).get("kind")
+        if kind in _RESTART_KINDS:
+            greeted = offered = False
+        elif kind in _OFFER_KINDS:
+            greeted = offered = True
+        elif getattr(msg, "role", None) == "assistant" and (getattr(msg, "content", "") or "").strip():
+            greeted = True
+    return greeted, offered
+
+
 def started_label(title: str) -> str:
     """The exact label the "Started" decision tag carries for `title` (#640):
     the curly quotes here must match `_DECISIONS[Change.STARTED]` exactly, so
@@ -519,7 +578,7 @@ def woken_tag(session_id: str) -> AgentOutput:
     """The transcript's note that the user woke her, the counterpart of
     "Going to sleep"."""
     return AgentOutput.decision(
-        session_id, "woken_up", "Woken up", detail="The user woke her", component=ROUTER,
+        session_id, _WOKEN_KIND, "Woken up", detail="The user woke her", component=ROUTER,
     )
 
 

@@ -20,7 +20,7 @@ import {
   MetricsSummaryDto,
   PlanCompletionSessionDto,
 } from './dto/agent-metrics.dto.js';
-import { AgentStatus, Prisma, SessionStatus } from '@prisma/client';
+import { AgentStatus, InvitationStatus, Prisma, SessionStatus } from '@prisma/client';
 import { sanitizeAgentConfig } from '../common/utils/sanitize-config.js';
 import { assertDeployableAgentType } from './deployable-agent-type.util.js';
 import { EncryptionService } from '../env-var-templates/encryption.service.js';
@@ -388,9 +388,35 @@ export class AgentsService {
     // 4. Create K8s pod asynchronously (don't block response)
     // NOTE: In the new architecture, agents connect directly to LiveKit rooms via SDK
     // No need for session-management-server to join rooms
-    this.createAgentPodAsync(agent.id, session, sanitizedName, createAgentDto, agentType, envVars, agentConfig, requirements, agentTypeRecord?.isBuiltIn ?? false);
+    //
+    // Computed fresh here rather than folded into `agentConfig` above: that object is what
+    // just got persisted as this agent's `agentConfig` (#205's own "a deployment sets no
+    // agent settings" check would reject a future spawn-from-saved-config that echoed an
+    // `interaction_mode` key back in as requested config). It only ever reaches the pod.
+    const initialInteractionMode = await this.resolveInitialInteractionMode(sessionId);
+    this.createAgentPodAsync(agent.id, session, sanitizedName, createAgentDto, agentType, envVars, agentConfig, requirements, agentTypeRecord?.isBuiltIn ?? false, initialInteractionMode);
 
     return agent;
+  }
+
+  /**
+   * A deployment starts the SDK's AudioPipeline in "text" from its first instant,
+   * rather than leaving it to default to "voice" until the frontend's post-join
+   * announcement arrives, when every invitation still relevant to this session
+   * (not revoked or expired) locks its participant to the text visualizer (#205:
+   * that announcement can be sent before the pipeline is constructed to receive
+   * it, and is then lost outright, not just late). No relevant invitation, or any
+   * one of them not locked to text, leaves the SDK's own default and the
+   * announcement unchanged -- this only ever narrows, never widens, voice mode.
+   */
+  private async resolveInitialInteractionMode(sessionId: string): Promise<'text' | undefined> {
+    const invitations = await this.prisma.invitation.findMany({
+      where: { sessionId, status: { in: [InvitationStatus.PENDING, InvitationStatus.ACCEPTED] } },
+      select: { visualizerType: true, visualizerLocked: true },
+    });
+    if (invitations.length === 0) return undefined;
+    const allTextLocked = invitations.every((inv) => inv.visualizerLocked && inv.visualizerType === 'text');
+    return allTextLocked ? 'text' : undefined;
   }
 
   /**
@@ -406,6 +432,7 @@ export class AgentsService {
     sanitizedConfig: Record<string, unknown>,
     requirements: AgentRequirements,
     isBuiltIn: boolean,
+    initialInteractionMode?: 'text',
   ): Promise<void> {
     try {
       // Get environment variables for LiveKit (agent pod needs these for gRPC config)
@@ -445,18 +472,17 @@ export class AgentsService {
           name: sanitizedName,
         })),
         ttsProvider: this.configService.get<string>('TTS_PROVIDER', 'opensource'),
-        agentConfig: sanitizedConfig,
+        agentConfig: initialInteractionMode
+          ? { ...sanitizedConfig, interaction_mode: initialInteractionMode }
+          : sanitizedConfig,
         forceRebuild: createAgentDto.forceRebuild,
         resolvedEnvVars,
         resources: requirements.resources,
         clientChannel: requirements.client,
       });
 
-      // Update agent with pod info
-      await this.prisma.agentInstance.update({
-        where: { id: agentId },
-        data: { podName, secretName },
-      });
+      // Record the pod, unless the agent was stopped while it was being created.
+      if (!(await this.keepNewPod(agentId, podName, secretName))) return;
 
       this.logger.log(`Created K8s pod ${podName} for agent ${agentId}`);
 
@@ -779,8 +805,11 @@ export class AgentsService {
       throw new NotFoundException(`Agent with ID ${id} not found`);
     }
 
-    // Update status to STOPPING
-    await this.prisma.agentInstance.update({
+    // Update status to STOPPING. Clean up from the row this write returns, not
+    // the one read above: a wake running at the same time may have recorded
+    // its new pod in between, and the read above would miss it (#188). After
+    // STOPPING, keepNewPod refuses to record a pod, so none can slip past.
+    const stopping = await this.prisma.agentInstance.update({
       where: { id },
       data: {
         status: AgentStatus.STOPPING,
@@ -792,7 +821,7 @@ export class AgentsService {
 
     // Clean up K8s resources (pod, secret, configmap)
     // This is critical to prevent zombie containers from accumulating
-    await this.cleanupK8sResources(agent);
+    await this.cleanupK8sResources(stopping);
 
     // Update final status to STOPPED
     const stoppedAgent = await this.prisma.agentInstance.update({
@@ -820,6 +849,27 @@ export class AgentsService {
 
     this.logger.log(`Agent ${id} stopped successfully`);
     return stoppedAgent;
+  }
+
+  /**
+   * Record a just-created pod on its agent, unless the agent is being stopped
+   * or already is: then the pod and its secret are deleted and false returned.
+   * A wake re-creating a pod while the session's close stops the agent would
+   * otherwise leave a pod that no row names, running for weeks (#187, #188).
+   * The conditional write and stopAgent's STOPPING write serialize on the row,
+   * so in every order the pod is either recorded before stopAgent reads it
+   * back or refused here.
+   */
+  private async keepNewPod(agentId: string, podName: string, secretName: string): Promise<boolean> {
+    const { count } = await this.prisma.agentInstance.updateMany({
+      where: { id: agentId, status: { notIn: [AgentStatus.STOPPING, AgentStatus.STOPPED] } },
+      data: { podName, secretName },
+    });
+    if (count > 0) return true;
+    this.logger.warn(`Agent ${agentId} was stopped while its pod was created; deleting ${podName}`);
+    await this.k8s.deletePod(podName).catch((error) => this.logger.warn(`Failed to delete pod ${podName}: ${error.message}`));
+    await this.k8s.deleteSecret(secretName).catch((error) => this.logger.warn(`Failed to delete secret ${secretName}: ${error.message}`));
+    return false;
   }
 
   /**
@@ -1134,6 +1184,12 @@ export class AgentsService {
       await this.platformSettings.applyToPodEnv(merged, id),
     );
 
+    // Also read fresh, unlike agentConfig below (#205): whether this session's
+    // interface is locked to text can change after the original deploy (an
+    // invitation created, or revoked, later), and a restart/wake is exactly the
+    // "agent (re)joins an already-open text interface" moment the bug is about.
+    const initialInteractionMode = await this.resolveInitialInteractionMode(agent.sessionId);
+
     // Recreate Kubernetes pod with SAME agent ID
     try {
       const { podName, secretName } = await this.k8s.createAgentPod({
@@ -1160,23 +1216,22 @@ export class AgentsService {
         // verbatim on restart. A config later fixed from OUTDATED is NOT picked
         // up here; restart reproduces the original deployment, not the latest
         // configuration. Re-deploy the agent to adopt an updated config.
-        agentConfig,
+        // interaction_mode (#205, see above) is the one exception: it is not
+        // part of that snapshot and is merged in fresh, never persisted back.
+        agentConfig: initialInteractionMode
+          ? { ...agentConfig, interaction_mode: initialInteractionMode }
+          : agentConfig,
         agentType,
         resolvedEnvVars,
         resources: requirements.resources,
         clientChannel: requirements.client,
       });
 
-      // Update agent with new pod info
-      const updatedAgent = await this.prisma.agentInstance.update({
-        where: { id },
-        data: {
-          podName,
-          secretName,
-        },
-      });
-
-      this.logger.log(`Agent ${id} restarted successfully with pod ${podName}`);
+      // Record the new pod, unless the agent was stopped while it was being
+      // created (a wake racing a session close, #188).
+      const kept = await this.keepNewPod(id, podName, secretName);
+      const updatedAgent = await this.prisma.agentInstance.findUnique({ where: { id } });
+      if (kept) this.logger.log(`Agent ${id} restarted successfully with pod ${podName}`);
       return updatedAgent;
     } catch (error) {
       // Update agent status to FAILED
@@ -1580,8 +1635,8 @@ export class AgentsService {
   async getAgentMetrics(
     projectId: string,
     agentSlug: string,
-    from: Date,
-    to: Date,
+    from: Date = new Date(Date.now() - 30 * 86400000),
+    to: Date = new Date(),
   ): Promise<AgentMetricsResponseDto> {
     // 1. Look up AgentType by slug
     const agentType = await this.prisma.agentType.findUnique({

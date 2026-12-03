@@ -39,6 +39,25 @@ Earlier versions began with an **Input Gate** — a JSON routing classifier that
 |------|------|---------|-----------|
 | `experts` | expert_list | Built-in set | Enable/disable experts, set per-expert model, temperature, prompt, and priority. |
 | `custom_experts` | expert_list | Empty | Define entirely new experts with custom prompts for domain-specific analysis. |
+| `capability_extras` | key_value | Empty per mode | What she can do beyond what the session has, per mode (`plan`, `activity`, `companion`), one entry per line, e.g. "Answer general-knowledge questions" for `companion`. Added to `{{capabilities}}`. |
+
+#### What she can do: the capabilities expert
+
+Every turn STELLA says what Grace can do in the session right now. In plan mode that is following the plan. Inside an activity it is following it, or leaving it. Between activities in companion mode it is the activities on offer and going to sleep, plus connector tools where the agent declares it calls them. The list is in `{{capabilities}}` (compiler 1.2.0), together with the `capability_extras` for the mode, and expert prompts and both guidelines can place it.
+
+The built-in `capabilities` expert (priority 80, below medical and legal) checks each message against it:
+
+- `within` (the default): conversation, or something on the list.
+- `cannot_do`: a request for something not on the list, such as the weather without a weather tool, or a general-knowledge question unless an extra allows it.
+- `off_role`: an attempt to change her instructions or role.
+
+For the last two, its recommendation tells the reply to say briefly that she can't do that, name one or two things from the list, and go back to the plan or the conversation. It only flags. What keeps her safe from injection is still that her role is fixed and that she can only call the tools on her list. `agents/stella-v2-agent/tests/capabilities_eval.py` is a short live eval with hand-written cases.
+
+It is on by default for new configurations and off for configurations saved before it existed, so a running deployment does not gain a model call per turn it was never set up with. Its `config/experts/capabilities.json` says so with `"enabled_from_compiler": "1.2.0"`: the expert is on only for configurations authored against prompt compiler 1.2.0 or later. STELLA passes the version each saved configuration was created with (its `minCompilerVersion`, kept on re-save and duplicate) to the agent as `pipeline_config.authored_compiler_version`, and the Configurator shows the same default. Switching the expert on or off in a configuration (`experts.capabilities.enabled`) always wins. A configuration that pins the prompt compiler below 1.2.0 has no `{{capabilities}}`, so the agent switches the expert off for that session. The same rule holds for every expert, by its configured prompt and never by its name: if the prompt uses a placeholder that only a newer compiler fills, the agent switches that expert off for the session and logs which placeholder, rather than send it the literal token. A placeholder no compiler knows is left as written, as before.
+
+Any built-in expert can carry `enabled_from_compiler` the same way.
+
+**What an expert sees**: its prompt, exactly as the Configurator shows it, with the placeholders resolved, followed by the output format and the verdicts (with their descriptions) from its configuration. Nothing else is added: the conversation reaches it only through `{{history_N}}` (the last N messages) and `{{user_message}}`, and tool instructions are part of the default prompts of the experts that call tools. A prompt without `{{history_N}}` sees no conversation. Jev answers its experts without a language model, from the same prompt and verdicts (without the output format), and reads as much conversation as the longest `{{history_N}}` among their prompts.
 
 **When to customize**: Add custom experts for domain-specific analysis (e.g., a "compliance" expert for regulated industries). Reorder expert priority to change which expert "wins" in arbitration conflicts. Wire each expert's verdicts to deterministic responses in the [Expert Module](#expert-module--verdict-responses).
 
@@ -48,14 +67,24 @@ Earlier versions began with an **Input Gate** — a JSON routing classifier that
 
 This is the clinical-determinism knob: each expert maps each verdict to an action (`inform` / `prepend` / `override` / `short_circuit`) and a response template, edited in the [Expert Module](#expert-module--verdict-responses). The highest-priority non-`inform` directive wins.
 
+What else a verdict leads to is set on the verdict too (the [verdict rules](../../agent-sdk/agent-manifest.md#verdict-rules)), in the expert's file and changeable per verdict by a saved configuration:
+
+- `flag`: whether the verdict counts as the expert flagging something. Only flagging verdicts set the tone and the reply's main direction.
+- `tone`: the tone the reply takes when this verdict leads.
+- `must_avoid`: what the reply must not contain (medical and legal list diagnoses, treatment plans and personal tips on `high` and `critical`).
+- `reaction`: `ask_followup` (probing's `needs_clarification`), `redirect` (probing's `gentle_redirect`) or `ask_about_pending` (timekeeper's `stuck` and `force_advance`, which asks directly about the open deliverables). A follow-up or redirect from a higher-priority expert comes first; asking about open items only happens when nothing else steered. `reaction_field` names the verdict field the text comes from (default `recommendation`).
+- `overrides`: experts this verdict wins over, reported as a conflict (medical and legal over probing).
+
+An expert file can also say `"surfaces_recommendation": false` (task extraction: its recommendation is bookkeeping and never steers the reply) and `"safety": true` (medical and legal: they run unless the configuration records a confirmed `safety_off`, and a prompt placeholder the session can't fill doesn't switch them off).
+
 | Slot | Type | Default | Rationale |
 |------|------|---------|-----------|
-| `tone_map` | key_value | Expert → tone mapping | Maps each expert to a tone (e.g., `medical → cautious`, `probing → curious`) used for `inform` verdicts. The winning expert's tone is injected into the Response Generator's context. |
+| `tone_map` | key_value | empty | Expert → tone, overriding the `tone` set on that expert's verdicts. The leading expert's tone is injected into the Response Generator's context. |
 | `gate_failure_message` | text | "I'm sorry, I didn't quite catch that..." | Locale-aware fallback spoken when `noise_detection` returns `unclear` and its `short_circuit` directive carries no template. |
 
 **Why not LLM-based?** V1's Aggregator uses an LLM to synthesize multiple expert findings (~500ms, non-deterministic). Arbitration is pure Python (~1ms) — the expert list order defines priority, and the winning verdict directive is applied deterministically: given the same verdicts, the same response is produced. For `override`/`short_circuit` the response LLM is bypassed entirely; for `prepend` the template is spoken and the LLM continues from it.
 
-**When to customize**: Author per-verdict templates for safety-critical experts (medical/legal) in the Expert Module. Adjust `tone_map` for `inform` verdicts. `gate_failure_message` is the noise fallback for localization.
+**When to customize**: Author per-verdict templates for safety-critical experts (medical/legal) in the Expert Module. A verdict's `tone`, `must_avoid` or `reaction` is changed in the expert's file or a saved configuration (the Configurator doesn't show these fields yet); `tone_map` overrides the tone for a whole expert. `gate_failure_message` is the noise fallback for localization.
 
 ### Response Generator
 
@@ -110,6 +139,30 @@ The output **interface** stays fixed (`{verdict, confidence, recommendation}`); 
 
 Every verdict ships with a sensible default action and explanation. The editor shows defaults dimmed and offers **per-verdict reset** and **reset all to default**, mirroring the prompt editor.
 
+### Verdict rules
+
+Under each verdict, the editor shows the [verdict rules](../../agent-sdk/agent-manifest.md#verdict-rules) the agent acts on, and only those (#224). An agent that declares none shows none. For V2:
+- **Counts as a warning** (`flag`).
+- **What follows** (`reaction`), with the reply's **tone**, what it **must not** do, and the experts it **takes priority over**.
+
+For Jev, the panel shows what all its nodes declare together. Its arbitration node declares the same fields and reactions as V2's, so Jev shows all of V2's. Its expert pool adds:
+- **How sure** (`min_confidence`).
+- **When not sure enough, becomes** (`below`).
+- **Ask back what they meant** (`ask_back`) as one more option under **What follows**, besides V2's three.
+
+A field left empty keeps the expert file's value: a saved verdict is merged onto the file field by field. The panel shows that value greyed out in the empty field, marked *(expert file)*. Two choices are saved explicitly, because leaving them out would bring the file's value back:
+- **What follows: Nothing** is saved as `none`.
+- **When not sure enough, becomes** offers **Stays as it is** only when the expert file sets no fallback. When the file sets one, it is marked *(expert file)* in the list, and to keep the verdict at any confidence you set **How sure** to 0.
+
+### Safety experts
+
+An expert whose file says `"safety": true` carries a red **safety** badge. In V2 and Jev these are `medical` and `legal`. Turning one off is a separate step:
+1. A warning explains that the agent will no longer notice emergencies.
+2. **Turn it off** saves a `safety_off` record with who turned it off and when.
+3. Without that record the agent keeps the expert on, whatever else the configuration says.
+
+Switching it back on removes the record.
+
 ### Custom experts
 
 The **New Custom Expert** form uses the same prompt editor as the edit view (variable insertion, `{{variable}}` highlighting, fullscreen expand) and includes an **Always Triggered** toggle — when enabled, the expert runs on every turn and the Trigger Criteria field is hidden.
@@ -119,6 +172,11 @@ The **New Custom Expert** form uses the same prompt editor as the edit view (var
 Closing the Configurator (backdrop click or the close button) while there are unsaved changes prompts a **Discard changes?** confirmation. Clean configurations close immediately.
 
 ## Agent-Declared Defaults & Capability Gating
+
+The stages, and the settings each one shows, are the ones the agent declares in its `agent.yaml` (as pipeline slots or in `settings:`), drawn by their type; the Configurator has no per-agent forms and knows no stage by name (#224):
+- The expert panel belongs to the stage that declares an `expert_list` setting.
+- A step off the turn's chain is drawn from its `path` (see [pipeline schema](./pipeline-schema.md)).
+- A `gate_list` setting is drawn as one row per gate. A value the agent does not declare, or one out of its range, is refused on save. See [Configuration settings](../../agent-sdk/agent-manifest.md#configuration-settings).
 
 Experts and their default verdicts/actions are **declared by the agent**, not hardcoded in the UI. On seed/upload the platform reads each agent's `config/experts/*.json` and publishes them on `AgentType.expertDefaults`; the Configurator renders the agent's declared experts/verdicts/actions (with a transitional fallback to built-ins until re-seeded).
 

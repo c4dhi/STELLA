@@ -24,12 +24,12 @@ The schema is generated from STELLA's own validator (`npm run manifest:schema`),
 version: "2.0"
 
 metadata:
-  name: "ELIAS Interviewer"
-  slug: "elias-interviewer"          # lowercase, digits, hyphens; unique
+  name: "Example Interviewer"
+  slug: "example-interviewer"        # lowercase, digits, hyphens; unique
   version: "0.1.0"                   # semantic version of the agent
-  description: "Runs an ELIAS interview guide word for word"
+  description: "Runs an interview guide word for word"
   icon: "🎙️"
-  tags: [interview, elias]
+  tags: [interview]
 
 capabilities: [voice, text]          # voice, text, progress, plans, experts, companion
 
@@ -40,11 +40,13 @@ features:
   #   modes: [plan, companion]       # how a session may run them
   # configurator:                    # deployments pick a Configurator configuration
   #   required: true                 # every deployment needs one (`true` = optional)
+  # connectorTools:                  # the agent calls its connectors' tools mid-conversation
+  #   modes: [companion]             # in these plan modes (see Capabilities below)
 
 env:
   required:                          # deploy is refused without these
     - OPENAI_API_KEY
-    - ELIAS_PROJECT_ID
+    - EXAMPLE_PROJECT_ID
   optional:                          # offered at deploy
     - name: STELLA_LANGUAGE
       description: "Pin the conversation to one language (e.g. 'de')"
@@ -53,10 +55,10 @@ env:
       group: "Conversation"          # the tab it appears in
 
 connectors:                          # outside MCP servers the agent needs
-  - slot: elias
+  - slot: notes
     kind: mcp
     required: true
-    label: "ELIAS"
+    label: "Notes"
     requiredTools: [get_interview_guide, save_answer]
 
 image:
@@ -81,7 +83,7 @@ sdk:
 | `version` | The manifest format. Write `"2.0"`. |
 | `metadata` | Name, slug, version, description, icon, tags, author. `deprecated` and `deprecationNote` keep an agent deployable but demote it in the gallery. |
 | `capabilities` | What the agent can do. They decide which of its experts it publishes (see below). Unknown values are refused. |
-| `features` | Which platform features STELLA wires up for the agent. `persona` (default `true`), `plans` (`required`, `modes`) and `configurator` (`required`; `true` is short for an optional configuration). Leave a block out to turn the feature off. |
+| `features` | Which platform features STELLA wires up for the agent. `persona` (default `true`), `plans` (`required`, `modes`), `configurator` (`required`; `true` is short for an optional configuration) and `connectorTools` (`modes`: the plan modes in which the agent calls its connectors' tools during the conversation). Leave a block out to turn the feature off. |
 | `env` | Environment variables the deploying user provides: `required` names, and `optional` entries with a `name`, a `description` and a `default`, plus optional display and checking fields (`type`, `label`, `group` for the tab, `advanced`, `min`/`max`/`step`/`unit`, `options`, `format`, `agentDefault`, `unsetLabel`). See [Environment variables](../architecture/environment-variables.md#manifest-declaration). |
 | `connectors` | Outside MCP servers (Connectors) the agent reaches through the SDK by slot name. Users can always offer extra ones on top. |
 | `client` | What the user's screen and the agent may send each other beyond speech and chat text: `events` (screen → agent) and `commands` (agent → screen), each with a `name`, a `description` and an optional JSON Schema for its `data`. See [The client channel](#the-client-channel). |
@@ -90,13 +92,85 @@ sdk:
 | `configSchema` | Describes the agent's `defaultConfig`, as a JSON Schema object. A user never sets these at deploy: anything a deployer chooses is an `env` variable. |
 | `defaultConfig` | Fixed values the agent receives in `config`. They must fit `configSchema`. |
 | `pipelineSchema` | The pipeline the Configurator edits (nodes, slots, thresholds). Needed for `features.configurator`. |
+| `settings` | Settings a saved configuration may change, beyond the pipeline slots. Each has a `key` (`<stage>.<name>`), a `type` and a `default`. See [Configuration settings](#configuration-settings). |
 | `runtimeVariables` | The `{{placeholder}}` palette the agent's prompt compiler resolves. |
 | `promptCompiler.version` | The SDK prompt compiler version the agent uses. Saved configurations are checked against it. |
 | `sdk.minVersion` | The oldest `stella-ai-agent-sdk` the agent works with. It may not be newer than the SDK this STELLA ships. |
 
+### Configuration settings
+
+A saved configuration (made in the Pipeline Configurator) can change only the settings the agent declares. An agent declares each one once, in one of two ways:
+
+- as a slot on a `pipelineSchema` node: slot `x` on node `n` is the setting `n.x`;
+- in the `settings:` section, with a `key` of the form `<stage>.<name>`, where the stage is a `pipelineSchema` node.
+
+```yaml
+settings:
+  - key: expert_pool.expert_context
+    type: text
+    label: "Expert Context"
+    description: "What kind of conversation this is, in a sentence or two."
+    default: ""
+    maxLength: 1000
+  - key: expert_pool.safety_threshold
+    type: number
+    label: "Safety Threshold"
+    default: 0.6
+    min: 0
+    max: 1
+    step: 0.05
+    group: "Safety"
+```
+
+The fields are the ones `env.optional` uses: `type`, `label`, `description`, `default`, `group`, `advanced`, `min`/`max`/`step`/`unit`, `options`, `format`, plus `maxLength` for text. Types are `string`, `text` (long text with `{{placeholder}}` support), `boolean`, `integer`, `number`, `enum`, `string_list`, `key_value`, `expert_list`, `verdict_directives` and `gate_list` (see Gates below). Unlike an env var, a value is JSON (a number is a number), and it reaches the agent in `pipeline_config.nodes.<stage>.<name>`, not in the pod's environment.
+
+- **In the Configurator**, clicking a stage shows every setting declared for it, each drawn by its type: text as a prompt editor, numbers, choices and switches in a grid (one grid per `group`, `advanced` ones last), `key_value` as name and text rows, `string_list` as one item per line, an expert list as the experts the sidebar edits. A `verdict_directives` setting is edited with its expert in the sidebar. A `gate_list` setting is drawn as one row per gate (skip, when, says, how sure).
+- **When a configuration is saved or deployed**, STELLA checks every value against its declaration and refuses, with a 400, a key the agent does not declare or a value that does not fit its type, range, length or options. A saved configuration that still holds a key the agent no longer declares has that key dropped on deploy and when its agent type changes, like a removed node.
+- **In the agent**, `AgentSettings` from the SDK (0.11.0 and later) reads the declarations and their defaults from `agent.yaml`, so a default is written once:
+
+```python
+from stella_agent_sdk import AgentSettings
+
+settings = AgentSettings.from_manifest()          # ./agent.yaml, or $STELLA_AGENT_MANIFEST
+settings.apply(session_config.pipeline_config)    # the configuration's values
+settings.get("expert_pool.safety_threshold")      # its value, else the default
+```
+
+`get` raises `KeyError` for a key the manifest does not declare.
+
 ### Experts
 
 An agent publishes default experts from `config/experts/*.json`, one expert per file. Each expert needs the matching capability. `task_extraction` needs `plans` and `companion_router` needs `companion`. Every other expert needs `experts`. A broken file stops the upload or the seed: invalid JSON, a missing or duplicate `name`, or an unknown verdict action (`inform`, `prepend`, `override`, `short_circuit`).
+
+#### Verdict rules
+
+What a verdict leads to is configuration, not code. Each verdict in an expert's `verdict_directives` can carry these rule fields next to its `action`, `template` and `description`:
+
+| Field | Meaning |
+|---|---|
+| `flag` | The verdict counts as a warning. |
+| `tone` | The tone the reply should take. |
+| `must_avoid` | Lines the reply must not cross (a list). |
+| `reaction` | What the agent does next: `none`, `ask_followup`, `redirect`, `ask_about_pending`, `ask_back` or `repeat_request`. |
+| `reaction_field` | The field of the expert's output that holds the text for the reaction. |
+| `min_confidence`, `below` | How sure the agent must be of this verdict, from 0 to 1, and the verdict it steps down to when it isn't. |
+| `overrides` | Experts whose verdict this one wins over in a conflict (a list). |
+
+STELLA owns the list of reactions and fields. A pipeline node says which ones it acts on:
+
+```yaml
+- id: arbitration
+  # ...
+  verdict_rules:
+    reactions: [ask_followup, redirect, repeat_request]
+    fields: [flag, tone, must_avoid, reaction, reaction_field, overrides]
+```
+
+An expert file or a saved configuration that uses a reaction or field no node declares is refused. A saved configuration overrides a verdict field by field, so one saved before a field existed still gets that field's default.
+
+**Safety experts.** `"safety": true` in an expert's file makes it a safety expert. It runs unless the configuration records that it was turned off: `safety_off: {confirmed: true, by, at}` on that expert. `enabled: false` alone doesn't turn it off, and neither does a prompt placeholder the session can't fill. Its `never_step_down` verdicts (default `["critical"]`) keep their level whatever `min_confidence` says. The SDK's `stella_agent_sdk.experts.verdict_rules` has the helpers: `merge_verdict_directives`, `settle_verdict`, `expert_enabled`, `may_drop_for` and `check_verdict_rules`. STELLA checks the declaration and the record, but the agent is what keeps the floor: it has to use these helpers when it loads its experts and settles their verdicts. The built-in V2 and Jev agents both do. `safety`, `never_step_down` and `step_down_from` (where stepping down starts: `choice`, the verdict given, or `most_severe`, the top of the expert's chain) belong to the expert's file, and a saved configuration that sets them is refused.
+
+**Gates** ("skip expert A when expert B says X, at least this sure") are a slot of type `gate_list`: a list of `{skip, when, verdicts, min_confidence?}`, checked on save. A gate on one of the agent's own questions without `min_confidence` uses the agent's own default (Jev: Skip Threshold); a stated `0` is 0. The Jev agent declares one on its Expert Pool (see [Jev](../agents/stella-jev.md)); the SDK has `Gate.parse`. V2 has no gates.
 
 ### The client channel
 
@@ -128,11 +202,13 @@ An undeclared event or command is refused, and so is one whose data does not fit
 STELLA refuses a manifest that breaks any of these:
 
 - `features.plans` is set exactly when `capabilities` includes `plans`, and `features.plans.modes` includes `companion` exactly when `capabilities` includes `companion`.
+- `features.connectorTools.modes` includes `companion` only when `features.plans.modes` does. An agent without companion mode runs in plan mode, with or without a plan.
 - `features.configurator` needs a `pipelineSchema`. An `experts` agent with the configurator must expose its expert configuration in `configSchema` (`experts`, `expert_overrides`, `experts_dir` or `custom_experts`).
 - A resource `request` is not above its `limit`, and no limit is above the maximum.
 - `configSchema` is a valid JSON Schema that STELLA can compile, and `defaultConfig` fits it. Values for required settings may be left out of the defaults.
 - `configSchema` uses no regular expressions (`pattern`, `patternProperties`, or a `propertyNames` pattern), anywhere in the document, including parts reached through `$ref`. STELLA checks settings on its server, where a badly written expression can stall it. Use `enum`, `minLength` or `maxLength` instead.
 - An env var is not both required and optional.
+- Every configuration setting is declared once, across the pipeline slots and `settings:`. A `settings:` key's stage is a `pipelineSchema` node, its declaration holds together (an `enum` lists options, only numbers take a range), and its `default` fits it.
 - `client` event and command names are unique in their list, and each `data` is a JSON Schema STELLA can compile, without regular expressions.
 - Unknown keys are refused, not ignored. A typo like `conectors:` is an error, not a silently missing feature.
 

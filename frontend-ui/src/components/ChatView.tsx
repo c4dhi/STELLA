@@ -8,6 +8,7 @@ import { useThemeStore } from '../store/themeStore'
 import { useTeleprompter } from '../hooks/useTeleprompter'
 import ProcessingMessageView from './ProcessingMessageView'
 import ProcessingToggle from './ProcessingToggle'
+import { displayedCues } from '../lib/emotionAnnotation'
 import ParticipantNotification from './ParticipantNotification'
 import { foldParticipantEvents } from '../lib/participantEvents'
 import { MessageBubble, useMessaging } from './messaging'
@@ -52,6 +53,9 @@ export default function ChatView({
   const setFaceExpression = useStore(s => s.setFaceExpression)
   const triggerFaceGesture = useStore(s => s.triggerFaceGesture)
   const triggerFaceState = useStore(s => s.triggerFaceState)
+  // An agent with TTS off says so (`stella.speech`, #180).
+  const agentSpeaks = useStore(s => s.agentSpeaks)
+  const setAgentSpeechSettled = useStore(s => s.setAgentSpeechSettled)
   const {
     spokenChar,
     spokenTranscriptId,
@@ -63,7 +67,8 @@ export default function ChatView({
     faceGesture,
     cuesByTranscript,
     faceState,
-  } = useTeleprompter()
+    speechSettled,
+  } = useTeleprompter({ speaks: agentSpeaks })
   const processingMessages = useStore(s => s.processingMessages)
   const participantEvents = useStore(s => s.participantEvents)
   const showProcessingMessages = useStore(s => s.showProcessingMessages)
@@ -497,6 +502,17 @@ export default function ChatView({
     if (faceState) triggerFaceState(faceState.tag)
   }, [faceState, triggerFaceState])
 
+  // #894: let the task panel know whether the agent's current turn has
+  // actually been heard yet, so a state/todo-list update that arrives mid-
+  // speech can wait for its words rather than jumping ahead of them.
+  useEffect(() => {
+    setAgentSpeechSettled(speechSettled)
+    // Navigating away mid-speech must not leave the store stuck unsettled
+    // with task-panel updates queued forever — nothing will flip it back
+    // once this ChatView is gone (#894 review).
+    return () => setAgentSpeechSettled(true)
+  }, [speechSettled, setAgentSpeechSettled])
+
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* Header with processing toggle and task panel toggle */}
@@ -662,11 +678,10 @@ export default function ChatView({
                       spokenChar={spokenChar}
                       spokenTranscriptId={spokenTranscriptId}
                       frozenSpoken={frozenSpoken}
-                      // Admin board only: show what the model actually tagged.
-                      // Without this there is no way to tell a reply the model
-                      // tagged from one it did not, which is the single thing
-                      // you want to know while tuning the face.
-                      cues={cuesByTranscript[message.id]}
+                      // Admin board only, and only with Debug on (#208): show
+                      // what the model actually tagged, for tuning the face.
+                      // Otherwise the operator reads the reply as spoken.
+                      cues={displayedCues(showProcessingMessages, cuesByTranscript[message.id])}
                     />
                   )
               ) : message.messageType === 'participant-run' ? (

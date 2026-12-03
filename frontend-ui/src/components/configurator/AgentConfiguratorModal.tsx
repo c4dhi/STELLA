@@ -6,6 +6,7 @@ import PipelineView from './PipelineView'
 import ExpertSidebar from './ExpertSidebar'
 import NodeDetailOverlay from './NodeDetailOverlay'
 import { useConfiguratorState } from './useConfiguratorState'
+import { VerdictRuleSupportContext, verdictRuleSupportOf } from './verdictRules'
 import type { StageSummary } from './PipelineNodeCard'
 import DiscardChangesDialog from '../shared/DiscardChangesDialog'
 import { useDiscardGuard } from '../../hooks/useDiscardGuard'
@@ -50,6 +51,8 @@ export default function AgentConfiguratorModal({
   const [overlayNodeId, setOverlayNodeId] = useState<string | null>(null)
 
   const state = useConfiguratorState(configuration, setConfiguration, pipelineSchema)
+  // The verdict rules this agent's stages act on: the expert panels offer only these (#224).
+  const ruleSupport = useMemo(() => verdictRuleSupportOf(pipelineSchema), [pipelineSchema])
 
   // Unsaved-changes guard (#177, #161): compare current name/description/config
   // to the values the modal opened with. Closing while dirty asks first.
@@ -77,47 +80,27 @@ export default function AgentConfiguratorModal({
     onSave(name.trim(), description.trim(), configuration)
   }
 
-  // Build stage summaries for pipeline nodes
+  // Stage summaries, from what each stage declares (#224): the model it runs
+  // (a `<stage>.model` setting), the experts it holds (an expert list), and the
+  // order verdicts are weighed in (a stage that acts on verdict rules).
   const stageSummaries = useMemo((): Record<string, StageSummary> => {
+    const settings = pipelineSchema.settings ?? []
     const nodeConfig = (id: string) => (configuration.nodes?.[id] ?? {}) as Record<string, unknown>
-
-    return {
-      input_gate: {
-        type: 'input_gate',
-        lines: [`${state.inputGateRules.length} trigger rules`],
-        receivesPlanData: true,
-        receivesProgressData: true,
-        modelBadge: (nodeConfig('input_gate').model as string) || 'gpt-5.4-mini',
-      },
-      expert_pool: {
-        type: 'expert_pool',
-        lines: [
-          `${state.poolExperts.length} active${state.bgExperts.length > 0 ? ` (${state.bgExperts.length} bg)` : ''}`,
-        ],
-        receivesPlanData: true,
-        receivesProgressData: true,
-        chips: state.poolExperts.map((e) => e.name),
-      },
-      arbitration: {
-        type: 'arbitration',
-        lines: ['Priority-based resolution'],
-        receivesPlanData: false,
-        chips: state.arbitrationOrder,
-      },
-      response_generator: {
-        type: 'response_generator',
-        lines: ['Persona + guidelines'],
-        receivesPlanData: true,
-        modelBadge: (nodeConfig('response_generator').model as string) || 'gpt-5.4-mini',
-      },
-      bridge_generator: {
-        type: 'bridge_generator',
-        lines: ['Ultra-short bridge phrase'],
-        receivesPlanData: false,
-        modelBadge: (nodeConfig('bridge_generator').model as string) || 'gpt-5.4-mini',
-      },
+    const summaries: Record<string, StageSummary> = {}
+    for (const node of pipelineSchema.nodes) {
+      const summary: StageSummary = { lines: [] }
+      const modelSetting = settings.find((s) => s.key === `${node.id}.model`)
+      if (modelSetting) summary.modelBadge = (nodeConfig(node.id).model as string) || (modelSetting.default as string | undefined)
+      if (node.id === state.expertPoolNodeId) {
+        summary.lines.push(`${state.poolExperts.length} active${state.bgExperts.length > 0 ? ` (${state.bgExperts.length} bg)` : ''}`)
+        summary.chips = state.poolExperts.map((e) => e.name)
+      } else if (node.verdict_rules?.reactions?.length) {
+        summary.chips = state.arbitrationOrder
+      }
+      summaries[node.id] = summary
     }
-  }, [state.inputGateRules, state.poolExperts, state.bgExperts, state.arbitrationOrder, configuration])
+    return summaries
+  }, [pipelineSchema, state.expertPoolNodeId, state.poolExperts, state.bgExperts, state.arbitrationOrder, configuration])
 
   const modifiedNodeCount = Object.keys(configuration.nodes || {}).filter(
     (k) => configuration.nodes?.[k] && Object.keys(configuration.nodes[k]).length > 0,
@@ -133,7 +116,7 @@ export default function AgentConfiguratorModal({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm"
+      className="fixed inset-0 z-[110] flex items-center justify-center p-2 sm:p-4 bg-black/30 backdrop-blur-sm"
       onClick={requestClose}
     >
       <motion.div
@@ -150,12 +133,12 @@ export default function AgentConfiguratorModal({
         `}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className={`px-4 py-3 border-b flex items-center gap-3 ${isDark ? 'border-zinc-700/80' : 'border-neutral-200'}`}>
+        {/* Header — wraps to several rows below lg so it never gets clipped sideways */}
+        <div className={`px-4 py-3 border-b flex flex-wrap items-center gap-3 ${isDark ? 'border-zinc-700/80' : 'border-neutral-200'}`}>
           {/* Close (X) button — left */}
           <motion.button
             onClick={requestClose}
-            className={`p-2 rounded-xl transition-colors ${
+            className={`p-2 rounded-xl transition-colors shrink-0 ${
               isDark
                 ? 'text-content-inverse-secondary hover:text-content-inverse hover:bg-surface-dark-secondary'
                 : 'text-content-secondary hover:text-content hover:bg-surface-secondary'
@@ -169,7 +152,7 @@ export default function AgentConfiguratorModal({
           </motion.button>
 
           {/* Title + info */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isDark ? 'bg-primary-500/10' : 'bg-primary-50'}`}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={isDark ? 'text-primary-400' : 'text-primary-600'}>
                 <path d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
@@ -190,14 +173,15 @@ export default function AgentConfiguratorModal({
             </div>
           </div>
 
-          {/* Name & description inputs */}
-          <div className="flex-1 flex gap-2.5 ml-3">
+          {/* Name & description inputs — own full-width row below lg, since there's
+              no room to keep them inline with the title and Save button there */}
+          <div className="flex gap-2.5 w-full order-1 lg:order-none lg:w-auto lg:flex-1 lg:ml-3">
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Configuration name..."
-              className={`flex-1 max-w-[220px] px-3 py-1.5 rounded-lg text-body-sm focus:outline-none transition-all ${
+              className={`flex-1 min-w-0 lg:max-w-[220px] px-3 py-1.5 rounded-lg text-body-sm focus:outline-none transition-all ${
                 isDark
                   ? 'bg-surface-dark-secondary border border-border-dark text-content-inverse placeholder:text-content-inverse-tertiary focus:border-border-dark-secondary'
                   : 'bg-surface-secondary border border-border text-content placeholder:text-content-tertiary focus:border-border-secondary'
@@ -208,7 +192,7 @@ export default function AgentConfiguratorModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Description (optional)"
-              className={`flex-1 max-w-[280px] px-3 py-1.5 rounded-lg text-body-sm focus:outline-none transition-all ${
+              className={`flex-1 min-w-0 lg:max-w-[280px] px-3 py-1.5 rounded-lg text-body-sm focus:outline-none transition-all ${
                 isDark
                   ? 'bg-surface-dark-secondary border border-border-dark text-content-inverse placeholder:text-content-inverse-tertiary focus:border-border-dark-secondary'
                   : 'bg-surface-secondary border border-border text-content placeholder:text-content-tertiary focus:border-border-secondary'
@@ -216,11 +200,11 @@ export default function AgentConfiguratorModal({
             />
           </div>
 
-          {/* Save button — right */}
+          {/* Save button — right on lg, its own full-width row on mobile/tablet */}
           <motion.button
             onClick={handleSave}
             disabled={!name.trim()}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-body-sm font-medium transition-all ${
+            className={`flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-body-sm font-medium transition-all w-full lg:w-auto order-2 lg:order-none ${
               isDark
                 ? 'bg-primary text-white shadow-lg shadow-primary/20 hover:bg-primary/90'
                 : 'bg-neutral-900 text-white shadow-lg shadow-neutral-900/20 hover:bg-neutral-800'
@@ -237,10 +221,13 @@ export default function AgentConfiguratorModal({
           </motion.button>
         </div>
 
-        {/* Body — horizontal split: pipeline left, expert sidebar right */}
-        <div className="flex-1 flex overflow-hidden">
-          {/* Left: Pipeline visualization */}
-          <div className="flex-1 min-w-0">
+        {/* Body — side by side from lg up; below lg there isn't room for a
+            440px sidebar next to the canvas, so it drops below instead and
+            the whole area scrolls vertically rather than clipping either one */}
+        <div className="flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
+          {/* Pipeline visualization — fixed height below lg so ReactFlow has
+              room to fit the whole pipeline at a readable zoom */}
+          <div className="h-[36vh] shrink-0 lg:h-auto lg:flex-1 lg:min-w-0">
             <PipelineView
               schema={pipelineSchema}
               configuration={configuration}
@@ -250,8 +237,16 @@ export default function AgentConfiguratorModal({
             />
           </div>
 
-          {/* Right: Expert sidebar (always visible) */}
-          <div className={`w-[440px] shrink-0 border-l overflow-hidden ${isDark ? 'border-zinc-700' : 'border-neutral-200'}`}>
+          {/* Expert sidebar (always visible) — full width below the canvas on
+              narrow screens, a fixed-width column beside it from lg up. Its
+              own height is explicit (not auto) below lg too: ExpertSidebar's
+              root is h-full, which against an auto-height parent in a column
+              flex container resolves to whatever sliver is left over rather
+              than its actual content height, squeezing its list down to
+              nothing — so it gets a real height to fill instead, and scrolls
+              internally rather than relying on the whole body's scroll. */}
+          <div className={`w-full h-[42vh] shrink-0 lg:h-auto lg:w-[440px] lg:shrink-0 border-t lg:border-t-0 lg:border-l overflow-hidden ${isDark ? 'border-zinc-700' : 'border-neutral-200'}`}>
+            <VerdictRuleSupportContext.Provider value={ruleSupport}>
             <ExpertSidebar
               experts={state.experts}
               poolExperts={state.poolExperts}
@@ -266,12 +261,13 @@ export default function AgentConfiguratorModal({
               onToggleTaskExtraction={state.toggleTaskExtraction}
               isDark={isDark}
             />
+            </VerdictRuleSupportContext.Provider>
           </div>
         </div>
 
         {/* Footer: Inline thresholds */}
         {pipelineSchema.thresholds.length > 0 && (
-          <div className={`px-6 py-2.5 border-t flex items-center gap-5 shrink-0 ${isDark ? 'border-zinc-700/80' : 'border-neutral-200'}`}>
+          <div className={`px-6 py-2.5 border-t flex flex-wrap items-center gap-3 lg:gap-5 shrink-0 ${isDark ? 'border-zinc-700/80' : 'border-neutral-200'}`}>
             <span className={`text-[10px] font-medium tracking-wide uppercase ${isDark ? 'text-zinc-500' : 'text-neutral-400'}`}>
               Thresholds
             </span>
@@ -321,13 +317,12 @@ export default function AgentConfiguratorModal({
           {overlayNode && (
             <NodeDetailOverlay
               node={overlayNode}
+              settings={(pipelineSchema.settings ?? []).filter((s) => s.key.startsWith(`${overlayNode.id}.`))}
               configuration={configuration}
               onUpdateNodeConfig={state.updateNodeConfig}
               onClose={() => setOverlayNodeId(null)}
               isDark={isDark}
               experts={state.experts}
-              inputGateRules={state.inputGateRules}
-              arbitrationOrder={state.arbitrationOrder}
             />
           )}
         </AnimatePresence>

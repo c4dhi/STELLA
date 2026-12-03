@@ -35,12 +35,15 @@ from stella_agent_sdk import AgentInput
 from stella_agent_sdk import AgentOutput
 from stella_agent_sdk import StatusSubtype, BargeInDecision
 from stella_agent_sdk.services import StateMachineClient
+from stella_agent_sdk.experts.verdict_rules import safety_switched_off
 from stella_agent_sdk.tools import ToolRegistry
+from stella_v2_agent.capabilities import parse_extras, with_extras
 from stella_v2_agent.companion_tools import create_companion_tools
 
 from stella_agent_sdk.llm import LLMService
 from stella_v2_agent.experts.registry import ExpertRegistry
 from stella_agent_sdk.env import env_bool
+from stella_agent_sdk.prompts import available_versions, get_compiler
 from stella_v2_agent.pipeline.bridge_generator import (
     BridgeGenerator,
     BRIDGE_MODE_BRIEF,
@@ -61,6 +64,9 @@ from stella_v2_agent.companion import (
     ExitStep,
     commands_from,
     decision as companion_decision,
+    language_from_history,
+    opening_from_history,
+    recorded_decision,
     started_label,
     woken_tag,
     exit_dialogue,
@@ -104,6 +110,11 @@ def _turn_speed(bridge_mode) -> float:
 
 logger = logging.getLogger(__name__)
 
+# How much of the transcript a resuming companion reads to rebuild its opening
+# (#159). The opening is settled within a turn or two of being woken, and a
+# sleep inside this window starts it over, so the recent past is enough.
+_OPENING_HISTORY_LIMIT = 100
+
 # How far back _find_activity_start pages through history looking for the
 # activity's own "Started" tag, before giving up (#727): a page's worth of
 # messages per request (the backend's own cap), for up to this many pages.
@@ -115,7 +126,39 @@ _ACTIVITY_START_MAX_PAGES = 5
 # purpose (not the SDK's latest) so an SDK upgrade can't silently change how this
 # agent's expert prompts compile. Bump deliberately when adopting a new compiler
 # version. Can be overridden per deployment via config["compiler_version"].
-PROMPT_COMPILER_VERSION = "1.1.0"
+PROMPT_COMPILER_VERSION = "1.2.0"  # 1.2.0: {{capabilities}} (#992)
+
+
+def _placeholders_beyond(version: str, prompt: str) -> List[str]:
+    """Placeholders in ``prompt`` that a registered compiler fills but ``version`` can't.
+
+    Empty for an unknown ``version``: that fails where prompts compile, not here.
+    """
+    try:
+        unfilled = get_compiler(version).validate(prompt)
+    except KeyError:
+        return []
+    if not unfilled:
+        return []
+    fillable = set()
+    for other in available_versions():
+        fillable.update(n for n in unfilled if not get_compiler(other).validate("{{" + n + "}}"))
+    return [n for n in unfilled if n in fillable]
+
+
+def _held_on_for_safety(config: Any) -> bool:
+    """A safety expert the configuration hasn't recorded as switched off (#221)."""
+    return bool(getattr(config, "safety", False)) and not safety_switched_off(
+        {"safety_off": getattr(config, "safety_off", None)}
+    )
+
+
+def _at_least(version: Any, floor: str) -> bool:
+    """``version`` >= ``floor`` as dotted numbers; anything unreadable is not."""
+    try:
+        return tuple(int(x) for x in str(version).split(".")) >= tuple(int(x) for x in floor.split("."))
+    except (TypeError, ValueError):
+        return False
 
 # Stands in for the user's message on a turn she opens herself after being
 # woken: the reply model needs something to answer, and nothing was said.
@@ -177,10 +220,16 @@ class StellaV2Agent(BaseAgent):
         # version this agent was authored against; overridable per deployment via
         # config["compiler_version"] in on_session_start.
         self._compiler_version: str = PROMPT_COMPILER_VERSION
+        # Entries a configuration adds to what she can do, per mode (#992).
+        self._capability_extras: Dict[str, List[str]] = {}
 
         # Initialize core services
         self.llm_service = LLMService(config_path=llm_config_path)
         self.expert_registry = ExpertRegistry(experts_dir=experts_dir)
+        # What config/experts/*.json ship as enabled, before any configuration.
+        self._shipped_enabled: Dict[str, bool] = {
+            name: e.enabled for name, e in self.expert_registry.as_map().items()
+        }
 
         # Initialize pipeline stages (no Input Gate — #363)
         self.bridge_generator = BridgeGenerator(self.llm_service)
@@ -1167,6 +1216,8 @@ class StellaV2Agent(BaseAgent):
                 "configuration before deploying the agent."
             )
         self._apply_pipeline_config(pipeline_config)
+        # After the pipeline config, which can switch experts back on.
+        self._fit_experts_to_configuration(pipeline_config)
         # AFTER the saved configuration, and deliberately so. The router is not an
         # assessment expert an operator opts into — it is the mechanism companion
         # mode is made of, in the same way task_extraction is the mechanism plans
@@ -1209,6 +1260,7 @@ class StellaV2Agent(BaseAgent):
             # Before anything reads companion state: the session may already be in
             # an activity this pod knows nothing about.
             await self._rehydrate_active_activity(full_state)
+            await self._rehydrate_opening()
             if self._companion_mode and not self.companion.active:
                 full_state = {}
             # A companion joins with no plan at all, so gating on full_state alone
@@ -1235,6 +1287,64 @@ class StellaV2Agent(BaseAgent):
                     update_trigger="session_start",
                     agent_name=self.agent_name,
                     agent_icon="🧠",
+                )
+
+    def _fit_experts_to_configuration(self, pipeline_config: Dict[str, Any]) -> None:
+        """Which experts run this session, beyond what the configuration says.
+
+        - An expert with ``enabled_from_compiler`` that the configuration
+          neither switched on nor off is on only for configurations authored
+          against that compiler or a later one. The backend passes the version
+          as ``authored_compiler_version``. A configuration saved before the
+          expert existed keeps running without it, so a running deployment
+          does not gain an LLM call per turn it was never set up with (#191).
+        - Any expert whose configured prompt uses a placeholder that only a
+          newer compiler fills is off: it would be sent the literal token, so
+          its verdicts would be guesses (#992). A placeholder no compiler
+          knows is left as written, as it always has been.
+
+        Worked out again every session, so nothing carries over from an
+        earlier session on the same instance.
+        """
+        nodes = pipeline_config.get("nodes") if isinstance(pipeline_config, dict) else None
+        pool = nodes.get("expert_pool") if isinstance(nodes, dict) else None
+        overrides = pool.get("experts") if isinstance(pool, dict) else None
+        overrides = overrides if isinstance(overrides, dict) else {}
+        authored = pipeline_config.get("authored_compiler_version") if isinstance(pipeline_config, dict) else None
+
+        for name, shipped in getattr(self, "_shipped_enabled", {}).items():
+            config = self.expert_registry.get(name)
+            override = overrides.get(name)
+            if config is None or not config.enabled_from_compiler:
+                continue
+            if isinstance(override, dict) and "enabled" in override:
+                continue  # the configuration decided; apply_config has set it
+            if _held_on_for_safety(config):
+                continue
+            config.enabled = shipped and _at_least(authored, config.enabled_from_compiler)
+            if not config.enabled:
+                logger.info(
+                    f"{name} expert off: configuration authored with compiler "
+                    f"{authored or '(unknown)'}, before {config.enabled_from_compiler}; "
+                    "switch it on in the Configurator"
+                )
+
+        for config in self.expert_registry.get_enabled():
+            missing = _placeholders_beyond(self._compiler_version, config.system_prompt)
+            if missing and _held_on_for_safety(config):
+                # A safety expert is never lost to its own prompt (#221): it runs
+                # with the placeholder left as written.
+                logger.warning(
+                    f"{config.name} is a safety expert: kept on although its prompt uses "
+                    f"{', '.join('{{' + m + '}}' for m in missing)}, which prompt compiler "
+                    f"{self._compiler_version} can't fill"
+                )
+            elif missing:
+                config.enabled = False
+                logger.info(
+                    f"{config.name} expert off: its prompt uses "
+                    f"{', '.join('{{' + m + '}}' for m in missing)}, which prompt compiler "
+                    f"{self._compiler_version} can't fill"
                 )
 
     def _apply_pipeline_config(self, pipeline_config: Dict[str, Any]) -> None:
@@ -1297,6 +1407,7 @@ class StellaV2Agent(BaseAgent):
                 k: v for k, v in expert_pool_config.items()
                 if k in ("experts", "custom_experts")
             }
+            self._capability_extras = parse_extras(expert_pool_config.get("capability_extras"))
             if experts_config:
                 self.expert_registry.apply_config(experts_config)
                 # The expert pool reads the registry by reference, so updated
@@ -1451,6 +1562,32 @@ class StellaV2Agent(BaseAgent):
         if self.sm_client and not await self._cleared():
             logger.error("Could not clear the stale activity %s", plan_id)
 
+    async def _rehydrate_opening(self) -> None:
+        """A companion resumed after an auto-pause carries on the conversation
+        it was having (#159).
+
+        The opening — whether she has greeted, whether she has offered the
+        activities — lived only in the old pod's memory, so the first turn
+        after a resume was told "this is the start of the conversation" and
+        she greeted the user as if meeting them for the first time. The
+        transcript outlives the pod and says what happened; see
+        `opening_from_history`. Unreadable history leaves a fresh opening,
+        which is what every pod had before.
+        """
+        if not self._companion_mode or not self.has_history:
+            return
+        try:
+            messages = await self.get_chat_history(include_debug=True, limit=_OPENING_HISTORY_LIMIT)
+        except Exception as e:
+            logger.warning("Could not read the transcript to resume the opening: %s", e)
+            return
+        greeted, offered = opening_from_history(messages)
+        if greeted:
+            self.companion.greeted = True
+            self.companion.offered = offered
+            self.companion.asleep = False
+            logger.info("Resumed an ongoing conversation (offered=%s)", offered)
+
     async def _find_activity_start(self, activity: Dict[str, Any]) -> Optional[datetime]:
         """When this activity actually began, for a companion rehydrating
         mid-activity (#640): the state-machine row says only that a plan is
@@ -1487,7 +1624,7 @@ class StellaV2Agent(BaseAgent):
                 break
             total_scanned += len(messages)
             for msg in reversed(messages):
-                decision = ((msg.envelope.get("data") or {}).get("metadata") or {}).get("decision") or {}
+                decision = recorded_decision(msg.envelope)
                 if decision.get("kind") == "activity_started" and decision.get("label") == label:
                     return parse_timestamp(msg.timestamp)
             if len(messages) < _ACTIVITY_START_PAGE_SIZE:
@@ -1641,7 +1778,19 @@ class StellaV2Agent(BaseAgent):
             return
         history = await self._fetch_conversation_history(limit=self._custom_history_limit)
         sm_context = await self._fetch_sm_context() if self.sm_client else {}
-        language = self.language_resolver.forced or getattr(self, "_session_language", None)
+        # A fresh pod (a wake after auto-pause) has resolved no language yet:
+        # apply the deployment/persona pin, then fall back to the transcript, so
+        # the opening is not written in English by default (#159).
+        self._apply_session_language_pin()
+        language = (
+            self.language_resolver.forced
+            or getattr(self, "_session_language", None)
+            or language_from_history(
+                history,
+                supported=tuple(self.language_resolver.supported),
+                bar=self.language_resolver.text_bar,
+            )
+        )
         sm_context["language"] = language
         sm_context["language_pinned"] = bool(self.language_resolver.forced)
         voice = (self._persona_config or {}).get("voice") or None
@@ -1689,7 +1838,14 @@ class StellaV2Agent(BaseAgent):
             context = await self._fetch_sm_context() or {}
             context["state_just_changed"] = False
         else:
+            # Just left an activity: what she can do changed with it.
             context = {}
+            if self.sm_client:
+                capabilities = with_extras(
+                    await self.sm_client.get_capabilities(), getattr(self, "_capability_extras", {})
+                )
+                if capabilities is not None:
+                    context["capabilities"] = capabilities
         for key in ("language", "language_pinned", "persona"):
             if key in turn_start:
                 context[key] = turn_start[key]
@@ -2077,6 +2233,25 @@ class StellaV2Agent(BaseAgent):
         )
 
     async def _fetch_sm_context(self) -> Dict[str, Any]:
+        """The plan context (see _fetch_plan_context) plus what she can do (#992).
+
+        ``capabilities`` arrives with the same GetFullState call, also when no
+        plan is loaded (a companion between activities), so it costs no extra
+        round trip. Left out when STELLA sent none: she claims nothing then.
+        """
+        context = await self._fetch_plan_context()
+        capabilities = self._turn_capabilities()
+        if capabilities is not None:
+            context = {**context, "capabilities": capabilities}
+        return context
+
+    def _turn_capabilities(self) -> Optional[Dict[str, Any]]:
+        """STELLA's latest list for this agent, with the configuration's extras."""
+        if not self.sm_client:
+            return None
+        return with_extras(getattr(self.sm_client, "capabilities", None), getattr(self, "_capability_extras", {}))
+
+    async def _fetch_plan_context(self) -> Dict[str, Any]:
         """Fetch state from gRPC backend and build sm_context for the pipeline.
 
         Makes parallel gRPC calls, then assembles the dict structure that the
@@ -2088,7 +2263,7 @@ class StellaV2Agent(BaseAgent):
 
         full_state, current_state, pending_tasks, pending_deliverables, collected = (
             await asyncio.gather(
-                self.sm_client.get_full_state(),
+                self.sm_client.get_full_state(include_capabilities=True),
                 self.sm_client.get_current_state(),
                 self.sm_client.get_pending_tasks(),
                 self.sm_client.get_pending_deliverables(),

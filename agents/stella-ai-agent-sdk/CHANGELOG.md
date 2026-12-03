@@ -9,6 +9,49 @@ platform's changelog lives [at the repository root](https://github.com/c4dhi/STE
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 package uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.12.0] - 2026-11-30
+
+Ships with STELLA 2.2.0. New: verdict rules and the safety floor as configuration, and `interaction_mode` in `AGENT_CONFIG`. Fixed: text typed while speech services load is kept, and text from `on_ready()` is shown and spoken.
+
+### Added
+
+- **`AGENT_CONFIG` carries `interaction_mode`** when the deployment is into a session locked to the Text face (#1016). `run_agent_from_env` applies it to the `AudioPipeline` right after constructing it, before anything else runs, so a reply can't reach the TTS speech worker during the window before the screen's own `stella.interaction_mode` announcement would otherwise arrive. It's a plain `AGENT_CONFIG` key, not a platform key (not in `PLATFORM_KEYS`): STELLA computes it from the session, not from what a deployer chooses.
+- **Verdict rules** (#221). `stella_agent_sdk.experts.verdict_rules` holds what a verdict leads to as configuration: the platform's list of reactions (`REACTIONS`) and rule fields (`RULE_FIELDS`), `merge_verdict_directives` (a saved configuration overrides a verdict field by field), `check_verdict_rules` against what the agent declares, `settle_verdict` (step a verdict down while the agent isn't sure enough), the safety floor (`expert_enabled`, `may_drop_for`, `never_step_down`: a `"safety": true` expert runs unless the configuration recorded `safety_off`) and `Gate`/`gated_experts`. Nothing in it knows an expert by name.
+
+### Fixed
+
+- **A message that arrives before any data handler is registered no longer vanishes without a trace** (#1016). `RoomManager`'s data callback is a single-slot registration, so a message delivered before `AudioPipeline` constructs (which only happens once STT/TTS have connected) had nowhere to go and was silently dropped. It now logs a warning naming the sender and the message size.
+- **`examples/openai_agent.py` and `BaseAgent.process`'s own streaming example now follow the SDK's accumulated-text contract** (#903). Both used to yield a raw per-token delta and close the stream with an empty final chunk — the exact anti-pattern `docs-site/docs/agent-sdk/streaming.md` warns against — which broke the published text and the spoken reply for anyone who copied them. `AgentOutput.text_chunk`'s docstring now says so directly.
+- **A welcome message (or any text) yielded from `on_ready()` is shown and spoken, not dropped.** `to_data_payload()` has always returned `None` for `TEXT_CHUNK`/`TEXT_FINAL` — the audio loop handles those itself — but the `on_ready` caller treated that `None` as "nothing to send" instead of publishing and speaking the text itself.
+- **`on_interrupt()`'s docstring, and the `__init__.py`/`run_agent_from_env` docstring examples, no longer describe behaviour the SDK doesn't have.** `on_interrupt()` is abstract but the default `run_audio_loop()` never calls it (wiring it into barge-in is #140); the two entry-point docstrings called a nonexistent `self.audio.audio_out()` instead of `publish_text()`/`speak()`.
+- **Text typed while speech services were still loading was lost with no trace** (#999). `run_agent_from_env` joins the room before waiting (up to `STELLA_SPEECH_WAIT_SECONDS`) for STT/TTS, but nothing was listening for data-channel messages until `AudioPipeline` existed afterwards. A message typed during that wait is now buffered with its real arrival time and handed to the agent as soon as it starts, answered in order — the timestamp is preserved, not reset to replay time, so an agent telling "before the first question" apart from an answer (e.g. the ELIAS interviewer, #219) still sees it correctly.
+
+## [0.11.0] - 2026-11-23
+
+Ships with STELLA 2.1.0. New: capabilities from the session, `{{capabilities}}`, settings from `agent.yaml`, and the wait for speech services. Breaking: `BaseTool.guidance` is removed, and `STTClient.connect()`/`TTSClient.connect()` take `wait_seconds`.
+
+### Added
+
+- **What the agent can do, from the session** (#992). `StateMachineClient.get_capabilities()` returns the mode (`plan`, `activity` or `companion`) and what the agent can do in it, worked out by STELLA from the plan, the activities on offer and the connector tools the agent type calls in that mode. `get_full_state(include_capabilities=True)` brings the same list in the per-turn call, also when no plan is loaded, and keeps it in `StateMachineClient.capabilities`. The client is told the agent's id (`agent_id`), so the list is for this agent. Needs a STELLA with `GetCapabilities`.
+- **Prompt compiler 1.2.0: `{{capabilities}}`** (#992). It resolves `sm_context["capabilities"]` to the mode and one line per entry. `prompts.format_capabilities()` renders the same text for prompts an agent renders itself. 1.0.0 and 1.1.0 are unchanged and leave the token as written.
+- **Settings from `agent.yaml`** (#996). `AgentSettings.from_manifest()` reads the settings an agent declares (the manifest's `settings:` section and its `pipelineSchema` slots) with their defaults; `apply(pipeline_config)` takes a saved configuration's values and `get(key)` returns the value or the manifest default, so a default lives in `agent.yaml` only. An undeclared key raises `KeyError`. The manifest is found at `./agent.yaml` or `STELLA_AGENT_MANIFEST`. New dependency: `pyyaml` (reinstall the SDK, `pip install -e .`, in an existing venv).
+- **`prompts.history_turns(template)`** (#996): the largest `N` of a prompt's `{{history_N}}`, else 0, for a component that reads the conversation on a prompt's behalf.
+- **`{{last_goal_attempt}}`** (#996): in goal mode, the expert's last attempt to close or skip the goal when it was held back; empty otherwise. In every compiler version, so a prompt using it runs under any of them.
+
+### Changed
+
+- **`TRANSCRIPT_DEBOUNCE_MS` defaults to 300 ms** (#137). That is what the built-in agents' `agent.yaml` declare, and STELLA deploys a manifest's defaults, so 300 ms is what has run since 2.0.0; the SDK's own fallback (0) only applied outside STELLA or for an agent that declares no default. Such an agent now joins finals within 300 ms too, which adds up to 300 ms before each reply. Set `TRANSCRIPT_DEBOUNCE_MS=0` to keep it off. `stella_agent_sdk.audio.pipeline.DEFAULT_TRANSCRIPT_DEBOUNCE_MS` holds the value, and `platform_env` shows the same.
+
+### Removed
+
+- **`BaseTool.guidance`** (#996). Nothing appends a tool's usage text to a prompt any more: a prompt that drives state through the state-machine tools carries `STATE_MACHINE_TOOL_GUIDANCE` itself, where the Configurator shows it. An agent that set `guidance` on its own tools should put that text in its prompts instead; the attribute is no longer read.
+
+### Fixed
+
+- **An agent started while speech is still loading waits for it** (#151). `run_agent_from_env` used to give STT and TTS about 80 s and then exit, and agent pods are never restarted, so a session started in the minutes after a cold restart lost its agent. The agent now joins the room first, shows the participant "Getting ready to listen…" (the `stt_status` envelope), and waits up to `STELLA_SPEECH_WAIT_SECONDS` (default 720, the services' startup budget), logging how long it has waited on every attempt. `STTClient.connect()` and `TTSClient.connect()` take `wait_seconds` instead of `max_retries`/`base_delay`.
+
 ## [0.10.1] - 2026-11-17
 
 Ships with STELLA 2.0.1. Fixes only.

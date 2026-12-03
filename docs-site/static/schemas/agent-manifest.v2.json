@@ -132,6 +132,26 @@
               "additionalProperties": false
             }
           ]
+        },
+        "connectorTools": {
+          "type": "object",
+          "properties": {
+            "modes": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "plan",
+                  "companion"
+                ]
+              }
+            }
+          },
+          "required": [
+            "modes"
+          ],
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -591,7 +611,8 @@
                         "string_list",
                         "key_value",
                         "expert_list",
-                        "verdict_directives"
+                        "verdict_directives",
+                        "gate_list"
                       ]
                     },
                     "description": {
@@ -631,6 +652,70 @@
                   ],
                   "additionalProperties": {}
                 }
+              },
+              "verdict_rules": {
+                "type": "object",
+                "properties": {
+                  "reactions": {
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "ask_followup",
+                        "redirect",
+                        "ask_about_pending",
+                        "ask_back",
+                        "repeat_request"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "flag",
+                        "tone",
+                        "must_avoid",
+                        "reaction",
+                        "reaction_field",
+                        "min_confidence",
+                        "below",
+                        "overrides"
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "path": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "side",
+                      "parallel"
+                    ]
+                  },
+                  "input": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "output": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "kind",
+                  "input",
+                  "output"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -720,6 +805,101 @@
         "edges",
         "thresholds"
       ]
+    },
+    "settings": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "string",
+              "text",
+              "boolean",
+              "integer",
+              "number",
+              "enum",
+              "string_list",
+              "key_value",
+              "expert_list",
+              "verdict_directives",
+              "gate_list"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "default": {
+            "$ref": "#/$defs/__schema0"
+          },
+          "group": {
+            "type": "string"
+          },
+          "advanced": {
+            "type": "boolean"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "step": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "unit": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "language",
+              "language-or-auto"
+            ]
+          },
+          "maxLength": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "isCustom": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "type"
+        ],
+        "additionalProperties": false
+      }
     },
     "runtimeVariables": {
       "type": "array",

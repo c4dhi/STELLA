@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { PrismaService } from '../prisma/prisma.service.js'
 import { AgentPackageService } from '../agent-package/agent-package.service.js'
+import { DockerfileValidator } from '../agent-package/validators/dockerfile.validator.js'
 import { execFile, ExecFileException } from 'child_process'
 import { promisify } from 'util'
 import * as fs from 'fs/promises'
@@ -11,10 +12,16 @@ import { randomUUID } from 'crypto'
 import { DEFAULT_DOCKERFILE, SLUG_REGEX, VERSION_REGEX } from '../agent-package/manifest-defaults.js'
 import { SDK_PACKAGE, builtSdkProblem, sdkSupport } from '../agent-package/sdk-support.js'
 import { manifestOfAgentType, type AgentTypeManifestSource } from '../agents/agent-requirements.js'
+import { UserMessagesService } from '../user-messages/user-messages.service.js'
 
 // execFile, never exec: every argument goes to the program as-is, with no shell
 // in between, so nothing from an uploaded package can run a command on the host.
 const execFileAsync = promisify(execFile)
+
+/** The first line of a (possibly multi-line) error message, for a short notification. */
+export function firstLine(message: string): string {
+  return message.split('\n')[0]
+}
 
 /** `<slug>:<version>`, after checking both against the manifest patterns. */
 export function buildImageName(slug: string, version: string): string {
@@ -59,6 +66,26 @@ export function parseSdkVersionOutput(stdout: string): string | null {
   return /^\d+(\.\d+)*([.-]?[A-Za-z0-9.]+)?$/.test(version) ? version : null
 }
 
+/**
+ * Whether a built image's RootFS layers show it sitting on top of a claimed
+ * base image: the base's layers, in order, must be an exact prefix of the
+ * built image's own. An empty base (nothing could be inspected) never
+ * matches, so a failed read refuses rather than vacuously passing.
+ */
+export function builtImageSitsOnBase(baseLayers: string[], builtLayers: string[]): boolean {
+  return baseLayers.length > 0 && baseLayers.every((layer, i) => layer === builtLayers[i])
+}
+
+/**
+ * `docker build` arguments. Always `--pull`: the after-build check compares
+ * the built image against a fresh pull of its claimed base, so the build
+ * itself must use that same fresh base, not whatever is already cached on
+ * the host - otherwise a stale local cache fails every legitimate upload.
+ */
+export function dockerBuildArgs(imageName: string, contextPath: string, dockerfilePath: string): string[] {
+  return ['build', '--pull', '-t', imageName, '-f', dockerfilePath, contextPath]
+}
+
 export interface BuildResult {
   success: boolean
   imageName?: string
@@ -74,6 +101,8 @@ export interface BuildStatus {
   errorMessage?: string
   startedAt: Date
   completedAt?: Date
+  // Only ever set on a single build fetched by id (never in a history list).
+  buildOutput?: string
 }
 
 @Injectable()
@@ -91,6 +120,8 @@ export class AgentBuildService {
     private configService: ConfigService,
     private prisma: PrismaService,
     private agentPackageService: AgentPackageService,
+    private userMessagesService: UserMessagesService,
+    private dockerfileValidator: DockerfileValidator,
   ) {
     const nodeEnv = this.configService.get<string>('NODE_ENV', 'local')
     this.isProduction = nodeEnv === 'production'
@@ -105,11 +136,14 @@ export class AgentBuildService {
    * reading whatever is current on the agent type at that time. A second
    * request that arrives while one is already queued (not yet started)
    * supersedes it, so only the latest upload ever gets built next.
+   *
+   * `triggeredByUserId`, if given, is who hears about it if the build fails
+   * (falling back to the agent's owner otherwise).
    */
-  async startBuild(agentTypeId: string): Promise<BuildResult> {
+  async startBuild(agentTypeId: string, triggeredByUserId?: string): Promise<BuildResult> {
     const running = this.activeBuilds.get(agentTypeId)
     if (running) {
-      return this.queueBuild(agentTypeId, running)
+      return this.queueBuild(agentTypeId, running, triggeredByUserId)
     }
 
     // Reserve the slot before the first await: two startBuild calls for the
@@ -144,7 +178,7 @@ export class AgentBuildService {
 
       // Swap the reservation for the real build: a call queued behind the
       // reservation chains onto it, which only settles once this build does.
-      const buildPromise = this.executeBuild(agentType, buildLog.id)
+      const buildPromise = this.executeBuild(agentType, buildLog.id, triggeredByUserId)
       this.activeBuilds.set(agentTypeId, buildPromise)
       buildPromise.finally(() => {
         if (this.activeBuilds.get(agentTypeId) === buildPromise) this.activeBuilds.delete(agentTypeId)
@@ -165,7 +199,7 @@ export class AgentBuildService {
   }
 
   /** Queues a build behind the one currently running, superseding any build already queued. */
-  private async queueBuild(agentTypeId: string, running: Promise<BuildResult>): Promise<BuildResult> {
+  private async queueBuild(agentTypeId: string, running: Promise<BuildResult>, triggeredByUserId?: string): Promise<BuildResult> {
     const staleQueuedId = this.queuedNext.get(agentTypeId)
     if (staleQueuedId) {
       await this.prisma.agentBuildLog
@@ -182,7 +216,7 @@ export class AgentBuildService {
     this.queuedNext.set(agentTypeId, buildLog.id)
     this.logger.log(`Queued build ${buildLog.id} for ${agentTypeId} behind the one in progress`)
 
-    const chained = running.catch(() => undefined).then(() => this.runQueuedBuild(agentTypeId, buildLog.id))
+    const chained = running.catch(() => undefined).then(() => this.runQueuedBuild(agentTypeId, buildLog.id, triggeredByUserId))
     this.activeBuilds.set(agentTypeId, chained)
     chained.finally(() => {
       if (this.activeBuilds.get(agentTypeId) === chained) this.activeBuilds.delete(agentTypeId)
@@ -192,7 +226,7 @@ export class AgentBuildService {
   }
 
   /** Runs a queued build, unless a later upload has since superseded it. */
-  private async runQueuedBuild(agentTypeId: string, buildLogId: string): Promise<BuildResult> {
+  private async runQueuedBuild(agentTypeId: string, buildLogId: string, triggeredByUserId?: string): Promise<BuildResult> {
     if (this.queuedNext.get(agentTypeId) !== buildLogId) {
       // queueBuild only marks the row it is itself replacing: two queueBuild
       // calls landing in the same tick can each read queuedNext before either
@@ -217,15 +251,16 @@ export class AgentBuildService {
       return { success: false, buildLogId, errorMessage }
     }
 
-    return this.executeBuild(agentType, buildLogId)
+    return this.executeBuild(agentType, buildLogId, triggeredByUserId)
   }
 
   /**
    * Execute the Docker build process.
    */
   private async executeBuild(
-    agentType: AgentTypeManifestSource & { id: string; packagePath: string | null },
+    agentType: AgentTypeManifestSource & { id: string; packagePath: string | null; userId: string | null },
     buildLogId: string,
+    triggeredByUserId?: string,
   ): Promise<BuildResult> {
     const imageName = buildImageName(agentType.slug, agentType.version)
     let extractedPath: string | null = null
@@ -251,6 +286,12 @@ export class AgentBuildService {
       // Build Docker image
       this.logger.log(`Building image ${imageName}...`)
       const buildOutput = await this.buildDockerImage(imageName, extractedPath, dockerfilePath)
+
+      // The Dockerfile parse that gated the upload is checked once more, against
+      // what was actually built: an uploaded Dockerfile could in principle parse
+      // one way and build another. Mismatch, or anything that can't be
+      // determined, removes the image and refuses it.
+      await this.verifyBuiltBaseImage(imageName, dockerfilePath)
 
       // What the image really has installed decides deployability, not what the
       // package claims: a build outside the SDK support window fails here.
@@ -301,6 +342,15 @@ export class AgentBuildService {
         },
       })
 
+      const recipientId = triggeredByUserId ?? agentType.userId
+      if (recipientId) {
+        await this.userMessagesService
+          .createAgentBuildFailedMessage(recipientId, agentType.id, agentType.name, firstLine(error.message))
+          .catch((err) => this.logger.warn(`Failed to notify ${recipientId} of the build failure: ${(err as Error).message}`))
+      } else {
+        this.logger.warn(`No recipient for the build failure of ${agentType.slug} (${agentType.id}): no triggering user and no owner`)
+      }
+
       return {
         success: false,
         buildLogId,
@@ -330,6 +380,62 @@ export class AgentBuildService {
     } catch {
       return null
     }
+  }
+
+  /**
+   * Confirms that the image just built actually sits on the allowed base
+   * image the Dockerfile claims, by comparing RootFS layers: the base
+   * image's layers, freshly pulled, must be an exact prefix of the built
+   * image's own layers. Removes the built image and throws, refusing the
+   * upload, on any mismatch or on anything that cannot be determined
+   * (the claim can't be read, the base can't be pulled, either image can't
+   * be inspected).
+   */
+  private async verifyBuiltBaseImage(imageName: string, dockerfilePath: string): Promise<void> {
+    let baseImage: string | undefined
+    try {
+      const dockerfileContent = await fs.readFile(dockerfilePath, 'utf-8')
+      baseImage = this.dockerfileValidator.validate(dockerfileContent).baseImage
+    } catch (error) {
+      await this.removeImage(imageName)
+      throw new Error(`Could not re-read the Dockerfile to verify ${imageName}'s base image: ${(error as Error).message}`)
+    }
+
+    if (!baseImage) {
+      await this.removeImage(imageName)
+      throw new Error(`Could not determine ${imageName}'s claimed base image after the build`)
+    }
+
+    try {
+      await execFileAsync('docker', ['pull', baseImage], { timeout: 120000 })
+      const [baseLayers, builtLayers] = await Promise.all([this.imageLayers(baseImage), this.imageLayers(imageName)])
+
+      if (!builtImageSitsOnBase(baseLayers, builtLayers)) {
+        throw new Error(`${imageName}'s layers do not sit on top of ${baseImage}'s`)
+      }
+    } catch (error) {
+      await this.removeImage(imageName)
+      throw new Error(`Refusing ${imageName}: could not verify it is built on the allowed ${baseImage}: ${(error as Error).message}`)
+    }
+  }
+
+  /** The RootFS layer diff ids of a local image, base to top, in order. */
+  private async imageLayers(imageName: string): Promise<string[]> {
+    const { stdout } = await execFileAsync('docker', ['image', 'inspect', imageName, '--format', '{{json .RootFS.Layers}}'], {
+      timeout: 30000,
+    })
+    const layers = JSON.parse(stdout.trim())
+    if (!Array.isArray(layers)) {
+      throw new Error(`Unexpected "docker image inspect" output for ${imageName}`)
+    }
+    return layers
+  }
+
+  /** Best-effort removal of a built image that failed verification; never throws. */
+  private async removeImage(imageName: string): Promise<void> {
+    await execFileAsync('docker', ['rmi', '-f', imageName], { timeout: 30000 }).catch((error) =>
+      this.logger.warn(`Failed to remove ${imageName} after a failed base-image check: ${(error as Error).message}`),
+    )
   }
 
   /**
@@ -363,7 +469,7 @@ export class AgentBuildService {
     contextPath: string,
     dockerfilePath: string,
   ): Promise<string> {
-    const args = ['build', '-t', imageName, '-f', dockerfilePath, contextPath]
+    const args = dockerBuildArgs(imageName, contextPath, dockerfilePath)
     this.logger.debug(`Executing: docker ${args.join(' ')}`)
 
     try {
