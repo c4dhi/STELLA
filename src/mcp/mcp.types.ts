@@ -103,8 +103,9 @@ export const ENDS: ToolAnnotations = {
   idempotentHint: true,
   openWorldHint: false,
 };
-// Permanently removes a row, system-admin tools only (#202) — nothing else on
-// MCP deletes.
+// Permanently removes a row. Deletes of shared or project data are for system
+// admins only (#202); a user's own tidy-ups (an inbox message, their own
+// connector, an invitation) follow the REST endpoint's access check (#233).
 export const DELETES: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: true,

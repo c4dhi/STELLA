@@ -8,6 +8,7 @@ import {
 } from '../../connectors/dto/connector.dto.js';
 import {
   CREATES,
+  DELETES,
   McpToolProvider,
   READ_ONLY,
   UPDATES,
@@ -177,6 +178,20 @@ export class ConnectorsTools implements McpToolProvider {
             dto.projectIds,
           );
         },
+      }),
+      defineTool({
+        name: 'connectors_delete',
+        title: 'Delete a connector',
+        description:
+          'Delete a connector the user owns, with its token and its shares. Agents already running with it can ' +
+          'no longer call it; a deploy that binds it is refused.',
+        scope: 'mcp:write',
+        input: { connectorId },
+        annotations: DELETES,
+        handler: async ({ connectorId }, ctx) => ({
+          ...(await this.connectors.remove(connectorId, ctx.auth.user.userId)),
+          id: connectorId,
+        }),
       }),
     ];
   }

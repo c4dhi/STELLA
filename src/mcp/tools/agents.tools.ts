@@ -9,6 +9,7 @@ import { deployEnvVarProblems } from './deploy-env-vars.util.js';
 import { ResourceAccessService } from '../../auth/resource-access.service.js';
 import {
   CREATES,
+  DELETES,
   ENDS,
   McpToolProvider,
   READ_ONLY,
@@ -257,6 +258,20 @@ export class AgentsTools implements McpToolProvider {
           await this.agents.remove(agentId);
           return agentSummary(await this.agents.findOne(agentId));
         },
+      }),
+      defineTool({
+        name: 'agents_delete',
+        title: 'Delete an agent',
+        description:
+          'Delete any agent for good, as a system admin: stops its pod if it still runs, then removes the agent. ' +
+          'Different from agents_stop, which keeps the agent so agents_restart can bring it back.',
+        scope: 'mcp:write',
+        systemAdminOnly: true,
+        input: { agentId },
+        annotations: DELETES,
+        handler: async ({ agentId }) => ({
+          ...(await this.agents.delete(agentId)),
+        }),
       }),
       defineTool({
         name: 'agent_metrics_get',

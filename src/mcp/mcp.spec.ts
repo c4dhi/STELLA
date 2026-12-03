@@ -296,6 +296,13 @@ function setup() {
     remove: jest.fn(async () => ({ message: 'Project deleted successfully' })),
   };
   const projectInvitations = {
+    cancelInvitation: jest.fn(async () => undefined),
+    acceptInvitation: jest.fn(async (id: string) => ({
+      id,
+      projectId: 'p3',
+      status: 'ACCEPTED',
+    })),
+    declineInvitation: jest.fn(async () => undefined),
     getCollaborators: jest.fn(async (projectId: string) => {
       if (projectId === 'p2')
         throw new ForbiddenException('You do not have access to this project');
@@ -428,6 +435,9 @@ function setup() {
       ],
       total: 2,
     })),
+    removeParticipant: jest.fn(async () => ({
+      message: 'Participant removed successfully',
+    })),
     listParticipants: jest.fn(async () => [
       {
         id: 'p1',
@@ -456,6 +466,7 @@ function setup() {
     getLogs: jest.fn(async () => 'line 1\nline 2'),
     restart: jest.fn(async () => agentRow),
     remove: jest.fn(async () => ({ message: 'Agent stopped successfully' })),
+    delete: jest.fn(async () => ({ message: 'Agent deleted successfully' })),
     getAgentMetrics: jest.fn(async () => ({
       stages: [
         {
@@ -488,6 +499,9 @@ function setup() {
     revoke: jest.fn(async () => ({
       message: 'Invitation revoked successfully',
     })),
+    delete: jest.fn(async () => ({
+      message: 'Invitation deleted successfully',
+    })),
     findOne: jest.fn(async (id: string) => ({
       id,
       token: 'tok',
@@ -515,6 +529,14 @@ function setup() {
         byId({
           i1: { session: { projectId: 'p1' } },
           i2: { session: { projectId: 'p2' } },
+        }),
+      ),
+    },
+    participant: {
+      findUnique: jest.fn(
+        byId({
+          p1: { session: { projectId: 'p1' } },
+          p2: { session: { projectId: 'p2' } },
         }),
       ),
     },
@@ -634,7 +656,7 @@ function setup() {
     update: jest.fn(async () => connectorRow),
     test: jest.fn(async () => ({ ok: true, connector: connectorRow })),
     setShares: jest.fn(async () => connectorRow),
-    remove: jest.fn(),
+    remove: jest.fn(async () => ({ deleted: true as const })),
   };
   const agentUploadService = {
     createFromPackage: jest.fn(async (buffer: Buffer, userId: string) => ({
@@ -713,6 +735,11 @@ function setup() {
       totalPages: 1,
     })),
     getUnreadCount: jest.fn(async () => ({ count: 1 })),
+    deleteMessage: jest.fn(async (_userId: string, messageId: string) => {
+      if (messageId === 'msg-other') {
+        throw new ForbiddenException('You do not have access to this message');
+      }
+    }),
     markAsRead: jest.fn(async (userId: string, messageId: string) => {
       if (messageId === 'msg-other') {
         throw new ForbiddenException('You do not have access to this message');
@@ -902,7 +929,13 @@ describe('MCP server over the SDK client', () => {
         'agent_configurations_create',
       ]),
     );
-    expect(allNames.some((n) => n.includes('delete'))).toBe(false);
+    // A non-admin gets only the deletes of their own things (#233), never
+    // the admin-only ones (#202).
+    expect(allNames.filter((n) => n.includes('delete')).sort()).toEqual([
+      'connectors_delete',
+      'session_invitations_delete',
+      'user_messages_delete',
+    ]);
   });
 
   it('marks read tools read-only for the client', async () => {
@@ -2016,7 +2049,7 @@ describe('McpOriginGuard', () => {
 });
 
 describe('MCP connector tools', () => {
-  it('lists and tests with read/write, and offers no delete', () => {
+  it('lists and tests with read/write, and deletes only with read/write', () => {
     const { factory } = setup();
     const read = factory.toolNamesFor(READ);
     expect(read).toEqual(
@@ -2031,11 +2064,8 @@ describe('MCP connector tools', () => {
       expect(read).not.toContain(write);
       expect(factory.toolNamesFor(READ_WRITE)).toContain(write);
     }
-    expect(
-      factory
-        .toolNamesFor(READ_WRITE)
-        .some((n) => n.startsWith('connector') && n.includes('delete')),
-    ).toBe(false);
+    expect(read).not.toContain('connectors_delete');
+    expect(factory.toolNamesFor(READ_WRITE)).toContain('connectors_delete');
   });
 
   it('creates through the REST DTO and keeps the token out of the audit log', async () => {
@@ -3236,6 +3266,7 @@ describe('MCP delete tools (system admins only)', () => {
     scopes: ['mcp:read', 'mcp:write'],
   };
   const DELETE_TOOLS = [
+    'agents_delete',
     'projects_delete',
     'sessions_delete',
     'agent_configurations_delete',
@@ -3268,6 +3299,7 @@ describe('MCP delete tools (system admins only)', () => {
   it('refuse a non-admin who calls one by name, and record it', async () => {
     const { factory, tool, audit } = setup();
     const args: Record<string, Record<string, unknown>> = {
+      agents_delete: { agentId: 'a1' },
       projects_delete: { projectId: 'p1' },
       sessions_delete: { sessionId: 's1' },
       agent_configurations_delete: { agentConfigurationId: 'c1' },
@@ -3529,5 +3561,161 @@ describe('MCP admin tools (system admins only)', () => {
       id: 'cap2',
       maxSessions: 42,
     });
+  });
+});
+
+describe('MCP delete and clean-up tools (#233)', () => {
+  const ADMIN_RW: McpAuthContext = {
+    user: { ...USER, userId: 'admin-1', isSystemAdmin: true },
+    tokenId: 't2',
+    scopes: ['mcp:read', 'mcp:write'],
+  };
+  const MEMBER_TOOLS = [
+    'session_invitations_delete',
+    'session_participants_remove',
+    'connectors_delete',
+    'user_messages_delete',
+    'project_invitations_cancel',
+    'project_invitations_accept',
+    'project_invitations_decline',
+  ];
+
+  it('lists the member tools with read/write only, marked destructive except accept', () => {
+    const { factory, tool } = setup();
+    const read = factory.toolNamesFor(READ);
+    const readWrite = factory.toolNamesFor(READ_WRITE);
+    for (const name of MEMBER_TOOLS) {
+      expect(read).not.toContain(name);
+      expect(readWrite).toContain(name);
+      expect(tool(name).annotations.readOnlyHint).toBe(false);
+      expect(tool(name).annotations.destructiveHint).toBe(
+        name !== 'project_invitations_accept',
+      );
+    }
+  });
+
+  it('deletes an agent for good, as the admin, with no project check', async () => {
+    const { factory, tool, agents, audit } = setup();
+    const result: any = await factory.run(
+      tool('agents_delete'),
+      { agentId: 'a2' },
+      ADMIN_RW,
+    );
+    expect(result.isError).toBeFalsy();
+    expect(agents.delete).toHaveBeenCalledWith('a2');
+    expect(agents.remove).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: 'agents_delete', success: true }),
+    );
+  });
+
+  it('deletes a session invitation only in a project of the caller', async () => {
+    const { factory, tool, invitations, audit } = setup();
+    const ok: any = await factory.run(
+      tool('session_invitations_delete'),
+      { invitationId: 'i1' },
+      READ_WRITE,
+    );
+    expect(ok.structuredContent).toEqual({ deleted: true, id: 'i1' });
+    expect(invitations.delete).toHaveBeenCalledWith('i1');
+    const other: any = await factory.run(
+      tool('session_invitations_delete'),
+      { invitationId: 'i2' },
+      READ_WRITE,
+    );
+    expect(parse(other).error.status).toBe(404);
+    expect(invitations.delete).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tool: 'session_invitations_delete',
+        success: true,
+      }),
+    );
+  });
+
+  it('removes a participant only in a project of the caller', async () => {
+    const { factory, tool, sessions } = setup();
+    const ok: any = await factory.run(
+      tool('session_participants_remove'),
+      { participantId: 'p1' },
+      READ_WRITE,
+    );
+    expect(ok.isError).toBeFalsy();
+    expect(sessions.removeParticipant).toHaveBeenCalledWith('p1');
+    const other: any = await factory.run(
+      tool('session_participants_remove'),
+      { participantId: 'p2' },
+      READ_WRITE,
+    );
+    expect(parse(other).error.status).toBe(404);
+    expect(sessions.removeParticipant).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes a connector as its owner, through the service ownership check', async () => {
+    const { factory, tool, connectors } = setup();
+    const result: any = await factory.run(
+      tool('connectors_delete'),
+      { connectorId: 'c1' },
+      READ_WRITE,
+    );
+    expect(result.structuredContent).toEqual({ deleted: true, id: 'c1' });
+    expect(connectors.remove).toHaveBeenCalledWith('c1', 'u1');
+  });
+
+  it("deletes the caller's own inbox message and refuses another's", async () => {
+    const { factory, tool, userMessages } = setup();
+    const ok: any = await factory.run(
+      tool('user_messages_delete'),
+      { messageId: 'msg1' },
+      READ_WRITE,
+    );
+    expect(ok.structuredContent).toEqual({ deleted: true, id: 'msg1' });
+    expect(userMessages.deleteMessage).toHaveBeenCalledWith('u1', 'msg1');
+    const other: any = await factory.run(
+      tool('user_messages_delete'),
+      { messageId: 'msg-other' },
+      READ_WRITE,
+    );
+    expect(parse(other).error.status).toBe(403);
+  });
+
+  it('cancels, accepts and declines a project invitation as the caller', async () => {
+    const { factory, tool, projectInvitations } = setup();
+    const cancelled: any = await factory.run(
+      tool('project_invitations_cancel'),
+      { invitationId: 'pi1' },
+      READ_WRITE,
+    );
+    expect(cancelled.structuredContent).toEqual({
+      cancelled: true,
+      id: 'pi1',
+    });
+    expect(projectInvitations.cancelInvitation).toHaveBeenCalledWith(
+      'pi1',
+      'u1',
+    );
+    const accepted: any = await factory.run(
+      tool('project_invitations_accept'),
+      { invitationId: 'pi2' },
+      READ_WRITE,
+    );
+    expect(accepted.structuredContent).toMatchObject({
+      id: 'pi2',
+      status: 'ACCEPTED',
+    });
+    expect(projectInvitations.acceptInvitation).toHaveBeenCalledWith(
+      'pi2',
+      'u1',
+    );
+    const declined: any = await factory.run(
+      tool('project_invitations_decline'),
+      { invitationId: 'pi3' },
+      READ_WRITE,
+    );
+    expect(declined.structuredContent).toEqual({ declined: true, id: 'pi3' });
+    expect(projectInvitations.declineInvitation).toHaveBeenCalledWith(
+      'pi3',
+      'u1',
+    );
   });
 });
