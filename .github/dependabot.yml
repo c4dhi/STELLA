@@ -102,6 +102,12 @@ updates:
       # torch only by hand, keeping the `+cpu` suffix and extra index, and
       # only after a local GPU image build.
       - dependency-name: "torch"
+      # NOT SAFELY BUMPABLE. onnxruntime-gpu is pinned to 1.26.0, the last
+      # release built against CUDA 12 / cuDNN 9 (stt-service/requirements-gpu.txt).
+      # A later release dlopen()s CUDA 13 libraries this image's CUDA 12.4.1
+      # base doesn't have (#1118, the same trap as torch above). Bump
+      # onnxruntime-gpu only by hand, after a local GPU image build.
+      - dependency-name: "onnxruntime-gpu"
     groups:
       pip-minor-and-patch:
         applies-to: version-updates
