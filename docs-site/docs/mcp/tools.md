@@ -181,6 +181,14 @@ One agent type with what a configuration for it can change.
 
 **Returns:** the agent type, including its pipeline schema (`configSchema`) and defaults.
 
+### `tts_voices_list` · `mcp:read`
+
+The voices and languages the active text-to-speech provider offers, as the deploy dialog shows them.
+
+**Inputs:** none.
+
+**Returns:** `{ provider, voices, languages, defaultVoice, supportsVoiceSelection }`. Each voice is `{ id, displayName, languages, defaultLanguage }`. Pass a voice's `id` as `TTS_VOICE` and a language as `STELLA_LANGUAGE` in `agents_deploy`'s `envVars`. `supportsVoiceSelection: false` means the provider has one voice and ignores `TTS_VOICE`. Empty lists mean the TTS service isn't reachable right now.
+
 ### `agent_configurations_list` · `mcp:read`
 
 The user's agent configurations.
@@ -682,8 +690,9 @@ Start an agent in an active session. Starting takes a while: poll `agents_get` u
 | `agentConfigurationId` | id, *optional* | Required by the STELLA V2 agent type |
 | `envVarTemplateId` | id, *optional* | The template holding the API keys the agent type needs |
 | `connectorBindings` | up to 20 of `{ connectorId, slot?, handle? }`, *optional* | Outside MCP servers the agent may call, from `connectors_list` with the session's `projectId`. Every required connector slot of the agent type needs one. The agent never receives their tokens |
+| `envVars` | object of name → string, *optional* | Everyday settings for this deploy, on top of `envVarTemplateId`: only the optional, non-secret env vars the agent type declares (`agent_types_get`: `requirements.env.optional`), such as `TTS_VOICE` from `tts_voices_list` or `STELLA_LANGUAGE`. A required variable, a `secret`-typed one or an undeclared name is refused with a 400 that names it; those go in an env var template |
 
-It takes no raw configuration and no env var values.
+It takes no raw configuration and no secret env var values: secrets come from the env var template.
 
 **Returns:** the agent, as `agents_get` shows it.
 
