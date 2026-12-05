@@ -19,6 +19,7 @@
 #   STELLA_HEALTH_FRONTEND_UNIT / _BACKEND_UNIT the forward to restart
 #   STELLA_HEALTH_STATE_DIR                     where the failure count lives
 #   STELLA_HEALTH_NAMESPACE                     for the message
+#   STELLA_HEALTH_DEPLOY_MARKER                 skip while under an hour old
 #   STELLA_ALERT_WEBHOOK_URL                    optional
 #   STELLA_HEALTH_SETTLE_SECONDS                wait after a restart (10)
 set -uo pipefail
@@ -34,6 +35,13 @@ SYSTEMCTL="${STELLA_HEALTH_SYSTEMCTL:-systemctl}"
 ALERT_AFTER=2
 
 mkdir -p "$STATE_DIR"
+
+# A deploy is running (start-k8s.sh touched the marker): the pods are meant to
+# be down. An hour-old marker is a deploy that died, so it no longer counts.
+MARKER="${STELLA_HEALTH_DEPLOY_MARKER:-}"
+if [[ -n "$MARKER" && -f "$MARKER" ]] && [[ -n "$(find "$MARKER" -mmin -60 2>/dev/null)" ]]; then
+    exit 0
+fi
 COUNT_FILE="$STATE_DIR/failures"
 ALERTED_FILE="$STATE_DIR/alerted"
 

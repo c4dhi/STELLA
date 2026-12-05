@@ -358,6 +358,12 @@ main() {
     validate_build_prerequisites
     validate_k3s_prerequisites
 
+    # From here the pods may go down on purpose: a server's health check
+    # stays quiet until the forwards are back (#270).
+    if [[ "$DRY_RUN_MODE" != "true" ]] && pf_service_wanted; then
+        pf_mark_deploying
+    fi
+
     # Phase 5: Setup K3s
     setup_k3s
 

@@ -96,6 +96,8 @@ check "systemd is reloaded"                       'grep -qx "daemon-reload" <<< 
 check "forwards and timer are enabled on boot" \
     'grep -q "^enable .*port-forward-frontend.service .*port-forward-backend.service .*port-forward-postgres.service stella-$NS-health.timer" <<< "$log"'
 check "forwards are restarted, for the new pods"  'grep -q "^restart .*port-forward-frontend.service" <<< "$log"'
+check "the health check knows the deploy marker" 'grep -qx "Environment=STELLA_HEALTH_DEPLOY_MARKER=$WORK/state/$NS/deploying" "$WORK/units/stella-$NS-health.service"'
+check "and the finished deploy removes it" '[[ ! -e "$WORK/state/$NS/deploying" ]]'
 check "the timer is started"                      'grep -qx "start stella-$NS-health.timer" <<< "$log"'
 check "the webhook is in a root-only env file" \
     '[[ "$(stat -f %Lp "$WORK/conf/$NS-health.env" 2>/dev/null || stat -c %a "$WORK/conf/$NS-health.env")" == 600 ]] && grep -qx "STELLA_ALERT_WEBHOOK_URL=https://hooks.example.test/T0/abc" "$WORK/conf/$NS-health.env"'
@@ -127,6 +129,23 @@ check "the checkout's own daemon is told to stop, for this namespace only" 'grep
 check "and ended before the unit takes the port" '! kill -0 "${LEGACY_PIDS[0]}" 2>/dev/null && ! kill -0 "$kpid" 2>/dev/null'
 rm -f "$WORK/ss.out"
 
+# A kubectl orphaned to PID 1 by a dead loop still holds the port: it is ended
+# too. A kubectl in one of our units (also under PID 1) is left to systemd.
+( bash -c 'exec -a "kubectl port-forward -n pf-test svc/frontend-ui 8080:8080" sleep 300' & echo $! > "$WORK/orphan.pid" )
+for _ in $(seq 1 20); do [[ -s "$WORK/orphan.pid" ]] && break; sleep 0.1; done
+opid="$(cat "$WORK/orphan.pid")"; LEGACY_PIDS+=("$opid")
+echo "LISTEN 0 4096 127.0.0.1:8080 0.0.0.0:* users:((\"kubectl\",pid=$opid,fd=8))" > "$WORK/ss.out"
+check "the orphan's parent is PID 1" '[[ "$(ps -o ppid= -p "$opid" | tr -d " ")" == 1 ]]'
+holders="$(lib 'pf_proc_cgroup() { echo "0::/user.slice/session-3.scope"; }; pf_legacy_holders 8080')"
+check "an orphaned kubectl on :8080 is found" 'grep -qx "$opid" <<< "$holders"'
+holders="$(lib 'pf_proc_cgroup() { echo "0::/system.slice/stella-$KUBERNETES_NAMESPACE-port-forward-frontend.service"; }; pf_legacy_holders 8080')"
+check "a kubectl in our own unit is left alone" '[[ -z "$holders" ]]'
+kill "$opid" 2>/dev/null
+rm -f "$WORK/ss.out"
+
+lib 'pf_mark_deploying' >/dev/null 2>&1
+check "a server deploy marks itself as deploying" '[[ -f "$WORK/state/$NS/deploying" ]]'
+
 # --- stop --------------------------------------------------------------------
 : > "$WORK/systemctl.log"
 lib 'stop_port_forward_service' >/dev/null 2>&1
@@ -138,6 +157,7 @@ hc() {
     env -i PATH="$WORK/bin:$PATH" STELLA_HEALTH_STATE_DIR="$WORK/state" STELLA_HEALTH_SETTLE_SECONDS=0 \
         STELLA_HEALTH_FRONTEND_UNIT=fe.service STELLA_HEALTH_BACKEND_UNIT=be.service \
         STELLA_HEALTH_SYSTEMCTL="$WORK/bin/systemctl" STELLA_ALERT_WEBHOOK_URL=https://hooks.example.test/x \
+        STELLA_HEALTH_DEPLOY_MARKER="${STELLA_HEALTH_DEPLOY_MARKER:-$WORK/no-deploy}" \
         "$REPO/scripts/health-check.sh" >/dev/null 2>&1
 }
 : > "$WORK/systemctl.log"; rm -f "$WORK/webhook.log" "$WORK/down"
@@ -159,6 +179,18 @@ hc; rc=$?
 check "back up: says so once, and passes" '[[ $rc == 0 && $(wc -l < "$WORK/webhook.log") -eq 2 ]] && grep -q "answers again" "$WORK/webhook.log"'
 hc
 check "and stays quiet afterwards" '[[ $(wc -l < "$WORK/webhook.log") -eq 2 ]]'
+
+# While a deploy runs (its marker is fresh) the pods are meant to be down: the
+# check neither restarts nor counts nor alerts.
+rm -rf "$WORK/state"; : > "$WORK/systemctl.log"; rm -f "$WORK/webhook.log"; echo 8080 > "$WORK/down"
+touch "$WORK/deploying"
+for _ in 1 2 3; do STELLA_HEALTH_DEPLOY_MARKER="$WORK/deploying" hc; rc=$?; done
+check "during a deploy: passes, restarts nothing, never alerts" \
+    '[[ $rc == 0 && ! -s "$WORK/systemctl.log" && ! -f "$WORK/webhook.log" ]]'
+touch -t 202001010000 "$WORK/deploying"
+STELLA_HEALTH_DEPLOY_MARKER="$WORK/deploying" hc; rc=$?
+check "a marker left by a failed deploy is ignored after an hour" '[[ $rc == 1 ]] && grep -qx "restart fe.service" "$WORK/systemctl.log"'
+rm -f "$WORK/deploying"
 
 echo 8080 > "$WORK/down"; rm -f "$WORK/webhook.log"
 env -i PATH="$WORK/bin:$PATH" STELLA_HEALTH_STATE_DIR="$WORK/state2" STELLA_HEALTH_SETTLE_SECONDS=0 \

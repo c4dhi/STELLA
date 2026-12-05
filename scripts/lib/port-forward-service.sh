@@ -91,6 +91,7 @@ Type=oneshot
 EnvironmentFile=-${PF_CONF_DIR}/${ns}-health.env
 Environment=STELLA_HEALTH_STATE_DIR=${PF_STATE_DIR}/${ns}
 Environment=STELLA_HEALTH_NAMESPACE=${ns}
+Environment=STELLA_HEALTH_DEPLOY_MARKER=${PF_STATE_DIR}/${ns}/deploying
 Environment=STELLA_HEALTH_FRONTEND_URL=http://127.0.0.1:${FRONTEND_PORT:-8080}/
 Environment=STELLA_HEALTH_BACKEND_URL=http://127.0.0.1:${BACKEND_PORT:-3000}/health
 Environment=STELLA_HEALTH_FRONTEND_UNIT=${prefix}-port-forward-frontend.service
@@ -116,12 +117,28 @@ WantedBy=timers.target
 EOF
 }
 
+# --- a deploy in progress ----------------------------------------------------
+# During a deploy the pods are meant to be down. The health check skips its
+# runs while this marker is under an hour old, so a deploy doesn't raise an
+# alert, and a deploy that died half-way doesn't silence it for good.
+pf_deploy_marker() { echo "$PF_STATE_DIR/${KUBERNETES_NAMESPACE:-ai-agents}/deploying"; }
+
+pf_mark_deploying() {
+    [[ -n "$PF_SUDO" ]] && ! $PF_SUDO -n true 2>/dev/null && return 0
+    $PF_SUDO mkdir -p "$(dirname "$(pf_deploy_marker)")" 2>/dev/null \
+        && $PF_SUDO touch "$(pf_deploy_marker)" 2>/dev/null
+    return 0
+}
+
+pf_clear_deploying() { $PF_SUDO rm -f "$(pf_deploy_marker)" 2>/dev/null; return 0; }
+
 # --- installing --------------------------------------------------------------
 
 # Write $2 to $1 as root, mode $3, only if it changed. Returns 0 if written.
 pf_put_file() {
     local dest="$1" content="$2" mode="$3" tmp
-    if [[ -f "$dest" ]] && [[ "$(cat "$dest" 2>/dev/null)" == "$content" ]]; then
+    # sudo cat: the alert env file is root-only.
+    if [[ -f "$dest" ]] && [[ "$($PF_SUDO cat "$dest" 2>/dev/null)" == "$content" ]]; then
         return 1
     fi
     tmp="$(mktemp)"
@@ -144,11 +161,15 @@ pf_legacy_holders() {
         if [[ -n "$ppid" ]] && ps -o args= -p "$ppid" 2>/dev/null | grep -q 'port-forward-daemon.sh'; then
             echo "$ppid"
         fi
-        # A kubectl under systemd is ours: the unit restart handles it.
-        [[ "$ppid" == "1" ]] && continue
+        # A kubectl in one of our units is systemd's to restart. Its parent is
+        # PID 1, but so is a kubectl orphaned by a dead loop, which must go:
+        # only the cgroup tells them apart.
+        pf_proc_cgroup "$pid" | grep -q "/$(pf_unit_prefix)-port-forward-" && continue
         echo "$pid"
     done
 }
+
+pf_proc_cgroup() { $PF_SUDO cat "/proc/$1/cgroup" 2>/dev/null; }
 
 pf_end_legacy_forwards() {
     # This checkout's own daemon first: it knows its pid files.
@@ -220,6 +241,7 @@ install_port_forward_service() {
     $PF_SUDO "$PF_SYSTEMCTL" enable --quiet "${units[@]}" "$(pf_health_unit).timer"
     $PF_SUDO "$PF_SYSTEMCTL" restart "${units[@]}"
     $PF_SUDO "$PF_SYSTEMCTL" start "$(pf_health_unit).timer"
+    pf_clear_deploying
 
     if ! pf_wait_for_port "http://127.0.0.1:${FRONTEND_PORT:-8080}/" \
         || ! pf_wait_for_port "http://127.0.0.1:${BACKEND_PORT:-3000}/health"; then
