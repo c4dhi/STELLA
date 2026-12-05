@@ -63,6 +63,7 @@ source "$LIB_DIR/validation.sh"
 source "$LIB_DIR/k3s.sh"
 source "$LIB_DIR/build.sh"
 source "$LIB_DIR/deploy.sh"
+source "$LIB_DIR/port-forward-service.sh"
 
 # Override EXIT trap with better debugging (utils.sh sets a basic one)
 custom_exit_handler() {

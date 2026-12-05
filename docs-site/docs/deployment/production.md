@@ -224,6 +224,16 @@ This will:
 3. Apply Kubernetes manifests to the `ai-agents` namespace
 4. Wait for all pods to become ready (the backend gets up to 600 s, since it runs its database migrations first)
 5. Clean up: remove the image generation that has just aged out and any untagged Docker images, and trim the build cache
+6. Hand the port-forwards to systemd and start the health check (below)
+
+**Port-forwards are system services (since 2.3.0).** Caddy reaches STELLA on `127.0.0.1:8080` (frontend) and `127.0.0.1:3000` (backend), which are `kubectl port-forward`s into the cluster. A `--production` deploy on Linux installs one systemd unit for each: `stella-ai-agents-port-forward-frontend`, `-backend` and `-postgres` (the database stays on loopback, for SSH tunnels). They start on boot, restart whenever kubectl exits, and don't depend on the shell that ran the deploy or on any git checkout. Before 2.3.0 they were loops started from the deploy's shell, so a reboot left the site down until the next deploy. The deploy needs passwordless `sudo` for this; without it, it falls back to the old loops and says so. `./scripts/start-k8s.sh --stop` stops the units and keeps them off across a reboot until the next deploy.
+
+**Health check.** The `stella-ai-agents-health.timer` runs every minute. If `:8080` or `:3000` doesn't answer, it restarts that forward. If one is still down on two runs in a row, it alerts once, and when everything answers again it says so once. The alert always goes to the journal (`journalctl -u stella-ai-agents-health`) and shows in `systemctl --failed`. Set `STELLA_ALERT_WEBHOOK_URL` in `.env.production` to have it posted to a Slack, Mattermost, Teams or Google Chat incoming webhook as well; the deploy writes it to `/etc/stella/ai-agents-health.env`, readable by root only.
+
+```bash
+systemctl status 'stella-ai-agents-*'          # forwards and health check
+journalctl -u stella-ai-agents-health -n 20    # what the check saw
+```
 
 **Disk use (since 1.5.0).** Each deploy keeps two image generations of each Stella service: the one running and the one before it, for rollback. After a healthy rollout it removes the generation that has just aged out. Base images (postgres, LiveKit, Redis, CUDA) and agent images' `latest` and `cfg-*` tags are never touched. The build cache is trimmed towards 50 GB on every deploy, failed ones included, by removing entries older than a week and then older than a day. If it is still above 50 GB, the deploy prints a warning, as it does when the image disk is 85% full or more. Images from before 1.5.0 are not swept: the backlog shrinks by one generation per deploy.
 

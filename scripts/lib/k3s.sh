@@ -577,6 +577,12 @@ stop_services() {
         verbose "Stopped port-forward daemon"
     fi
 
+    # On a server, the forwards are systemd units (#270): stop them and keep
+    # them off across a reboot until the next deploy.
+    if declare -F stop_port_forward_service >/dev/null; then
+        stop_port_forward_service
+    fi
+
     # Scale down deployments
     local deployments=("session-management-server" "frontend-ui" "stt-service" "tts-service" "message-recorder")
     for deploy in "${deployments[@]}"; do
