@@ -146,6 +146,29 @@ rm -f "$WORK/ss.out"
 lib 'pf_mark_deploying' >/dev/null 2>&1
 check "a server deploy marks itself as deploying" '[[ -f "$WORK/state/$NS/deploying" ]]'
 
+# Every daemon loop of this namespace is ended, holding a port or not, in both
+# forms: the current _forward-loop and the old `start` subshells (production's
+# stopgap runs a daemon from August). Another namespace's loops are left.
+spawn() { bash -c "exec -a \"$1\" sleep 300" >/dev/null 2>&1 & LEGACY_PIDS+=($!); SPAWNED=$!; }
+spawn "/x/scripts/port-forward-daemon.sh _forward-loop frontend-ui 18080 8080"; mine1=$SPAWNED
+spawn "/bin/bash /x/scripts/port-forward-daemon.sh start -d"; mine2=$SPAWNED
+spawn "/y/scripts/port-forward-daemon.sh _forward-loop frontend-ui 18180 8080"; other=$SPAWNED
+echo "$mine1 $mine2" > "$WORK/mine.pids"
+sleep 0.3
+# Only this test's own two loops report the test namespace. Every other
+# process, including any real daemon loop on this machine, reports another
+# namespace, so the code under test must leave it alone.
+envfn='pf_proc_environ() { if grep -qw -- "$1" '"$WORK"'/mine.pids; then echo KUBERNETES_NAMESPACE=$KUBERNETES_NAMESPACE; else echo KUBERNETES_NAMESPACE=not-this-test; fi; }'
+loops="$(lib "$envfn; pf_legacy_loops")"
+check "a loop of this namespace is found, holding a port or not" 'grep -qx "$mine1" <<< "$loops"'
+check "and an old-style start loop"                               'grep -qx "$mine2" <<< "$loops"'
+check "nothing else is"                                           '[[ $(wc -l <<< "$loops") -eq 2 ]]'
+lib "$envfn; pf_end_legacy_forwards" >/dev/null 2>&1
+sleep 0.5
+check "ending old forwards ends this namespace's loops" '! kill -0 "$mine1" 2>/dev/null && ! kill -0 "$mine2" 2>/dev/null'
+check "and leaves the other namespace's running"        'kill -0 "$other" 2>/dev/null'
+kill "$other" 2>/dev/null
+
 # --- stop --------------------------------------------------------------------
 : > "$WORK/systemctl.log"
 lib 'stop_port_forward_service' >/dev/null 2>&1

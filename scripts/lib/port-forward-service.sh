@@ -170,6 +170,25 @@ pf_legacy_holders() {
 }
 
 pf_proc_cgroup() { $PF_SUDO cat "/proc/$1/cgroup" 2>/dev/null; }
+pf_proc_environ() { $PF_SUDO cat "/proc/$1/environ" 2>/dev/null | tr '\0' '\n'; }
+
+# Every port-forward-daemon.sh loop of this namespace, holding a port or not.
+# Each deploy before #270 left its loops behind, and the ones not holding a
+# port keep retrying, ready to take it the moment a unit restarts: the dev
+# server had twelve. Both forms: `_forward-loop` (since September) and the
+# `start` subshells of the older daemon production's stopgap runs. The
+# namespace comes from the loop's environment, ai-agents when unset (the
+# daemon's own default); a loop whose environment can't be read is left.
+pf_legacy_loops() {
+    local ns="${KUBERNETES_NAMESPACE:-ai-agents}" pid env loop_ns
+    for pid in $(pgrep -f 'port-forward-daemon\.sh (_forward-loop|start|restart)' 2>/dev/null); do
+        [[ "$pid" == "$$" ]] && continue
+        env="$(pf_proc_environ "$pid")"
+        [[ -n "$env" ]] || continue
+        loop_ns="$(sed -n 's/^KUBERNETES_NAMESPACE=//p' <<< "$env" | head -1)"
+        [[ "${loop_ns:-ai-agents}" == "$ns" ]] && echo "$pid"
+    done
+}
 
 pf_end_legacy_forwards() {
     # This checkout's own daemon first: it knows its pid files.
@@ -177,8 +196,16 @@ pf_end_legacy_forwards() {
         KUBERNETES_NAMESPACE="${KUBERNETES_NAMESPACE:-ai-agents}" PID_DIR="${PID_DIR:-}" \
             "${SCRIPT_DIR}/port-forward-daemon.sh" stop >/dev/null 2>&1 || true
     fi
-    # Then any loop started elsewhere (another checkout, setsid nohup by hand).
-    local line name service local_port remote_port pids
+    # Then every loop started elsewhere (other runner checkouts, setsid nohup
+    # by hand), and after them any kubectl still holding one of our ports.
+    local loops line name service local_port remote_port pids
+    loops="$(pf_legacy_loops)"
+    if [[ -n "$loops" ]]; then
+        verbose "Ending $(wc -l <<< "$loops" | tr -d ' ') old port-forward loop(s)"
+        # shellcheck disable=SC2086
+        $PF_SUDO kill $loops 2>/dev/null || true
+        sleep 1
+    fi
     while IFS= read -r line; do
         IFS=':' read -r name service local_port remote_port <<< "$line"
         pids="$(pf_legacy_holders "$local_port")"
