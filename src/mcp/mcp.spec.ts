@@ -704,6 +704,15 @@ function setup() {
     issueForConnector: jest.fn(async (_userId: string, connectorId: string) =>
       issued('connector', ['token'], { connectorId }),
     ),
+    issueForDeploy: jest.fn(async (_userId: string, agentTypeId: string, keys: string[]) =>
+      issued('deploy', keys, { agentTypeId }),
+    ),
+    claimDeployOverride: jest.fn(async (id: string): Promise<Record<string, string>> => {
+      if (id !== 'sr-deploy') throw new BadRequestException(`Deploy override ${id} has not been filled in (pending)`);
+      return { DEEPGRAM_API_KEY: 'dg-override' };
+    }),
+    releaseDeployOverride: jest.fn(async () => undefined),
+    finishDeployOverride: jest.fn(async () => undefined),
     get: jest.fn(async (id: string, userId: string) => {
       if (id !== 'sr1' || userId !== 'u1') {
         throw new NotFoundException(`Secret request ${id} not found`);
@@ -925,7 +934,7 @@ function setup() {
       invitations as any,
       access,
     ),
-    new AgentsTools(agents as any, agentImages as any, access),
+    new AgentsTools(agents as any, agentImages as any, access, secretRequests as any),
     new EnvVarTemplatesTools(
       envVarTemplates as any,
       secretRequests as any,
@@ -3197,6 +3206,55 @@ describe('MCP secret request tools (#1078)', () => {
     );
     expect(secretRequests.issueForConnector).toHaveBeenCalledWith('u1', 'c1');
     expect(connector.structuredContent.keys).toEqual(['token']);
+  });
+
+  it('issues a deploy override for an agent type, which needs keys', async () => {
+    const { factory, secretRequests, tool } = setup();
+    const result: any = await factory.run(
+      tool('secret_requests_create'),
+      { agentTypeId: 'at1', keys: ['DEEPGRAM_API_KEY'] },
+      READ_WRITE,
+    );
+    expect(secretRequests.issueForDeploy).toHaveBeenCalledWith('u1', 'at1', ['DEEPGRAM_API_KEY']);
+    expect(result.structuredContent).toMatchObject({ secretRequestId: 'sr1', keys: ['DEEPGRAM_API_KEY'] });
+  });
+
+  it('deploys with a filled override for that one deploy, without its values in the call', async () => {
+    const { factory, agents, secretRequests, tool } = setup();
+    const result: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', secretRequestId: 'sr-deploy' },
+      READ_WRITE,
+    );
+    expect(result.isError).toBeFalsy();
+    // No agentTypeId given: the override is checked against the default type.
+    expect(secretRequests.claimDeployOverride).toHaveBeenCalledWith('sr-deploy', 'u1', 'at1');
+    const dto = (agents.create.mock.calls[0] as any[])[1];
+    expect(dto).toBeInstanceOf(CreateAgentDto);
+    expect(dto.envVars).toEqual({ DEEPGRAM_API_KEY: 'dg-override' });
+    expect(secretRequests.finishDeployOverride).toHaveBeenCalledWith('sr-deploy', expect.any(String));
+    expect(JSON.stringify(result)).not.toContain('dg-override');
+  });
+
+  it('refuses a deploy with an override not filled in, and releases one a failed deploy claimed', async () => {
+    const { factory, agents, secretRequests, tool } = setup();
+    const unfilled: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', secretRequestId: 'sr-pending' },
+      READ_WRITE,
+    );
+    expect(parse(unfilled).error.status).toBe(400);
+    expect(agents.create).not.toHaveBeenCalled();
+
+    agents.create.mockRejectedValueOnce(new BadRequestException('OPENAI_API_KEY is required') as never);
+    const failed: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', secretRequestId: 'sr-deploy' },
+      READ_WRITE,
+    );
+    expect(parse(failed).error.status).toBe(400);
+    expect(secretRequests.releaseDeployOverride).toHaveBeenCalledWith('sr-deploy');
+    expect(secretRequests.finishDeployOverride).not.toHaveBeenCalled();
   });
 
   it("reports a request's state and key names, never a value, to its owner only", async () => {

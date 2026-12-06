@@ -145,6 +145,32 @@ describe('SecretRequestsService (#1078)', () => {
     expect(connectors.update).toHaveBeenCalledWith('c1', 'u1', { token: 'tok-9' });
   });
 
+  it('holds a deploy override until one deploy of its agent type takes it', async () => {
+    const { service, row } = make({
+      kind: 'DEPLOY_OVERRIDE',
+      envVarTemplateId: null,
+      agentTypeId: 'at1',
+      keys: ['DEEPGRAM_API_KEY'],
+    });
+    await expect(service.claimDeployOverride('sr1', 'u1', 'at1')).rejects.toThrow(/has not been filled in/);
+
+    await service.fill(TOKEN, { envFile: 'DEEPGRAM_API_KEY=dg-1\nOTHER=x\n' }, { via: 'upload' });
+    expect(row.valuesEncrypted).not.toContain('dg-1');
+    expect(row.keysSet).toEqual(['DEEPGRAM_API_KEY']);
+
+    await expect(service.claimDeployOverride('sr1', 'u2', 'at1')).rejects.toThrow(NotFoundException);
+    await expect(service.claimDeployOverride('sr1', 'u1', 'at2')).rejects.toThrow(/not at2/);
+
+    expect(await service.claimDeployOverride('sr1', 'u1', 'at1')).toEqual({ DEEPGRAM_API_KEY: 'dg-1' });
+    await expect(service.claimDeployOverride('sr1', 'u1', 'at1')).rejects.toThrow(/already used/);
+
+    // A deploy that failed gives it back; one that started drops the values.
+    await service.releaseDeployOverride('sr1');
+    expect(await service.claimDeployOverride('sr1', 'u1', 'at1')).toEqual({ DEEPGRAM_API_KEY: 'dg-1' });
+    await service.finishDeployOverride('sr1', 'agent-1');
+    expect(row).toMatchObject({ valuesEncrypted: null, consumedByAgentId: 'agent-1' });
+  });
+
   it('previews a file without setting anything', async () => {
     const { service, row, envVarTemplates } = make();
     const report = await service.preview(TOKEN, 'u1', { envFile: 'OPENAI_API_KEY=sk-1\nbroken line\n' });

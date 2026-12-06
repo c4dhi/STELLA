@@ -30,24 +30,33 @@ export class SecretRequestsTools implements McpToolProvider {
         description:
           'Get a one-time link where the user enters secrets in STELLA, so they never pass through this chat. ' +
           'Name exactly one target: envVarTemplateId (with keys; without, the declared secrets the template ' +
-          'lacks) or connectorId (its token). Give the user the url; it works once, for them only, within ' +
-          '10 minutes. A new link for the same target replaces the open one. Never ask for the values in the chat.',
+          'lacks), connectorId (its token), or agentTypeId with keys (env var overrides for one agents_deploy, ' +
+          'passed there as secretRequestId). Give the user the url; it works once, for them only, within ' +
+          '10 minutes. A new link for the same template or connector replaces the open one. Never ask for the ' +
+          'values in the chat.',
         scope: 'mcp:write',
         input: {
           envVarTemplateId: idArg('env var template', 'env_var_templates_list').optional(),
           connectorId: idArg('connector', 'connectors_list').optional(),
+          agentTypeId: idArg('agent type', 'agent_types_list').optional(),
           keys: z
             .array(z.string().max(128))
             .max(50)
             .optional()
-            .describe('Env var names to ask for (templates only)'),
+            .describe('Env var names to ask for: optional for a template, required for a deploy override'),
         },
         annotations: CREATES,
         handler: async (args, { auth }) => {
           const userId = auth.user.userId;
-          const targets = [args.envVarTemplateId, args.connectorId].filter(Boolean);
+          const targets = [args.envVarTemplateId, args.connectorId, args.agentTypeId].filter(Boolean);
           if (targets.length !== 1) {
-            throw new BadRequestException('Name exactly one of envVarTemplateId or connectorId');
+            throw new BadRequestException('Name exactly one of envVarTemplateId, connectorId or agentTypeId');
+          }
+          if (args.agentTypeId) {
+            return secretRequestLink(
+              await this.secretRequests.issueForDeploy(userId, args.agentTypeId, args.keys ?? []),
+              this.urls,
+            );
           }
           if (args.connectorId) {
             if (args.keys) throw new BadRequestException('A connector link asks for its token; keys is for templates');
