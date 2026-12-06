@@ -8,7 +8,10 @@ import {
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ResourceAccessService } from '../auth/resource-access.service.js';
-import { McpServerFactory } from './mcp-server.factory.js';
+import {
+  MAX_AUDITED_HIDDEN_CALLS,
+  McpServerFactory,
+} from './mcp-server.factory.js';
 import { McpAuthContext } from './mcp.types.js';
 import { summarizeToolArgs } from './mcp-audit.util.js';
 import { McpBearerGuard } from './guards/mcp-bearer.guard.js';
@@ -1074,6 +1077,16 @@ describe('MCP server over the SDK client', () => {
         errorCode: 'insufficient_scope',
       }),
     );
+  });
+
+  it('audits at most MAX_AUDITED_HIDDEN_CALLS hidden calls from one request', async () => {
+    const { factory, audit } = setup();
+    const call = { method: 'tools/call', params: { name: 'personas_delete', arguments: {} } };
+    await factory.recordHiddenCalls(
+      Array.from({ length: MAX_AUDITED_HIDDEN_CALLS + 5 }, () => call),
+      READ_WRITE,
+    );
+    expect(audit.record).toHaveBeenCalledTimes(MAX_AUDITED_HIDDEN_CALLS);
   });
 
   it('audits hidden calls in a batch too: admin-only and scope refusals, not visible or unknown tools', async () => {

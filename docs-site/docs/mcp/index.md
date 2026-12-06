@@ -97,7 +97,7 @@ A typical run looks like this:
 
 ## Limits
 
-- **Deletes follow the app's rules** (#236). `personas_delete`, `plan_templates_delete`, `agent_configurations_delete` and `env_var_templates_delete` delete only the user's own rows, with no admin override. `agent_uploads_delete` deletes the user's own upload, or anyone's for a system admin, as in the app. `sessions_delete` works for any member of the session's project, the same as in the app; a system admin has no more reach. `projects_delete` is for the project's owner or a system admin, the same as in the app (#267). `connectors_delete` deletes the user's own connector (#233). `agents_delete` stays for system admins only: deleting an agent for good is outside what the app lets a user do.
+- **Deletes follow the app's rules** (#236), and every `…_delete` tool needs the `mcp:delete` scope on top (#1048). `personas_delete`, `plan_templates_delete`, `agent_configurations_delete` and `env_var_templates_delete` delete only the user's own rows, with no admin override. `agent_uploads_delete` deletes the user's own upload, or anyone's for a system admin, as in the app. `sessions_delete` works for any member of the session's project, the same as in the app; a system admin has no more reach. `projects_delete` is for the project's owner or a system admin, the same as in the app (#267). `connectors_delete` deletes the user's own connector (#233). `agents_delete` stays for system admins only: deleting an agent for good is outside what the app lets a user do.
 - **Secrets never go through the chat.** No tool takes a secret for a template, a connector or a deploy: an API key in a template, a connector's token, or an env var override at deploy. A call that sends one is refused and saves nothing. (`projects_public_update`'s own `envVars` still take values in the call; see below.) Instead a tool hands back a **secret request link**, which the assistant gives to the user (see [Secrets](#secrets) below). Template settings the agent type declares with a non-secret type (`string`, `boolean`, `integer`, `number`, `enum`) can still be sent in the call.
 - An assistant only reaches projects its user is a member of, and only personas, plans, configurations and env var templates its user owns. System-default personas can be read but not changed.
 - **Project collaborators:** only the project owner can invite or remove one; any member can read the list. `projects_delete` is for the owner (or a system admin) only, as in the app.
@@ -130,7 +130,7 @@ A template link takes every key in a `.env` file: keys the link didn't ask for b
 
 ## Audit log
 
-**Every** MCP call is recorded in the `McpAuditLog` table: reads and writes, successful or failed. That includes a call to a tool the connection can't see, refused as "tool not found": its record has the error code `insufficient_scope`, or `not_system_admin` for a system-admin tool. A record holds:
+**Every** MCP call is recorded in the `McpAuditLog` table: reads and writes, successful or failed. That includes a call to a tool the connection can't see, refused as "tool not found": its record has the error code `insufficient_scope`, or `not_system_admin` for a system-admin tool. One request records at most 20 such calls; the server log counts the rest. A record holds:
 
 - the user;
 - the personal access token or signed-in app that made the call;

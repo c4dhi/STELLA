@@ -85,6 +85,9 @@ function messageOf(error: HttpException): string {
   return typeof message === 'string' ? message : error.message;
 }
 
+// Audit rows written for refused calls to hidden tools in one request (#1048).
+export const MAX_AUDITED_HIDDEN_CALLS = 20;
+
 /**
  * Builds one McpServer per request (stateless Streamable HTTP), exposing only
  * the tools the caller's token scopes allow. Every call goes through run():
@@ -125,11 +128,19 @@ export class McpServerFactory {
    */
   async recordHiddenCalls(body: unknown, auth: McpAuthContext): Promise<void> {
     const messages = Array.isArray(body) ? body : [body];
-    for (const message of messages) {
-      if (message?.method !== 'tools/call') continue;
-      const name = message.params?.name;
-      const tool = this.tools.find((t) => t.name === name);
-      if (!tool || this.visibleTo(tool, auth)) continue;
+    const hidden = messages.flatMap((message) => {
+      if (message?.method !== 'tools/call') return [];
+      const tool = this.tools.find((t) => t.name === message.params?.name);
+      return tool && !this.visibleTo(tool, auth) ? [{ tool, message }] : [];
+    });
+    // A batch could carry any number of these: cap the audit rows one request writes.
+    const skipped = hidden.length - MAX_AUDITED_HIDDEN_CALLS;
+    if (skipped > 0) {
+      this.logger.warn(
+        `User ${auth.user.userId} sent ${hidden.length} calls to tools they can't see in one request; ${skipped} not audited`,
+      );
+    }
+    for (const { tool, message } of hidden.slice(0, MAX_AUDITED_HIDDEN_CALLS)) {
       await this.audit.record({
         userId: auth.user.userId,
         tokenId: auth.tokenId,
