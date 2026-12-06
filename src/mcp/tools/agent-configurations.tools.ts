@@ -163,7 +163,7 @@ export class AgentConfigurationsTools implements McpToolProvider {
         description:
           "Delete one of the user's own agent configurations, as in the app. Nobody, a system admin included, " +
           "can delete another user's.",
-        scope: 'mcp:write',
+        scope: 'mcp:delete',
         input: { agentConfigurationId },
         annotations: DELETES,
         handler: async ({ agentConfigurationId }, ctx) => ({

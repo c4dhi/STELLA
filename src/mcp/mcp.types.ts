@@ -108,6 +108,7 @@ export const ENDS: ToolAnnotations = {
 // Permanently removes a row. Every delete follows its REST route's access rule
 // (#233, #236), with no more reach for a system admin than the app gives one.
 // The exception is agents_delete, which is for system admins only (#233).
+// Every tool with these annotations needs the mcp:delete scope (#1048).
 export const DELETES: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: true,

@@ -23,7 +23,7 @@ Claude and ChatGPT reach Stella from their own servers, so the address must be p
 ### Sign in with Stella (Claude, ChatGPT, Claude Code)
 
 1. Add Stella as a custom connector in the app, with the connector address as its URL. In Claude this is **Settings → Connectors → Add custom connector**. ChatGPT needs **Developer mode** under Apps & Connectors, with OAuth as the authentication. In Claude Code, run `claude mcp add --transport http stella <connector address>`, then `/mcp` → **stella** → **Authenticate**.
-2. A Stella page opens. Sign in and allow **read** or **read/write** access.
+2. A Stella page opens. Sign in and allow **read**, **read/write** or **read/write/delete** access. Read/write is chosen until you pick another.
 3. The app now has its own tokens. It appears under **Connected apps** in Settings → MCP Access, where you can disconnect it.
 
 Access tokens last an hour and renew themselves. A connection that goes unused for 30 days ends, and the app has to sign in again. A replayed or stolen refresh token also ends the connection.
@@ -32,7 +32,7 @@ Access tokens last an hour and renew themselves. A connection that goes unused f
 
 For scripts and tools that can't sign in, create a personal access token in Settings → MCP Access:
 
-- read or read/write access;
+- read, read/write or read/write/delete access (read/write by default);
 - valid for 7, 30, 90 or 365 days;
 - shown **once**, so copy it right away;
 - revocable at any time.
@@ -50,27 +50,31 @@ A token sent in the address (`?token=`) is refused.
 
 Apps such as claude.ai keep the tool list they got when they connected, so a tool added in a newer STELLA version doesn't show up until the connector is reconnected. Starting a new chat is not enough. `whoami` reports `serverVersion` and `toolCount`, and the assistant is told to suggest reconnecting when its own list has a different number of tools. To reconnect in Claude, open **Settings → Connectors**, then disconnect Stella and connect it again.
 
-## Scopes: read and read/write
+## Scopes: read, write and delete
 
-Every connection has one of two access levels, chosen when you sign in or create the token:
+Every connection has one of three access levels, chosen when you sign in or create the token:
 
 | Access | Scopes | What the assistant sees |
 |---|---|---|
 | Read | `mcp:read` | Only the read tools: lists, gets, transcripts, plan state, agent status and logs |
 | Read/write | `mcp:read` + `mcp:write` | Also the tools that create, update, start, stop and close things |
+| Read/write/delete | `mcp:read` + `mcp:write` + `mcp:delete` | Also the `…_delete` tools, which remove something for good |
 
-A connection only gets the tools its scopes allow. A read-only connection calling a write tool by name gets "tool not found" — it was never registered for that connection.
+A connection only gets the tools its scopes allow. A connection calling a tool outside its scopes by name gets "tool not found" — it was never registered for that connection. The refused call is still in the [audit log](#audit-log).
 
-Read/write covers starting and ending sessions, agents and invitation links, not only editing personas and plans.
+Read/write covers starting and ending sessions, agents and invitation links, not only editing personas and plans. It doesn't cover deleting: the `…_delete` tools need `mcp:delete` (#1048), so an assistant can only delete when you chose that.
+
+Tokens and connected apps from before `mcp:delete` existed keep read/write. To let one delete, create a new token, or disconnect the app and connect it again, choosing read/write/delete.
 
 Which tools need which scope:
 
 | Scope | Tools |
 |---|---|
 | `mcp:read` (43) | `whoami`, `personas_list`, `personas_get`, `plan_templates_list`, `plan_templates_get`, `agent_types_list`, `agent_types_get`, `tts_voices_list`, `agent_configurations_list`, `agent_configurations_get`, `projects_list`, `projects_get`, `projects_stats`, `project_metrics_get`, `projects_public_link_get`, `project_collaborators_list`, `sessions_list`, `sessions_get`, `session_transcript_get`, `session_transcript_types_get`, `session_state_get`, `session_timeline_get`, `session_participants_list`, `session_analytics_get`, `session_invitations_list`, `env_var_templates_list`, `env_var_templates_get`, `agents_get`, `agent_logs_get`, `agent_metrics_get`, `agent_uploads_list`, `agent_uploads_build_status`, `agent_uploads_build_history`, `agent_uploads_shares_get`, `connectors_list`, `connectors_get`, `secret_requests_get`, `user_messages_list`, `user_messages_unread_count_get`, `agent_metrics_plan_completion_list`, `agent_metrics_stage_points_get`, `agent_metrics_timeline_get`, `session_monitoring_logs_get` |
-| `mcp:write` (49) | `personas_create`, `personas_update`, `personas_duplicate`, `plan_templates_create`, `plan_templates_update`, `plan_templates_duplicate`, `plan_templates_generate`, `agent_configurations_create`, `agent_configurations_update`, `agent_configurations_duplicate`, `env_var_templates_create`, `env_var_templates_update`, `env_var_templates_duplicate`, `projects_create`, `projects_update`, `projects_public_update`, `project_collaborators_invite`, `project_collaborators_remove`, `sessions_create`, `sessions_update`, `sessions_close`, `session_invitations_create`, `session_invitations_revoke`, `agents_deploy`, `agents_restart`, `agents_stop`, `agent_uploads_create`, `agent_uploads_build`, `agent_uploads_shares_update`, `connectors_create`, `connectors_update`, `connectors_test`, `connector_shares_set`, `secret_requests_create`, `user_messages_mark_read`, `session_invitations_delete`, `session_participants_remove`, `connectors_delete`, `user_messages_delete`, `project_invitations_cancel`, `project_invitations_accept`, `project_invitations_decline`, `agent_configurations_delete`, `agent_uploads_delete`, `env_var_templates_delete`, `personas_delete`, `plan_templates_delete`, `projects_delete`, `sessions_delete` |
+| `mcp:write` (39) | `personas_create`, `personas_update`, `personas_duplicate`, `plan_templates_create`, `plan_templates_update`, `plan_templates_duplicate`, `plan_templates_generate`, `agent_configurations_create`, `agent_configurations_update`, `agent_configurations_duplicate`, `env_var_templates_create`, `env_var_templates_update`, `env_var_templates_duplicate`, `projects_create`, `projects_update`, `projects_public_update`, `project_collaborators_invite`, `project_collaborators_remove`, `sessions_create`, `sessions_update`, `sessions_close`, `session_invitations_create`, `session_invitations_revoke`, `agents_deploy`, `agents_restart`, `agents_stop`, `agent_uploads_create`, `agent_uploads_build`, `agent_uploads_shares_update`, `connectors_create`, `connectors_update`, `connectors_test`, `connector_shares_set`, `secret_requests_create`, `user_messages_mark_read`, `session_participants_remove`, `project_invitations_cancel`, `project_invitations_accept`, `project_invitations_decline` |
+| `mcp:delete` (10) | `session_invitations_delete`, `connectors_delete`, `user_messages_delete`, `agent_configurations_delete`, `agent_uploads_delete`, `env_var_templates_delete`, `personas_delete`, `plan_templates_delete`, `projects_delete`, `sessions_delete` |
 
-System admins also get, with `mcp:read`: `platform_settings_get`, `agent_reviews_list`, `agent_reviews_get`, `admin_dashboard_get`, `admin_users_list`, `admin_capacity_get`, `admin_monitoring_status_get`, `admin_sessions_list`, `admin_session_activity_get`, `admin_server_metrics_get`, `admin_usage_history_get`; and with `mcp:write`: `platform_settings_update`, `agent_reviews_approve`, `agent_reviews_reject`, `admin_users_verify`, `admin_users_set_admin`, `admin_capacity_record`, and `agents_delete`. Nobody else sees them, and calling one by name answers "tool not found" — it was never registered for that connection.
+System admins also get, with `mcp:read`: `platform_settings_get`, `agent_reviews_list`, `agent_reviews_get`, `admin_dashboard_get`, `admin_users_list`, `admin_capacity_get`, `admin_monitoring_status_get`, `admin_sessions_list`, `admin_session_activity_get`, `admin_server_metrics_get`, `admin_usage_history_get`; and with `mcp:write`: `platform_settings_update`, `agent_reviews_approve`, `agent_reviews_reject`, `admin_users_verify`, `admin_users_set_admin` and `admin_capacity_record`; and with `mcp:delete`: `agents_delete`. Nobody else sees them, and calling one by name answers "tool not found" — it was never registered for that connection.
 
 ## The tools
 
@@ -93,7 +97,7 @@ A typical run looks like this:
 
 ## Limits
 
-- **Deletes follow the app's rules** (#236). `personas_delete`, `plan_templates_delete`, `agent_configurations_delete` and `env_var_templates_delete` delete only the user's own rows, with no admin override. `agent_uploads_delete` deletes the user's own upload, or anyone's for a system admin, as in the app. `sessions_delete` works for any member of the session's project, the same as in the app; a system admin has no more reach. `projects_delete` is for the project's owner or a system admin, the same as in the app (#267). `connectors_delete` deletes the user's own connector (#233). `agents_delete` stays for system admins only: deleting an agent for good is outside what the app lets a user do.
+- **Deletes follow the app's rules** (#236), and every `…_delete` tool needs the `mcp:delete` scope on top (#1048). `personas_delete`, `plan_templates_delete`, `agent_configurations_delete` and `env_var_templates_delete` delete only the user's own rows, with no admin override. `agent_uploads_delete` deletes the user's own upload, or anyone's for a system admin, as in the app. `sessions_delete` works for any member of the session's project, the same as in the app; a system admin has no more reach. `projects_delete` is for the project's owner or a system admin, the same as in the app (#267). `connectors_delete` deletes the user's own connector (#233). `agents_delete` stays for system admins only: deleting an agent for good is outside what the app lets a user do.
 - **Secrets never go through the chat.** No tool takes a secret for a template, a connector or a deploy: an API key in a template, a connector's token, or an env var override at deploy. A call that sends one is refused and saves nothing. (`projects_public_update`'s own `envVars` still take values in the call; see below.) Instead a tool hands back a **secret request link**, which the assistant gives to the user (see [Secrets](#secrets) below). Template settings the agent type declares with a non-secret type (`string`, `boolean`, `integer`, `number`, `enum`) can still be sent in the call.
 - An assistant only reaches projects its user is a member of, and only personas, plans, configurations and env var templates its user owns. System-default personas can be read but not changed.
 - **Project collaborators:** only the project owner can invite or remove one; any member can read the list. `projects_delete` is for the owner (or a system admin) only, as in the app.
@@ -126,7 +130,7 @@ A template link takes every key in a `.env` file: keys the link didn't ask for b
 
 ## Audit log
 
-**Every** MCP call is recorded in the `McpAuditLog` table: reads and writes, successful or failed. A record holds:
+**Every** MCP call is recorded in the `McpAuditLog` table: reads and writes, successful or failed. That includes a call to a tool the connection can't see, refused as "tool not found": its record has the error code `insufficient_scope`, or `not_system_admin` for a system-admin tool. One request records at most 20 such calls; the server log counts the rest. A record holds:
 
 - the user;
 - the personal access token or signed-in app that made the call;

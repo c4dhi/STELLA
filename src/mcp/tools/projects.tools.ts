@@ -592,7 +592,7 @@ export class ProjectsTools implements McpToolProvider {
           "Delete a project the user owns; a system admin can delete any. Other members can't, as in the app. " +
           'Closes its live sessions and stops every running agent in it first, ' +
           'then removes it and everything under it: sessions, invitations, collaborators.',
-        scope: 'mcp:write',
+        scope: 'mcp:delete',
         input: { projectId },
         annotations: DELETES,
         handler: async ({ projectId }, { auth }) => {

@@ -275,7 +275,7 @@ export class SessionsTools implements McpToolProvider {
           'Delete an invitation link for good, so it no longer shows in session_invitations_list. Only a link ' +
           'nobody has joined through can be deleted; one a participant joined through is refused, even after ' +
           'session_participants_remove, as in the app. session_invitations_revoke stops a link working and keeps it listed.',
-        scope: 'mcp:write',
+        scope: 'mcp:delete',
         input: { invitationId },
         annotations: DELETES,
         handler: async ({ invitationId }, { auth }) => {
@@ -494,7 +494,7 @@ export class SessionsTools implements McpToolProvider {
           'Delete a session in one of the user\'s projects, as in the app. Stops its agents first, then removes it and everything in ' +
           'it: the transcript, participants and plan state. Different from sessions_close, which ends a ' +
           'session but keeps its transcript readable.',
-        scope: 'mcp:write',
+        scope: 'mcp:delete',
         input: { sessionId },
         annotations: DELETES,
         handler: async ({ sessionId }, { auth }) => {

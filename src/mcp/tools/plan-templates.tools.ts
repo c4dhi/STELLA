@@ -157,7 +157,7 @@ export class PlanTemplatesTools implements McpToolProvider {
         description:
           "Delete one of the user's own plan templates, as in the app. Nobody, a system admin included, can " +
           "delete another user's.",
-        scope: 'mcp:write',
+        scope: 'mcp:delete',
         input: { planId },
         annotations: DELETES,
         handler: async ({ planId }, ctx) => ({

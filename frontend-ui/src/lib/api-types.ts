@@ -1983,8 +1983,8 @@ export interface PlatformFeatures {
 // MCP access tokens (Settings → MCP Access)
 // ============================================================================
 
-export type AccessTokenScope = 'mcp:read' | 'mcp:write'
-export type AccessTokenAccess = 'read' | 'read_write'
+export type AccessTokenScope = 'mcp:read' | 'mcp:write' | 'mcp:delete'
+export type AccessTokenAccess = 'read' | 'read_write' | 'read_write_delete'
 export type AccessTokenExpiryDays = 7 | 30 | 90 | 365
 
 // ============================================================================

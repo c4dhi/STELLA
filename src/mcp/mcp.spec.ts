@@ -8,7 +8,10 @@ import {
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ResourceAccessService } from '../auth/resource-access.service.js';
-import { McpServerFactory } from './mcp-server.factory.js';
+import {
+  MAX_AUDITED_HIDDEN_CALLS,
+  McpServerFactory,
+} from './mcp-server.factory.js';
 import { McpAuthContext } from './mcp.types.js';
 import { summarizeToolArgs } from './mcp-audit.util.js';
 import { McpBearerGuard } from './guards/mcp-bearer.guard.js';
@@ -61,6 +64,11 @@ const READ_WRITE: McpAuthContext = {
   user: USER,
   tokenId: 't1',
   scopes: ['mcp:read', 'mcp:write'],
+};
+// The *_delete tools need mcp:delete on top (#1048).
+const READ_WRITE_DELETE: McpAuthContext = {
+  ...READ_WRITE,
+  scopes: ['mcp:read', 'mcp:write', 'mcp:delete'],
 };
 
 function setup() {
@@ -997,7 +1005,7 @@ async function connect(factory: McpServerFactory, auth: McpAuthContext) {
 const parse = (result: any) => JSON.parse(result.content[0].text);
 
 describe('MCP server over the SDK client', () => {
-  it('lists only read tools to a read-only token, and every tool to a read/write token', async () => {
+  it('lists read tools to a read-only token, write tools to read/write, and deletes only with mcp:delete', async () => {
     const { factory } = setup();
     const readNames = (
       await (await connect(factory, READ)).listTools()
@@ -1014,10 +1022,91 @@ describe('MCP server over the SDK client', () => {
         'agent_configurations_create',
       ]),
     );
-    // Every delete follows its REST route's rule now (#236), so a
-    // read/write token sees them; a read-only one never does.
-    expect(allNames.some((n) => n.includes('delete'))).toBe(true);
-    expect(readNames.some((n) => n.includes('delete'))).toBe(false);
+    // Deletes need mcp:delete (#1048): only that token sees them.
+    const deleteNames = (
+      await (await connect(factory, READ_WRITE_DELETE)).listTools()
+    ).tools.map((t) => t.name);
+    expect(allNames.some((n) => n.endsWith('_delete'))).toBe(false);
+    expect(readNames.some((n) => n.endsWith('_delete'))).toBe(false);
+    expect(deleteNames.filter((n) => n.endsWith('_delete')).sort()).toEqual([
+      'agent_configurations_delete',
+      'agent_uploads_delete',
+      'connectors_delete',
+      'env_var_templates_delete',
+      'personas_delete',
+      'plan_templates_delete',
+      'projects_delete',
+      'session_invitations_delete',
+      'sessions_delete',
+      'user_messages_delete',
+    ]);
+  });
+
+  it('gives every *_delete tool, and only those, the mcp:delete scope (#1048)', () => {
+    const { factory } = setup();
+    for (const t of (factory as any).tools) {
+      expect([t.name, t.scope === 'mcp:delete']).toEqual([
+        t.name,
+        t.name.endsWith('_delete'),
+      ]);
+    }
+  });
+
+  it('audits a call to a tool the token cannot see, which the SDK answers "not found" (#1048)', async () => {
+    const { factory, personas, audit } = setup();
+    const client = await connect(factory, READ_WRITE);
+    const body = {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'personas_delete', arguments: { personaId: 'pe1' } },
+    };
+    await factory.recordHiddenCalls(body, READ_WRITE);
+    const result: any = await client.callTool(body.params);
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('not found');
+    expect(personas.remove).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u1',
+        tokenId: 't1',
+        tool: 'personas_delete',
+        args: { personaId: 'pe1' },
+        success: false,
+        errorCode: 'insufficient_scope',
+      }),
+    );
+  });
+
+  it('audits at most MAX_AUDITED_HIDDEN_CALLS hidden calls from one request', async () => {
+    const { factory, audit } = setup();
+    const call = { method: 'tools/call', params: { name: 'personas_delete', arguments: {} } };
+    await factory.recordHiddenCalls(
+      Array.from({ length: MAX_AUDITED_HIDDEN_CALLS + 5 }, () => call),
+      READ_WRITE,
+    );
+    expect(audit.record).toHaveBeenCalledTimes(MAX_AUDITED_HIDDEN_CALLS);
+  });
+
+  it('audits hidden calls in a batch too: admin-only and scope refusals, not visible or unknown tools', async () => {
+    const { factory, audit } = setup();
+    await factory.recordHiddenCalls(
+      [
+        { method: 'tools/call', params: { name: 'agents_delete', arguments: { agentId: 'a1' } } },
+        { method: 'tools/call', params: { name: 'personas_get', arguments: {} } },
+        { method: 'tools/call', params: { name: 'no_such_tool' } },
+        { method: 'tools/list' },
+      ],
+      READ_WRITE_DELETE,
+    );
+    expect(audit.record).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tool: 'agents_delete',
+        errorCode: 'not_system_admin',
+      }),
+    );
   });
 
   it('marks read tools read-only for the client', async () => {
@@ -2227,7 +2316,7 @@ describe('McpOriginGuard', () => {
 });
 
 describe('MCP connector tools', () => {
-  it('lists and tests with read/write, and deletes only with read/write', () => {
+  it('lists and tests with read/write, and deletes only with mcp:delete', () => {
     const { factory } = setup();
     const read = factory.toolNamesFor(READ);
     expect(read).toEqual(
@@ -2243,7 +2332,10 @@ describe('MCP connector tools', () => {
       expect(factory.toolNamesFor(READ_WRITE)).toContain(write);
     }
     expect(read).not.toContain('connectors_delete');
-    expect(factory.toolNamesFor(READ_WRITE)).toContain('connectors_delete');
+    expect(factory.toolNamesFor(READ_WRITE)).not.toContain('connectors_delete');
+    expect(factory.toolNamesFor(READ_WRITE_DELETE)).toContain(
+      'connectors_delete',
+    );
   });
 
   it('refuses a token in the call, saves nothing, and keeps it out of the audit log (#1078)', async () => {
@@ -2488,7 +2580,7 @@ describe('MCP connector tools', () => {
 });
 
 describe('MCP project tools', () => {
-  it('lists read tools to a read-only token, write tools only to read/write, including delete', () => {
+  it('lists read tools to a read-only token, write tools only to read/write, delete only with mcp:delete', () => {
     const { factory } = setup();
     const read = factory.toolNamesFor(READ);
     expect(read).toEqual(
@@ -2511,11 +2603,10 @@ describe('MCP project tools', () => {
       expect(read).not.toContain(write);
       expect(factory.toolNamesFor(READ_WRITE)).toContain(write);
     }
-    expect(
-      factory
-        .toolNamesFor(READ_WRITE)
-        .some((n) => n.startsWith('project') && n.includes('delete')),
-    ).toBe(true);
+    expect(factory.toolNamesFor(READ_WRITE)).not.toContain('projects_delete');
+    expect(factory.toolNamesFor(READ_WRITE_DELETE)).toContain(
+      'projects_delete',
+    );
   });
 
   it('only shows a project the user is a member of', async () => {
@@ -3025,7 +3116,7 @@ describe('MCP project tools', () => {
 });
 
 describe('MCP env var template tools', () => {
-  it('lists and gets with read, creates, updates and deletes only with write', () => {
+  it('lists and gets with read, creates and updates with write, deletes only with mcp:delete', () => {
     const { factory } = setup();
     const read = factory.toolNamesFor(READ);
     expect(read).toEqual(
@@ -3041,11 +3132,12 @@ describe('MCP env var template tools', () => {
       expect(read).not.toContain(write);
       expect(factory.toolNamesFor(READ_WRITE)).toContain(write);
     }
-    expect(
-      factory
-        .toolNamesFor(READ_WRITE)
-        .some((n) => n.startsWith('env_var_templates') && n.includes('delete')),
-    ).toBe(true);
+    expect(factory.toolNamesFor(READ_WRITE)).not.toContain(
+      'env_var_templates_delete',
+    );
+    expect(factory.toolNamesFor(READ_WRITE_DELETE)).toContain(
+      'env_var_templates_delete',
+    );
   });
 
   it('only gets a template the user owns', async () => {
@@ -3718,7 +3810,7 @@ describe('MCP delete tools (each follows its REST route, #236)', () => {
   const ADMIN_RW: McpAuthContext = {
     user: ADMIN,
     tokenId: 't2',
-    scopes: ['mcp:read', 'mcp:write'],
+    scopes: ['mcp:read', 'mcp:write', 'mcp:delete'],
   };
   // Deletes that follow their REST route (#236). agents_delete stays
   // system-admin only (#233, Felix 3 Dec) and is tested on its own below.
@@ -3732,13 +3824,15 @@ describe('MCP delete tools (each follows its REST route, #236)', () => {
     'agent_uploads_delete',
   ];
 
-  it('are listed to every user with mcp:write, never with mcp:read alone', () => {
+  it('are listed to every user with mcp:delete, never with mcp:read or mcp:write alone', () => {
     const { factory, tool } = setup();
     const read = factory.toolNamesFor(READ);
     const readWrite = factory.toolNamesFor(READ_WRITE);
+    const readWriteDelete = factory.toolNamesFor(READ_WRITE_DELETE);
     for (const name of DELETE_TOOLS) {
       expect(read).not.toContain(name);
-      expect(readWrite).toContain(name);
+      expect(readWrite).not.toContain(name);
+      expect(readWriteDelete).toContain(name);
       expect(tool(name).systemAdminOnly).toBeFalsy();
       expect(tool(name).annotations.destructiveHint).toBe(true);
     }
@@ -3746,7 +3840,7 @@ describe('MCP delete tools (each follows its REST route, #236)', () => {
 
   it('delete a session only in a project of the caller, an admin included, as REST does', async () => {
     const { factory, tool, sessions, audit } = setup();
-    for (const auth of [READ_WRITE, ADMIN_RW]) {
+    for (const auth of [READ_WRITE_DELETE, ADMIN_RW]) {
       const other: any = await factory.run(
         tool('sessions_delete'),
         { sessionId: 's2' },
@@ -3758,7 +3852,7 @@ describe('MCP delete tools (each follows its REST route, #236)', () => {
     const own: any = await factory.run(
       tool('sessions_delete'),
       { sessionId: 's1' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(own.isError).toBeFalsy();
     expect(sessions.delete).toHaveBeenCalledWith('s1');
@@ -3770,7 +3864,7 @@ describe('MCP delete tools (each follows its REST route, #236)', () => {
   it('delete a project only as its owner or a system admin, narrower than REST on purpose', async () => {
     const { factory, tool, projects } = setup();
     const COLLABORATOR_RW: McpAuthContext = {
-      ...READ_WRITE,
+      ...READ_WRITE_DELETE,
       user: {
         ...USER,
         projectIds: ['p1', 'p3'],
@@ -3786,11 +3880,11 @@ describe('MCP delete tools (each follows its REST route, #236)', () => {
     const stranger: any = await factory.run(
       tool('projects_delete'),
       { projectId: 'p2' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(parse(stranger).error.status).toBe(404);
     expect(projects.remove).not.toHaveBeenCalled();
-    await factory.run(tool('projects_delete'), { projectId: 'p1' }, READ_WRITE);
+    await factory.run(tool('projects_delete'), { projectId: 'p1' }, READ_WRITE_DELETE);
     expect(projects.remove).toHaveBeenCalledWith('p1');
     await factory.run(tool('projects_delete'), { projectId: 'p2' }, ADMIN_RW);
     expect(projects.remove).toHaveBeenCalledWith('p2');
@@ -3799,17 +3893,17 @@ describe('MCP delete tools (each follows its REST route, #236)', () => {
   it('pass the caller, not admin rights, to the owned-row deletes', async () => {
     const { factory, tool, personas, plans, configurations, envVarTemplates } =
       setup();
-    await factory.run(tool('personas_delete'), { personaId: 'pe1' }, READ_WRITE);
-    await factory.run(tool('plan_templates_delete'), { planId: 'pl1' }, READ_WRITE);
+    await factory.run(tool('personas_delete'), { personaId: 'pe1' }, READ_WRITE_DELETE);
+    await factory.run(tool('plan_templates_delete'), { planId: 'pl1' }, READ_WRITE_DELETE);
     await factory.run(
       tool('agent_configurations_delete'),
       { agentConfigurationId: 'c1' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     await factory.run(
       tool('env_var_templates_delete'),
       { envVarTemplateId: 'e1' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(personas.remove).toHaveBeenCalledWith('pe1', 'u1');
     expect(plans.remove).toHaveBeenCalledWith('pl1', 'u1');
@@ -3822,7 +3916,7 @@ describe('MCP delete tools (each follows its REST route, #236)', () => {
     await factory.run(
       tool('agent_uploads_delete'),
       { agentTypeId: 'at-mine' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(agentUploadService.deleteAgent).toHaveBeenCalledWith(
       'at-mine',
@@ -4077,7 +4171,7 @@ describe('MCP delete and clean-up tools (#233)', () => {
   const ADMIN_RW: McpAuthContext = {
     user: { ...USER, userId: 'admin-1', isSystemAdmin: true },
     tokenId: 't2',
-    scopes: ['mcp:read', 'mcp:write'],
+    scopes: ['mcp:read', 'mcp:write', 'mcp:delete'],
   };
   const MEMBER_TOOLS = [
     'session_invitations_delete',
@@ -4089,13 +4183,15 @@ describe('MCP delete and clean-up tools (#233)', () => {
     'project_invitations_decline',
   ];
 
-  it('lists the member tools with read/write only, marked destructive except accept', () => {
+  it('lists the member tools with read/write (deletes only with mcp:delete), marked destructive except accept', () => {
     const { factory, tool } = setup();
     const read = factory.toolNamesFor(READ);
     const readWrite = factory.toolNamesFor(READ_WRITE);
+    const readWriteDelete = factory.toolNamesFor(READ_WRITE_DELETE);
     for (const name of MEMBER_TOOLS) {
       expect(read).not.toContain(name);
-      expect(readWrite).toContain(name);
+      expect(readWrite.includes(name)).toBe(!name.endsWith('_delete'));
+      expect(readWriteDelete).toContain(name);
       expect(tool(name).annotations.readOnlyHint).toBe(false);
       expect(tool(name).annotations.destructiveHint).toBe(
         name !== 'project_invitations_accept',
@@ -4106,11 +4202,11 @@ describe('MCP delete and clean-up tools (#233)', () => {
   it('keeps agents_delete for system admins: hidden from and refused to anyone else', async () => {
     const { factory, tool, agents, audit } = setup();
     expect(tool('agents_delete').systemAdminOnly).toBe(true);
-    expect(factory.toolNamesFor(READ_WRITE)).not.toContain('agents_delete');
+    expect(factory.toolNamesFor(READ_WRITE_DELETE)).not.toContain('agents_delete');
     const result: any = await factory.run(
       tool('agents_delete'),
       { agentId: 'a1' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(parse(result).error.status).toBe(403);
     expect(agents.delete).not.toHaveBeenCalled();
@@ -4143,14 +4239,14 @@ describe('MCP delete and clean-up tools (#233)', () => {
     const ok: any = await factory.run(
       tool('session_invitations_delete'),
       { invitationId: 'i1' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(ok.structuredContent).toEqual({ deleted: true, id: 'i1' });
     expect(invitations.delete).toHaveBeenCalledWith('i1');
     const other: any = await factory.run(
       tool('session_invitations_delete'),
       { invitationId: 'i2' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(parse(other).error.status).toBe(404);
     expect(invitations.delete).toHaveBeenCalledTimes(1);
@@ -4167,14 +4263,14 @@ describe('MCP delete and clean-up tools (#233)', () => {
     const ok: any = await factory.run(
       tool('session_participants_remove'),
       { participantId: 'p1' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(ok.isError).toBeFalsy();
     expect(sessions.removeParticipant).toHaveBeenCalledWith('p1');
     const other: any = await factory.run(
       tool('session_participants_remove'),
       { participantId: 'p2' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(parse(other).error.status).toBe(404);
     expect(sessions.removeParticipant).toHaveBeenCalledTimes(1);
@@ -4185,7 +4281,7 @@ describe('MCP delete and clean-up tools (#233)', () => {
     const result: any = await factory.run(
       tool('connectors_delete'),
       { connectorId: 'c1' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(result.structuredContent).toEqual({ deleted: true, id: 'c1' });
     expect(connectors.remove).toHaveBeenCalledWith('c1', 'u1');
@@ -4196,14 +4292,14 @@ describe('MCP delete and clean-up tools (#233)', () => {
     const ok: any = await factory.run(
       tool('user_messages_delete'),
       { messageId: 'msg1' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(ok.structuredContent).toEqual({ deleted: true, id: 'msg1' });
     expect(userMessages.deleteMessage).toHaveBeenCalledWith('u1', 'msg1');
     const other: any = await factory.run(
       tool('user_messages_delete'),
       { messageId: 'msg-other' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(parse(other).error.status).toBe(403);
   });
@@ -4213,7 +4309,7 @@ describe('MCP delete and clean-up tools (#233)', () => {
     const cancelled: any = await factory.run(
       tool('project_invitations_cancel'),
       { invitationId: 'pi1' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(cancelled.structuredContent).toEqual({
       cancelled: true,
@@ -4226,7 +4322,7 @@ describe('MCP delete and clean-up tools (#233)', () => {
     const accepted: any = await factory.run(
       tool('project_invitations_accept'),
       { invitationId: 'pi2' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(accepted.structuredContent).toMatchObject({
       id: 'pi2',
@@ -4239,7 +4335,7 @@ describe('MCP delete and clean-up tools (#233)', () => {
     const declined: any = await factory.run(
       tool('project_invitations_decline'),
       { invitationId: 'pi3' },
-      READ_WRITE,
+      READ_WRITE_DELETE,
     );
     expect(declined.structuredContent).toEqual({ declined: true, id: 'pi3' });
     expect(projectInvitations.declineInvitation).toHaveBeenCalledWith(

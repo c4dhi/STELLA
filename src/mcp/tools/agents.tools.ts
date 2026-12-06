@@ -319,7 +319,7 @@ export class AgentsTools implements McpToolProvider {
         description:
           'Delete any agent for good, as a system admin: stops its pod if it still runs, then removes the agent. ' +
           'Different from agents_stop, which keeps the agent so agents_restart can bring it back.',
-        scope: 'mcp:write',
+        scope: 'mcp:delete',
         systemAdminOnly: true,
         input: { agentId },
         annotations: DELETES,

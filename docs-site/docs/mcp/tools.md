@@ -12,7 +12,7 @@ Conventions used on this page:
 
 - An input marked *optional* can be left out. On an `…_update` tool, every field except the id is optional, and a field left out stays as it is.
 - Ids are strings. Each id's description, as the assistant sees it, says which tool lists them.
-- Each heading names the scope the tool needs: `mcp:read` or `mcp:write`. A read-only connection doesn't see the `mcp:write` tools, and gets "tool not found" if it calls one by name — it was never registered for that connection.
+- Each heading names the scope the tool needs: `mcp:read`, `mcp:write` or `mcp:delete`. A connection doesn't see the tools outside its scopes, and gets "tool not found" if it calls one by name — it was never registered for that connection. The `…_delete` tools need `mcp:delete`; read/write alone doesn't include it.
 - On failure, every tool returns `{ "error": { "status", "message" } }` instead of the result shown here. `404` also means "not yours".
 - A call with an unknown field, at the top level or nested inside one (e.g. a `connectorBindings` entry), is refused with an "Invalid arguments" error rather than having that field quietly dropped.
 
@@ -85,7 +85,7 @@ Copy a persona the user can see — their own, or a system default — into a ne
 
 **Returns:** the new persona, as `personas_get` shows it.
 
-### `personas_delete` · `mcp:write`
+### `personas_delete` · `mcp:delete`
 
 Delete one of the user's own personas, as in the app. System defaults cannot be deleted, and nobody — a system admin included — can delete another user's persona.
 
@@ -143,7 +143,7 @@ Copy a plan template the user owns into a new one, named "`<name>` (Copy)".
 
 **Returns:** the new plan template, as `plan_templates_get` shows it.
 
-### `plan_templates_delete` · `mcp:write`
+### `plan_templates_delete` · `mcp:delete`
 
 Delete one of the user's own plan templates, as in the app. Nobody — a system admin included — can delete another user's.
 
@@ -241,7 +241,7 @@ Copy a configuration the user owns into a new one, named "`<name>` (Copy)", for 
 
 **Returns:** the new configuration, as `agent_configurations_get` shows it.
 
-### `agent_configurations_delete` · `mcp:write`
+### `agent_configurations_delete` · `mcp:delete`
 
 Delete one of the user's own agent configurations, as in the app. Nobody — a system admin included — can delete another user's.
 
@@ -313,7 +313,7 @@ Share a custom agent with exactly these projects, replacing the current set. The
 
 **Returns:** `{ projectIds }`.
 
-### `agent_uploads_delete` · `mcp:write`
+### `agent_uploads_delete` · `mcp:delete`
 
 Delete an uploaded agent type the user owns; a system admin can delete anyone's, as in the app. Stops its running agents first, and removes its env var templates and agent configurations with it. Refused while a public project uses it or another user's agent of it still runs.
 
@@ -462,7 +462,7 @@ Decline a pending invitation sent to the caller.
 
 **Returns:** `{ declined: true, id }`.
 
-### `projects_delete` · `mcp:write`
+### `projects_delete` · `mcp:delete`
 
 Delete a project the user owns; a system admin can delete any project. Other members can't, the same as in the app. Closes its live sessions and stops every running agent in it first, then removes it and everything under it: sessions, invitations, collaborators.
 
@@ -614,7 +614,7 @@ Per-stage latency for one session's turns, with a summary across stages. Differe
 
 **Returns:** `stages` (per-stage `count`, `mean_ms` and similar) and `summary`.
 
-### `sessions_delete` · `mcp:write`
+### `sessions_delete` · `mcp:delete`
 
 Delete a session in one of the user's projects, as in the app. Stops its agents first, then removes it and everything in it: the transcript, participants and plan state. Different from `sessions_close`, which ends a session but keeps its transcript readable. A system admin has no more reach here than any member.
 
@@ -665,7 +665,7 @@ Make an open invitation link stop working. A participant who already joined stay
 
 **Returns:** the revoked invitation, as `session_invitations_list` shows each one.
 
-### `session_invitations_delete` · `mcp:write`
+### `session_invitations_delete` · `mcp:delete`
 
 Delete an invitation link for good, so it no longer shows in `session_invitations_list`. Only a link nobody has joined through can be deleted: one a participant joined through is refused, even after `session_participants_remove`, the same as in the app. `session_invitations_revoke` stops a link working and keeps it listed.
 
@@ -740,7 +740,7 @@ Change a template's name, description or variables.
 
 **Returns:** the template, as `env_var_templates_get` shows it.
 
-### `env_var_templates_delete` · `mcp:write`
+### `env_var_templates_delete` · `mcp:delete`
 
 Delete one of the user's own env var templates, as in the app. Nobody — a system admin included — can delete another user's.
 
@@ -829,7 +829,7 @@ Stop an agent and remove its pod. The agent and its messages stay, and `agents_r
 
 **Returns:** the stopped agent, as `agents_get` shows it. Its `healthState` may still read `ready` ([#807](https://github.com/c4dhi/STELLA/issues/807)).
 
-### `agents_delete` · `mcp:write` · system admins only
+### `agents_delete` · `mcp:delete` · system admins only
 
 Delete any agent for good: stops its pod if it still runs, then removes the agent. Different from `agents_stop`, which keeps the agent so `agents_restart` can bring it back. Anyone else gets "tool not found" calling it by name.
 
@@ -1107,7 +1107,7 @@ Members of those projects can bind the connector to their agents. The agents cal
 
 **Returns:** the connector, as `connectors_get` shows it.
 
-### `connectors_delete` · `mcp:write`
+### `connectors_delete` · `mcp:delete`
 
 Delete a connector the user owns, with its token and its shares. Agents already running with it can no longer call it, and a deploy that binds it is refused.
 
@@ -1141,7 +1141,7 @@ Mark one of the caller's own inbox messages as read.
 
 **Returns:** the message, as `user_messages_list` shows it, with `read: true`.
 
-### `user_messages_delete` · `mcp:write`
+### `user_messages_delete` · `mcp:delete`
 
 Delete one of the caller's own inbox messages. Deleting a project invitation's message doesn't answer the invitation: use `project_invitations_accept` or `project_invitations_decline` for that.
 

@@ -85,6 +85,9 @@ function messageOf(error: HttpException): string {
   return typeof message === 'string' ? message : error.message;
 }
 
+// Audit rows written for refused calls to hidden tools in one request (#1048).
+export const MAX_AUDITED_HIDDEN_CALLS = 20;
+
 /**
  * Builds one McpServer per request (stateless Streamable HTTP), exposing only
  * the tools the caller's token scopes allow. Every call goes through run():
@@ -116,6 +119,41 @@ export class McpServerFactory {
   /** The token has the tool's scope, and the user is a system admin if the tool needs one. */
   private visibleTo(tool: McpToolDefinition, auth: Pick<McpAuthContext, 'scopes' | 'user'>): boolean {
     return auth.scopes.includes(tool.scope) && (!tool.systemAdminOnly || auth.user.isSystemAdmin === true);
+  }
+
+  /**
+   * A tool this caller can't see is never registered, so the SDK answers a
+   * call to it by name with "Tool not found" before run() is reached. Record
+   * those refusals here, from the JSON-RPC body, so every call is audited (#1048).
+   */
+  async recordHiddenCalls(body: unknown, auth: McpAuthContext): Promise<void> {
+    const messages = Array.isArray(body) ? body : [body];
+    const hidden = messages.flatMap((message) => {
+      if (message?.method !== 'tools/call') return [];
+      const tool = this.tools.find((t) => t.name === message.params?.name);
+      return tool && !this.visibleTo(tool, auth) ? [{ tool, message }] : [];
+    });
+    // A batch could carry any number of these: cap the audit rows one request writes.
+    const skipped = hidden.length - MAX_AUDITED_HIDDEN_CALLS;
+    if (skipped > 0) {
+      this.logger.warn(
+        `User ${auth.user.userId} sent ${hidden.length} calls to tools they can't see in one request; ${skipped} not audited`,
+      );
+    }
+    for (const { tool, message } of hidden.slice(0, MAX_AUDITED_HIDDEN_CALLS)) {
+      await this.audit.record({
+        userId: auth.user.userId,
+        tokenId: auth.tokenId,
+        oauthGrantId: auth.oauthGrantId,
+        tool: tool.name,
+        args: message.params?.arguments,
+        success: false,
+        errorCode: auth.scopes.includes(tool.scope)
+          ? 'not_system_admin'
+          : 'insufficient_scope',
+        durationMs: 0,
+      });
+    }
   }
 
   create(auth: McpAuthContext): McpServer {
