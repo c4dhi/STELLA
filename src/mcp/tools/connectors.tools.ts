@@ -242,7 +242,7 @@ export class ConnectorsTools implements McpToolProvider {
         description:
           'Delete a connector the user owns, with its token and its shares. Agents already running with it can ' +
           'no longer call it; a deploy that binds it is refused.',
-        scope: 'mcp:write',
+        scope: 'mcp:delete',
         input: { connectorId },
         annotations: DELETES,
         handler: async ({ connectorId }, ctx) => ({

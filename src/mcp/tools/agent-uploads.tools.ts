@@ -180,7 +180,7 @@ export class AgentUploadsTools implements McpToolProvider {
           'running agents first, and removes ' +
           'its env var templates and agent configurations with it. Refused while a public project uses it or ' +
           "another user's agent of it still runs.",
-        scope: 'mcp:write',
+        scope: 'mcp:delete',
         input: { agentTypeId },
         annotations: DELETES,
         handler: async ({ agentTypeId }, { auth }) =>

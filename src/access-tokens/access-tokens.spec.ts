@@ -117,6 +117,21 @@ describe('AccessTokensService', () => {
     expect(days(created[1].expiresAt)).toBe(7);
   });
 
+  it('gives mcp:delete only to a token made for deleting (#1048)', async () => {
+    const { service, created } = makeService();
+    await service.create('u1', { name: 'd', access: 'read_write_delete' });
+    expect(created[0].scopes).toEqual(['mcp:read', 'mcp:write', 'mcp:delete']);
+  });
+
+  it('keeps mcp:delete when authenticating, and drops scopes it does not know', async () => {
+    const { service } = makeService({
+      row: tokenRow({ scopes: ['mcp:read', 'mcp:write', 'mcp:delete', 'mcp:admin'] }),
+    });
+    await expect(
+      service.authenticate(generatePatSecret()),
+    ).resolves.toMatchObject({ scopes: ['mcp:read', 'mcp:write', 'mcp:delete'] });
+  });
+
   it('refuses to create tokens while MCP is switched off', async () => {
     const { service, prisma } = makeService({ mcpEnabled: false });
     await expect(service.create('u1', { name: 'a' })).rejects.toThrow(

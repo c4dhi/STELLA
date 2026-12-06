@@ -73,7 +73,7 @@ export class UserMessagesTools implements McpToolProvider {
         description:
           "Delete one of the caller's own inbox messages. Deleting a project invitation's message does not " +
           'answer the invitation: use project_invitations_accept or project_invitations_decline for that.',
-        scope: 'mcp:write',
+        scope: 'mcp:delete',
         input: { messageId },
         annotations: DELETES,
         handler: async ({ messageId }, ctx) => {

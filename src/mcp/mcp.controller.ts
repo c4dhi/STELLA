@@ -49,6 +49,7 @@ export class McpController {
     });
     try {
       await server.connect(transport);
+      await this.serverFactory.recordHiddenCalls(req.body, req.mcpAuth);
       // main.ts has already parsed the JSON body.
       await transport.handleRequest(req, res, req.body);
     } catch (error) {

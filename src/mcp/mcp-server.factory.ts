@@ -118,6 +118,33 @@ export class McpServerFactory {
     return auth.scopes.includes(tool.scope) && (!tool.systemAdminOnly || auth.user.isSystemAdmin === true);
   }
 
+  /**
+   * A tool this caller can't see is never registered, so the SDK answers a
+   * call to it by name with "Tool not found" before run() is reached. Record
+   * those refusals here, from the JSON-RPC body, so every call is audited (#1048).
+   */
+  async recordHiddenCalls(body: unknown, auth: McpAuthContext): Promise<void> {
+    const messages = Array.isArray(body) ? body : [body];
+    for (const message of messages) {
+      if (message?.method !== 'tools/call') continue;
+      const name = message.params?.name;
+      const tool = this.tools.find((t) => t.name === name);
+      if (!tool || this.visibleTo(tool, auth)) continue;
+      await this.audit.record({
+        userId: auth.user.userId,
+        tokenId: auth.tokenId,
+        oauthGrantId: auth.oauthGrantId,
+        tool: tool.name,
+        args: message.params?.arguments,
+        success: false,
+        errorCode: auth.scopes.includes(tool.scope)
+          ? 'not_system_admin'
+          : 'insufficient_scope',
+        durationMs: 0,
+      });
+    }
+  }
+
   create(auth: McpAuthContext): McpServer {
     const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
     for (const tool of this.tools) {

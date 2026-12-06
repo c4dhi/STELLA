@@ -150,7 +150,7 @@ export class PersonasTools implements McpToolProvider {
         description:
           "Delete one of the user's own personas, as in the app. System defaults cannot be deleted, and " +
           "nobody, a system admin included, can delete another user's persona.",
-        scope: 'mcp:write',
+        scope: 'mcp:delete',
         input: { personaId },
         annotations: DELETES,
         handler: async ({ personaId }, ctx) => ({

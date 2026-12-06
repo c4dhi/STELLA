@@ -244,7 +244,7 @@ export class EnvVarTemplatesTools implements McpToolProvider {
         description:
           "Delete one of the user's own env var templates, as in the app. Nobody, a system admin included, " +
           "can delete another user's.",
-        scope: 'mcp:write',
+        scope: 'mcp:delete',
         input: { envVarTemplateId },
         annotations: DELETES,
         handler: async ({ envVarTemplateId }, ctx) => ({

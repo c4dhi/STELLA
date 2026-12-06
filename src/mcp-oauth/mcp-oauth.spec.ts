@@ -77,7 +77,7 @@ async function registerClient(
 /** Runs /authorize → consent → code, as the HTTP flow would. */
 async function approvedCode(
   s: ReturnType<typeof setup>,
-  access: 'read' | 'read_write' = 'read_write',
+  access: 'read' | 'read_write' | 'read_write_delete' = 'read_write',
   scopes?: string[],
 ) {
   const client = await s.store.getClient('c1');
@@ -167,6 +167,32 @@ describe('sign-in and code exchange', () => {
       scopes: ['mcp:read'],
       clientName: 'Claude',
     });
+  });
+
+  it('grants mcp:delete only when the user picks it, and only if the app asked (#1048)', async () => {
+    const exchange = async (
+      access: 'read_write' | 'read_write_delete',
+      scopes?: string[],
+    ) => {
+      const s = setup();
+      await registerClient(s.store);
+      const { redirect } = await approvedCode(s, access, scopes);
+      return s.authorization.exchange(
+        'c1',
+        redirect.searchParams.get('code')!,
+        'https://claude.ai/api/mcp/auth_callback',
+        new URL(MCP),
+      );
+    };
+    // An app that asks for no scope (claude.ai) is offered all three...
+    expect((await exchange('read_write')).scope).toBe('mcp:read mcp:write');
+    expect((await exchange('read_write_delete')).scope).toBe(
+      'mcp:read mcp:write mcp:delete',
+    );
+    // ...and one that asked only for read and write never gets delete.
+    expect(
+      (await exchange('read_write_delete', ['mcp:read', 'mcp:write'])).scope,
+    ).toBe('mcp:read mcp:write');
   });
 
   it('rejects a code used by another client, with another redirect URI, or twice', async () => {
