@@ -10,10 +10,11 @@
  * - double-quoted values with `\n`, `\r`, `\t`, `\"` and `\\` escapes;
  * - quoted values spanning several lines (PEM keys).
  *
- * Problems name the line, never its value.
+ * Problems name the line, never its value. A line that can't be read sets
+ * nothing, rather than a value that may be cut short.
  */
 
-const KEY_RE = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+import { ENV_KEY_RE } from './secret-request.util.js';
 
 export interface ParsedDotenv {
   values: Record<string, string>;
@@ -38,7 +39,7 @@ export function parseDotenv(text: string): ParsedDotenv {
       continue;
     }
     const key = line.slice(0, eq).trim();
-    if (!KEY_RE.test(key)) {
+    if (!ENV_KEY_RE.test(key)) {
       problems.push(`line ${lineNo}: "${key.slice(0, 64)}" is not a variable name`);
       continue;
     }
@@ -47,6 +48,7 @@ export function parseDotenv(text: string): ParsedDotenv {
     const quote = rest[0];
     if (quote === '"' || quote === "'") {
       // Collect lines until the closing quote, which may be on a later line.
+      const start = i;
       let body = rest.slice(1);
       let close = findClosingQuote(body, quote);
       while (close < 0 && i + 1 < lines.length) {
@@ -55,7 +57,17 @@ export function parseDotenv(text: string): ParsedDotenv {
         close = findClosingQuote(body, quote);
       }
       if (close < 0) {
+        // Read on from the next line, so one stray quote costs only its key.
         problems.push(`line ${lineNo}: the value of ${key} has no closing quote`);
+        i = start;
+        continue;
+      }
+      // After the closing quote only a comment may follow: anything else
+      // means the quote ended the value early (KEY='it's'), which would
+      // otherwise save a cut-short secret.
+      const after = body.slice(close + 1);
+      if (after.trim() !== '' && !/^\s+#/.test(after) && !after.trimStart().startsWith('#')) {
+        problems.push(`line ${lineNo}: the value of ${key} has text after its closing quote`);
         continue;
       }
       const raw = body.slice(0, close);

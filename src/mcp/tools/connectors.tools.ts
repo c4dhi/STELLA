@@ -157,6 +157,16 @@ export class ConnectorsTools implements McpToolProvider {
         handler: async ({ connectorId, ...changes }, ctx) => {
           const userId = ctx.auth.user.userId;
           if (changes.token !== undefined) {
+            // A link needs a bearer connector. One still without auth gets it
+            // from the same call without the token, which switches it first.
+            const current = await this.connectors.get(connectorId, userId);
+            if (current.authType !== 'bearer') {
+              refuseSecrets(
+                ['token'],
+                'Call connectors_update again without token; with authType bearer its answer carries a link ' +
+                  'where the user enters the token in STELLA.',
+              );
+            }
             refuseSecrets(
               ['token'],
               'Give the user the link in secretRequest instead; they enter the token there.',

@@ -11,6 +11,7 @@ import {
 import type { Request } from 'express';
 import { Public } from '../common/decorators/public.decorator.js';
 import { SecretRequestsService } from './secret-requests.service.js';
+import { ENV_KEY_RE } from './secret-request.util.js';
 
 /**
  * `curl --data-binary @.env <link>` (#1078): a .env file uploaded straight to
@@ -38,7 +39,7 @@ export class SecretRequestUploadController {
     if (typeof body !== 'string' || body.trim() === '') {
       throw new BadRequestException('Send the .env file as the request body, e.g. curl --data-binary @.env');
     }
-    if (key !== undefined && !/^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(key)) {
+    if (key !== undefined && !ENV_KEY_RE.test(key)) {
       throw new BadRequestException('key must be an env var name');
     }
     return this.secretRequests.fill(

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { AgentImageService } from '../../agent-image/agent-image.service.js';
 import { AgentsService } from '../../agents/agents.service.js';
@@ -56,6 +56,8 @@ export function agentSummary(agent: Record<string, any>) {
 /** Agents in sessions: deploy, follow, restart and stop them. */
 @Injectable()
 export class AgentsTools implements McpToolProvider {
+  private readonly logger = new Logger(AgentsTools.name);
+
   constructor(
     private readonly agents: AgentsService,
     private readonly agentImages: AgentImageService,
@@ -247,7 +249,15 @@ export class AgentsTools implements McpToolProvider {
             if (overrideId) await this.secretRequests.releaseDeployOverride(overrideId);
             throw error;
           }
-          if (overrideId) await this.secretRequests.finishDeployOverride(overrideId, agent.id);
+          if (overrideId) {
+            // The agent is deployed: a failure to record that must not read as a
+            // failed deploy. Its values are dropped later with the stale ones.
+            await this.secretRequests.finishDeployOverride(overrideId, agent.id).catch((error: unknown) =>
+              this.logger.warn(
+                `Deploy override ${overrideId} went to agent ${agent.id}, but recording it failed: ${String(error)}`,
+              ),
+            );
+          }
           return agentSummary(agent);
         },
       }),

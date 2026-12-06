@@ -49,7 +49,10 @@ export default function SecretRequestPage() {
   useEffect(() => {
     if (!envFile) return
     apiClient.previewSecretRequest(token, { envFile: envFile.text, key: fileKey })
-      .then(setPreview)
+      .then(report => {
+        setError(null)
+        setPreview(report)
+      })
       .catch(err => setError(err instanceof Error ? err.message : 'Could not read this file'))
   }, [token, envFile, fileKey])
 
@@ -219,6 +222,13 @@ export default function SecretRequestPage() {
                 <div className="mb-4 text-xs space-y-1 text-content-secondary dark:text-content-inverse-secondary">
                   {preview.keysSet.length > 0 && (
                     <p>From the file: <span className="font-mono">{preview.keysSet.join(', ')}</span></p>
+                  )}
+                  {preview.extra.length > 0 && (
+                    <p className="text-amber-700 dark:text-amber-400">
+                      Not asked for, but saved too as custom variables that reach the agent:{' '}
+                      <span className="font-mono">{preview.extra.join(', ')}</span>. Use a file with only the keys
+                      this link asks for if you don&apos;t want that.
+                    </p>
                   )}
                   {preview.ignored.length > 0 && !needsKeyChoice && (
                     <p>Not used: <span className="font-mono">{preview.ignored.join(', ')}</span></p>

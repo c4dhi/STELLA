@@ -9,6 +9,12 @@ import type { SecretRequestKind } from '@prisma/client';
 /** A link is good for 10 minutes, and for one fill. */
 export const SECRET_REQUEST_TTL_MS = 10 * 60 * 1000;
 
+/**
+ * How long a filled deploy override waits for its deploy. After that it reads
+ * as expired and its values are dropped, so secrets never sit unused for long.
+ */
+export const FILLED_OVERRIDE_TTL_MS = 60 * 60 * 1000;
+
 /** The largest .env file a link takes, from the browser or curl. */
 export const MAX_ENV_FILE_BYTES = 64 * 1024;
 
@@ -32,6 +38,7 @@ export type SecretRequestState = 'pending' | 'filled' | 'used' | 'expired' | 'ca
 
 export function secretRequestState(
   row: {
+    kind?: SecretRequestKind;
     expiresAt: Date;
     cancelledAt: Date | null;
     filledAt: Date | null;
@@ -40,7 +47,13 @@ export function secretRequestState(
   now = new Date(),
 ): SecretRequestState {
   if (row.consumedAt) return 'used';
-  if (row.filledAt) return 'filled';
+  if (row.filledAt) {
+    // A deploy override holds its values until a deploy takes them: only
+    // for FILLED_OVERRIDE_TTL_MS after the fill.
+    const stale =
+      row.kind === 'DEPLOY_OVERRIDE' && row.filledAt.getTime() + FILLED_OVERRIDE_TTL_MS <= now.getTime();
+    return stale ? 'expired' : 'filled';
+  }
   if (row.cancelledAt) return 'cancelled';
   if (row.expiresAt <= now) return 'expired';
   return 'pending';
@@ -51,6 +64,11 @@ export interface FillPlan {
   values: Record<string, string>;
   /** Keys in the file the link does not take. */
   ignored: string[];
+  /**
+   * Keys a template link saves that it did not ask for: they become custom
+   * variables of the template and reach the agent's pod. Shown before saving.
+   */
+  extra: string[];
   /** Keys the link asked for that are still not set. */
   missing: string[];
   /** Why nothing can be written, if so. */
@@ -90,6 +108,7 @@ export function planFill(
       return {
         values: {},
         ignored: names,
+        extra: [],
         missing: [CONNECTOR_TOKEN_KEY],
         problem:
           names.length === 0
@@ -101,6 +120,7 @@ export function planFill(
       return {
         values: {},
         ignored: names,
+        extra: [],
         missing: [CONNECTOR_TOKEN_KEY],
         problem: `The file has no value for ${chosen}`,
       };
@@ -108,6 +128,7 @@ export function planFill(
     return {
       values: { [CONNECTOR_TOKEN_KEY]: nonEmpty[chosen].trim() },
       ignored: names.filter((n) => n !== chosen),
+      extra: [],
       missing: [],
     };
   }
@@ -120,11 +141,12 @@ export function planFill(
     else ignored.push(key);
   }
   const missing = keys.filter((k) => !(k in values));
+  const extra = takesAll ? Object.keys(values).filter((k) => !keys.includes(k)) : [];
   const problem =
     Object.keys(values).length === 0
       ? ignored.length > 0
         ? `None of the keys given is one this link asks for (${keys.join(', ')})`
         : 'No values were given'
       : undefined;
-  return { values, ignored, missing, problem };
+  return { values, ignored, extra, missing, problem };
 }

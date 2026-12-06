@@ -2167,6 +2167,8 @@ export interface SecretRequestPage {
 export interface SecretRequestFillReport {
   keysSet: string[]
   ignored: string[]
+  /** Keys a template link saves that it did not ask for: they become custom variables. */
+  extra: string[]
   missing: string[]
   problems: string[]
 }

@@ -770,7 +770,7 @@ Start an agent in an active session. Starting takes a while: poll `agents_get` u
 | `envVarTemplateId` | id, *optional* | The template holding the API keys the agent type needs |
 | `connectorBindings` | up to 20 of `{ connectorId, slot?, handle? }`, *optional* | Outside MCP servers the agent may call, from `connectors_list` with the session's `projectId`. Every required connector slot of the agent type needs one, and each must have its token. The agent never receives their tokens |
 | `envVars` | object of name → string, *optional* | Everyday settings for this deploy, on top of `envVarTemplateId`: only the optional, non-secret env vars the agent type declares (`agent_types_get`: `requirements.env.optional`), such as `TTS_VOICE` from `tts_voices_list` or `STELLA_LANGUAGE`. A required variable, a `secret`-typed one or an undeclared name is refused with a 400 that names it; those go in an env var template |
-| `secretRequestId` | id, *optional* | A deploy override from `secret_requests_create` with this `agentTypeId`, filled by the user. Its values override the template's for this deploy; a key it sets can't also be in `envVars`. One deploy uses it up; a refused deploy gives it back. Refused if it isn't filled in |
+| `secretRequestId` | id, *optional* | A deploy override from `secret_requests_create` with this `agentTypeId`, filled by the user. Its values override the template's for this deploy; a key it sets can't also be in `envVars`. One deploy uses it up; a refused deploy gives it back. Refused if it isn't filled in, or was filled more than an hour ago |
 
 It takes no raw configuration and no secret env var values: secrets come from the env var template.
 
@@ -1164,7 +1164,7 @@ A one-time link where the user enters secrets in STELLA.
 | `envVarTemplateId` | id, *optional* | Keys of a template the user owns |
 | `connectorId` | id, *optional* | The token of a bearer connector the user owns |
 | `agentTypeId` | id, *optional* | Env var overrides for one `agents_deploy` of this agent type |
-| `keys` | up to 50 env var names, *optional* | For a template: default, the required env vars it lacks. Required for a deploy override. Not for a connector |
+| `keys` | up to 50 env var names, *optional* | For a template: default, the required env vars it lacks. Required for a deploy override, and only env vars the agent type declares. Not for a connector |
 
 A new link for the same template or connector replaces the open one.
 
@@ -1172,7 +1172,7 @@ A new link for the same template or connector replaces the open one.
 
 - `secretRequestId`;
 - `url`: the STELLA page to give the user. It needs their login, works for them only, and lets them type the values or drop a `.env` file;
-- `uploadCommand`: the same link as a `curl` command that uploads a `.env` file straight from the user's disk. A connector link ends in `?key=NAME`, the key that holds the token;
+- `uploadCommand`: the same link as a `curl` command that uploads a `.env` file straight from the user's disk. For a connector with a file of several keys, add `?key=NAME`, the key that holds the token;
 - `keys`, `expiresAt` and `howTo`.
 
 Either way the link works once, within 10 minutes. The upload's answer, like every tool, names keys and never a value.

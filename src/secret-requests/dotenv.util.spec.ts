@@ -48,6 +48,23 @@ describe('parseDotenv (#1078)', () => {
     expect(problems.join(' ')).not.toContain('sk-');
   });
 
+  it('reads on after an unclosed quote, so it costs only its own key', () => {
+    const { values, problems } = parseDotenv('A="x\nB=2\nC=3\n');
+    expect(values).toEqual({ B: '2', C: '3' });
+    expect(problems).toEqual(['line 1: the value of A has no closing quote']);
+  });
+
+  it('refuses a value with text after its closing quote, rather than cut it short', () => {
+    const { values, problems } = parseDotenv(
+      "PASSWORD='it's'\nTOKEN=\"abc\"def\nOK=\"abc\" # note\nALSO='x'#n\n",
+    );
+    expect(values).toEqual({ OK: 'abc', ALSO: 'x' });
+    expect(problems).toEqual([
+      'line 1: the value of PASSWORD has text after its closing quote',
+      'line 2: the value of TOKEN has text after its closing quote',
+    ]);
+  });
+
   it('ignores a byte order mark', () => {
     expect(parseDotenv('﻿A=1').values).toEqual({ A: '1' });
   });

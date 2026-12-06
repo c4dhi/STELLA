@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import type { SecretRequest, SecretRequestKind } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EncryptionService } from '../env-var-templates/encryption.service.js';
@@ -23,6 +24,7 @@ import { parseDotenv } from './dotenv.util.js';
 import {
   CONNECTOR_TOKEN_KEY,
   ENV_KEY_RE,
+  FILLED_OVERRIDE_TTL_MS,
   SECRET_REQUEST_TTL_MS,
   type SecretRequestState,
   hashSecretRequestToken,
@@ -64,6 +66,8 @@ export interface SecretRequestPage {
 export interface FillReport {
   keysSet: string[];
   ignored: string[];
+  /** Keys a template link saves without having asked for them (custom variables). */
+  extra: string[];
   missing: string[];
   problems: string[];
 }
@@ -142,12 +146,28 @@ export class SecretRequestsService {
     return this.issue(userId, 'CONNECTOR_TOKEN', { connectorId }, [CONNECTOR_TOKEN_KEY]);
   }
 
-  /** A link for env var overrides one agents_deploy of this agent type takes. */
+  /**
+   * A link for env var overrides one agents_deploy of this agent type takes.
+   * Only env vars the type declares: anything undeclared is refused, as the
+   * agent platform refuses it everywhere else.
+   */
   async issueForDeploy(userId: string, agentTypeId: string, keys: string[]): Promise<IssuedSecretRequest> {
     if (keys.length === 0) throw new BadRequestException('Name the env vars to override');
-    const type = await this.prisma.agentType.findUnique({ where: { id: agentTypeId }, select: { id: true } });
-    if (!type) throw new NotFoundException(`Agent type ${agentTypeId} not found`);
-    return this.issue(userId, 'DEPLOY_OVERRIDE', { agentTypeId }, this.checkKeys(keys));
+    const wanted = this.checkKeys(keys);
+    const agentType = await this.prisma.agentType.findUnique({
+      where: { id: agentTypeId },
+      select: AGENT_TYPE_MANIFEST_SELECT,
+    });
+    if (!agentType) throw new NotFoundException(`Agent type ${agentTypeId} not found`);
+    const declared = new Set(extractEnvVarSettings(declaredEnv(agentType)).map((s) => s.name));
+    const undeclared = wanted.filter((k) => !declared.has(k));
+    if (undeclared.length > 0) {
+      throw new BadRequestException(
+        `${undeclared.join(', ')} ${undeclared.length === 1 ? 'is not an env var' : 'are not env vars'} this ` +
+          'agent type declares (see agent_types_get: requirements.env)',
+      );
+    }
+    return this.issue(userId, 'DEPLOY_OVERRIDE', { agentTypeId }, wanted);
   }
 
   private checkKeys(keys: string[]): string[] {
@@ -207,15 +227,6 @@ export class SecretRequestsService {
     return row ? this.summarize(row) : null;
   }
 
-  /** The open link for a connector, if any. */
-  async pendingForConnector(connectorId: string): Promise<SecretRequestSummary | null> {
-    const row = await this.prisma.secretRequest.findFirst({
-      where: { connectorId, filledAt: null, cancelledAt: null, expiresAt: { gt: new Date() } },
-      orderBy: { createdAt: 'desc' },
-    });
-    return row ? this.summarize(row) : null;
-  }
-
   /**
    * The keys among `keys` that are secrets for this agent type, and so may
    * not travel in an MCP call: declared secrets, untyped settings and custom
@@ -227,6 +238,8 @@ export class SecretRequestsService {
       where: { id: agentTypeId },
       select: AGENT_TYPE_MANIFEST_SELECT,
     });
+    // Without its type nothing is declared, and every key would read as a secret.
+    if (!agentType) throw new NotFoundException(`Agent type ${agentTypeId} not found`);
     return secretKeys(declaredEnv(agentType), keys);
   }
 
@@ -331,8 +344,12 @@ export class SecretRequestsService {
       problems.push(...parsed.problems);
       given = parsed.values;
     }
-    // Typed values win over the same key in a file.
-    given = { ...given, ...(input.values ?? {}) };
+    // Typed values win over the same key in a file. Their names are checked
+    // the way a file's are.
+    for (const [key, value] of Object.entries(input.values ?? {})) {
+      if (ENV_KEY_RE.test(key)) given[key] = value;
+      else problems.push(`"${key.slice(0, 64)}" is not a variable name`);
+    }
     const plan = planFill(row.kind, row.keys, given, input.key);
     if (plan.problem) problems.push(plan.problem);
     return {
@@ -340,6 +357,7 @@ export class SecretRequestsService {
       report: {
         keysSet: plan.problem ? [] : Object.keys(plan.values),
         ignored: plan.ignored,
+        extra: plan.problem ? [] : plan.extra,
         missing: plan.missing,
         problems,
       },
@@ -386,6 +404,9 @@ export class SecretRequestsService {
       );
     }
     const state = secretRequestState(row);
+    if (state === 'expired' && row.valuesEncrypted) {
+      await this.prisma.secretRequest.update({ where: { id: row.id }, data: { valuesEncrypted: null } });
+    }
     if (state !== 'filled' || !row.valuesEncrypted) {
       throw new BadRequestException(
         state === 'used'
@@ -416,6 +437,24 @@ export class SecretRequestsService {
       where: { id: secretRequestId },
       data: { consumedAt: null },
     });
+  }
+
+  /**
+   * Drop the values of deploy overrides filled more than FILLED_OVERRIDE_TTL_MS
+   * ago: never deployed, or claimed by a deploy that never finished.
+   */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async dropStaleOverrides(now = new Date()): Promise<number> {
+    const { count } = await this.prisma.secretRequest.updateMany({
+      where: {
+        kind: 'DEPLOY_OVERRIDE',
+        valuesEncrypted: { not: null },
+        filledAt: { lt: new Date(now.getTime() - FILLED_OVERRIDE_TTL_MS) },
+      },
+      data: { valuesEncrypted: null },
+    });
+    if (count > 0) this.logger.log(`Dropped the values of ${count} unused deploy override(s)`);
+    return count;
   }
 
   // ---------------------------------------------------------------- helpers

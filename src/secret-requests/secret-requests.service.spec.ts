@@ -79,7 +79,13 @@ describe('SecretRequestsService (#1078)', () => {
       { envFile: 'OPENAI_API_KEY=sk-1\nEXTRA=x\n' },
       { via: 'browser', userId: 'u1', ip: '10.0.0.1', userAgent: 'test' },
     );
-    expect(report).toEqual({ keysSet: ['OPENAI_API_KEY', 'EXTRA'], ignored: [], missing: [], problems: [] });
+    expect(report).toEqual({
+      keysSet: ['OPENAI_API_KEY', 'EXTRA'],
+      ignored: [],
+      extra: ['EXTRA'],
+      missing: [],
+      problems: [],
+    });
     expect(envVarTemplates.update).toHaveBeenCalledWith('e1', 'u1', {
       variables: { OPENAI_API_KEY: 'sk-1', EXTRA: 'x' },
     });
@@ -204,10 +210,78 @@ describe('SecretRequestsService (#1078)', () => {
     expect(report).toEqual({
       keysSet: ['OPENAI_API_KEY'],
       ignored: [],
+      extra: [],
       missing: [],
       problems: ['line 2: no "=" after the key'],
     });
     expect(envVarTemplates.update).not.toHaveBeenCalled();
     expect(row.filledAt).toBeNull();
+  });
+
+  it('skips typed values whose name is not an env var name', async () => {
+    const { service, envVarTemplates } = make();
+    const report = await service.fill(
+      TOKEN,
+      { values: { OPENAI_API_KEY: 'sk-1', 'bad name=': 'x' } },
+      { via: 'browser', userId: 'u1' },
+    );
+    expect(report.keysSet).toEqual(['OPENAI_API_KEY']);
+    expect(report.problems).toEqual(['"bad name=" is not a variable name']);
+    expect((envVarTemplates.update.mock.calls[0] as any[])[2]).toEqual({ variables: { OPENAI_API_KEY: 'sk-1' } });
+  });
+
+  it('asks a deploy override only for env vars the agent type declares', async () => {
+    const { service, prisma } = make();
+    prisma.agentType.findUnique.mockResolvedValue({
+      slug: 'a-agent',
+      name: 'A',
+      manifest: {
+        version: '2.0',
+        metadata: { name: 'A', slug: 'a-agent', version: '1.0.0', description: 'a' },
+        image: { dockerfile: 'Dockerfile' },
+        env: { required: ['OPENAI_API_KEY'], optional: [{ name: 'TTS_SPEED', type: 'number' }] },
+      },
+    } as never);
+    await expect(service.issueForDeploy('u1', 'at1', ['OPENAI_API_KEY', 'NOT_DECLARED'])).rejects.toThrow(
+      'NOT_DECLARED is not an env var this agent type declares',
+    );
+    await expect(service.issueForDeploy('u1', 'at1', ['OPENAI_API_KEY'])).resolves.toMatchObject({
+      kind: 'deploy',
+      keys: ['OPENAI_API_KEY'],
+    });
+    prisma.agentType.findUnique.mockResolvedValue(null as never);
+    await expect(service.issueForDeploy('u1', 'gone', ['A'])).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('says an unknown agent type is not found, rather than that every key is a secret', async () => {
+    const { service, prisma } = make();
+    prisma.agentType.findUnique.mockResolvedValue(null as never);
+    await expect(service.secretKeysFor('gone', ['TTS_SPEED'])).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('lets a filled deploy override wait an hour for its deploy, then drops its values', async () => {
+    const filledAt = new Date(Date.now() - 61 * 60 * 1000);
+    const { service, row, prisma } = make({
+      kind: 'DEPLOY_OVERRIDE',
+      envVarTemplateId: null,
+      agentTypeId: 'at1',
+      filledAt,
+      valuesEncrypted: 'enc:' + Buffer.from('{"A":"1"}').toString('base64'),
+    });
+    await expect(service.claimDeployOverride('sr1', 'u1', 'at1')).rejects.toThrow('has not been filled in (expired)');
+    expect(row.valuesEncrypted).toBeNull();
+    expect(row.consumedAt).toBeNull();
+
+    (prisma.secretRequest as any).updateMany = jest.fn(async () => ({ count: 2 }));
+    const now = new Date();
+    expect(await service.dropStaleOverrides(now)).toBe(2);
+    expect((prisma.secretRequest as any).updateMany).toHaveBeenCalledWith({
+      where: {
+        kind: 'DEPLOY_OVERRIDE',
+        valuesEncrypted: { not: null },
+        filledAt: { lt: new Date(now.getTime() - 60 * 60 * 1000) },
+      },
+      data: { valuesEncrypted: null },
+    });
   });
 });

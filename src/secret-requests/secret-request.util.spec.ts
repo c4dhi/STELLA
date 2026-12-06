@@ -31,6 +31,22 @@ describe('secret request rules (#1078)', () => {
     expect(secretRequestState({ ...base, filledAt: at, consumedAt: at }, at)).toBe('used');
   });
 
+  it('expires a filled deploy override an hour after its fill, if no deploy took it', () => {
+    const filledAt = new Date('2026-12-06T12:05:00Z');
+    const row = {
+      kind: 'DEPLOY_OVERRIDE' as const,
+      expiresAt: new Date('2026-12-06T12:10:00Z'),
+      cancelledAt: null,
+      filledAt,
+      consumedAt: null,
+    };
+    expect(secretRequestState(row, new Date('2026-12-06T13:04:59Z'))).toBe('filled');
+    expect(secretRequestState(row, new Date('2026-12-06T13:05:00Z'))).toBe('expired');
+    expect(secretRequestState({ ...row, consumedAt: filledAt }, new Date('2026-12-07T00:00:00Z'))).toBe('used');
+    // A template's fill is written at once and stays filled.
+    expect(secretRequestState({ ...row, kind: 'TEMPLATE_KEYS' }, new Date('2026-12-07T00:00:00Z'))).toBe('filled');
+  });
+
   it('lets a template link take every key in a file, leaving empty values out', () => {
     const plan = planFill('TEMPLATE_KEYS', ['OPENAI_API_KEY'], {
       OPENAI_API_KEY: 'sk-1',
@@ -38,6 +54,8 @@ describe('secret request rules (#1078)', () => {
       BLANK: '',
     });
     expect(plan.values).toEqual({ OPENAI_API_KEY: 'sk-1', EXTRA: 'x' });
+    // Named, so the page can show them before anything is saved.
+    expect(plan.extra).toEqual(['EXTRA']);
     expect(plan.missing).toEqual([]);
     expect(plan.problem).toBeUndefined();
   });

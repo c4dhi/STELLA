@@ -35,6 +35,7 @@ describe('secret request upload over HTTP (#1078)', () => {
   const fill = jest.fn(async (_token: string, input: { envFile?: string }) => ({
     keysSet: Object.keys(parseDotenv(input.envFile ?? '').values),
     ignored: [],
+    extra: [],
     missing: [],
     problems: [],
   }));

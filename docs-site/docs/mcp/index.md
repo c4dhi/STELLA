@@ -94,7 +94,7 @@ A typical run looks like this:
 ## Limits
 
 - **Deletes follow the app's rules** (#236). `personas_delete`, `plan_templates_delete`, `agent_configurations_delete` and `env_var_templates_delete` delete only the user's own rows, with no admin override. `agent_uploads_delete` deletes the user's own upload, or anyone's for a system admin, as in the app. `sessions_delete` works for any member of the session's project, the same as in the app; a system admin has no more reach. `projects_delete` is for the project's owner or a system admin, the same as in the app (#267). `connectors_delete` deletes the user's own connector (#233). `agents_delete` stays for system admins only: deleting an agent for good is outside what the app lets a user do.
-- **Secrets never go through the chat.** No tool takes a secret: an API key in a template, a connector's token, or an env var override at deploy. A call that sends one is refused and saves nothing. Instead a tool hands back a **secret request link**, which the assistant gives to the user (see [Secrets](#secrets) below). Template settings the agent type declares with a non-secret type (`string`, `boolean`, `integer`, `number`, `enum`) can still be sent in the call.
+- **Secrets never go through the chat.** No tool takes a secret for a template, a connector or a deploy: an API key in a template, a connector's token, or an env var override at deploy. A call that sends one is refused and saves nothing. (`projects_public_update`'s own `envVars` still take values in the call; see below.) Instead a tool hands back a **secret request link**, which the assistant gives to the user (see [Secrets](#secrets) below). Template settings the agent type declares with a non-secret type (`string`, `boolean`, `integer`, `number`, `enum`) can still be sent in the call.
 - An assistant only reaches projects its user is a member of, and only personas, plans, configurations and env var templates its user owns. System-default personas can be read but not changed.
 - **Project collaborators:** only the project owner can invite or remove one; any member can read the list. `projects_delete` is for the owner (or a system admin) only, as in the app.
 - **Public project setup:** `projects_public_update` doesn't take raw plan content or pipeline config, the same as `agents_deploy`: it names a plan template, persona, agent configuration and env var template instead. Its own `envVars` are write-only and never returned. Only the project owner can bind or move connectors on the public agent.
@@ -110,7 +110,7 @@ A typical run looks like this:
 Secrets reach STELLA from an assistant only through a **secret request link**. The assistant never sees them, and neither does the chat transcript.
 
 1. A tool that needs a secret answers with `secretRequest`. `env_var_templates_create` does this when the template lacks env vars the agent type requires, and `connectors_create` does it for a bearer connector. A refused `env_var_templates_update` or `connectors_update` carries the link in its error. `secret_requests_create` asks for one directly, including env var overrides for a single `agents_deploy`.
-2. The assistant gives the user `url`. It opens a STELLA page, after login and for the link's owner only, where the user types the values or drops a `.env` file. Or the user runs `uploadCommand` (`curl … --data-binary @.env …`) from the folder that holds the file. A connector link takes `?key=NAME`, the key that holds the token.
+2. The assistant gives the user `url`. It opens a STELLA page, after login and for the link's owner only, where the user types the values or drops a `.env` file. Or the user runs `uploadCommand` (`curl … --data-binary @.env …`) next to the file. For a connector, a file holding only the token, or a `token=` line, needs nothing more; a file with several keys needs `?key=NAME` added, the key that holds the token.
 3. `secret_requests_get` shows when the link has been filled, and which keys were set.
 
 A link:
@@ -120,9 +120,9 @@ A link:
 - **shows key names only.** No tool returns a value, and neither does the curl upload's answer.
 - **is audited:** when it was created, opened and filled, from the browser or by upload, from which IP address and user agent, and which keys. Values are never logged.
 
-A deploy override is filled in the same way and passed to `agents_deploy` as `secretRequestId`. One deploy uses it up. A deploy that is refused gives it back for the next try. A deploy with an override that is not filled in yet is refused, the same way a deploy missing a required env var is.
+A deploy override is filled in the same way and passed to `agents_deploy` as `secretRequestId`. It may ask only for env vars the agent type declares. One deploy uses it up. A deploy that is refused gives it back for the next try. A deploy with an override that is not filled in yet is refused, the same way a deploy missing a required env var is. A filled override waits **an hour** for its deploy; after that it reads as `expired` and its values are deleted. `agents_deploy` can take `envVars` and an override together, as long as no key is in both: a call that sets one key in both places is refused, before the override is used.
 
-A template link takes every key in a `.env` file: keys the link didn't ask for become custom variables. A deploy override link takes only the keys it asked for and ignores the rest. A connector link takes one value.
+A template link takes every key in a `.env` file: keys the link didn't ask for become custom variables of the template, and reach the agent's pod. The page lists them before anything is saved, so a project's own `.env` with unrelated secrets is better replaced by a file holding only the keys asked for. A deploy override link takes only the keys it asked for and ignores the rest. A connector link takes one value.
 
 ## Audit log
 

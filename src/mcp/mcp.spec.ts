@@ -714,6 +714,12 @@ function setup() {
     releaseDeployOverride: jest.fn(async () => undefined),
     finishDeployOverride: jest.fn(async () => undefined),
     get: jest.fn(async (id: string, userId: string) => {
+      if ((id === 'sr-deploy' || id === 'sr-pending') && userId === 'u1') {
+        const { token: _token, ...summary } = issued('deploy', ['DEEPGRAM_API_KEY', 'TTS_VOICE'], {
+          agentTypeId: 'at1',
+        });
+        return { ...summary, secretRequestId: id, state: id === 'sr-deploy' ? 'filled' : 'pending' };
+      }
       if (id !== 'sr1' || userId !== 'u1') {
         throw new NotFoundException(`Secret request ${id} not found`);
       }
@@ -2286,11 +2292,13 @@ describe('MCP connector tools', () => {
       url: 'https://app.stella.example/secrets/tok-one-time',
       keys: ['token'],
     });
-    // The same link for a .env upload; a connector names the key with the token.
+    // The same link for a .env upload, runnable as given: a file holding
+    // only the token, or a `token=` line, needs no ?key=.
     expect(result.structuredContent.secretRequest.uploadCommand).toBe(
       "curl --fail-with-body -H 'Content-Type: text/plain' --data-binary @.env " +
-        "'https://backend.stella.example/secret-requests/upload/tok-one-time?key=NAME'",
+        "'https://backend.stella.example/secret-requests/upload/tok-one-time'",
     );
+    expect(result.structuredContent.secretRequest.howTo).toContain('?key=NAME');
   });
 
   it('refuses a new token on update with a link to enter it instead (#1078)', async () => {
@@ -2306,6 +2314,23 @@ describe('MCP connector tools', () => {
     expect(secretRequests.issueForConnector).toHaveBeenCalledWith('u1', 'c1');
     expect(connectors.update).not.toHaveBeenCalled();
     expect(JSON.stringify(result)).not.toContain('rotated_secret');
+  });
+
+  it('refuses a token for a connector without auth, pointing at the update that switches it (#1078)', async () => {
+    const { factory, connectors, secretRequests, tool } = setup();
+    connectors.get.mockResolvedValueOnce({ ...(await connectors.get()), authType: 'none' } as never);
+    const result: any = await factory.run(
+      tool('connectors_update'),
+      { connectorId: 'c1', authType: 'bearer', token: 'new_secret' },
+      READ_WRITE,
+    );
+    const { error } = parse(result);
+    expect(error.status).toBe(400);
+    expect(error.message).toContain('token is a secret');
+    expect(error.message).toContain('without token');
+    expect(secretRequests.issueForConnector).not.toHaveBeenCalled();
+    expect(connectors.update).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain('new_secret');
   });
 
   it('rejects input the REST DTO would reject', async () => {
@@ -3239,6 +3264,48 @@ describe('MCP secret request tools (#1078)', () => {
     expect(dto.envVars).toEqual({ DEEPGRAM_API_KEY: 'dg-override' });
     expect(secretRequests.finishDeployOverride).toHaveBeenCalledWith('sr-deploy', expect.any(String));
     expect(JSON.stringify(result)).not.toContain('dg-override');
+  });
+
+  it('takes envVars and an override together, but not both setting one key', async () => {
+    const { factory, agents, secretRequests, tool } = setup();
+    const both: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', envVars: { TTS_VOICE: 'alba' }, secretRequestId: 'sr-deploy' },
+      READ_WRITE,
+    );
+    expect(parse(both).error.status).toBe(400);
+    expect(parse(both).error.message).toContain('TTS_VOICE is set both in envVars and in deploy override');
+    // Refused before the claim: the override is still there for the next try.
+    expect(secretRequests.claimDeployOverride).not.toHaveBeenCalled();
+    expect(agents.create).not.toHaveBeenCalled();
+
+    const ok: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', envVars: { STELLA_LANGUAGE: 'de' }, secretRequestId: 'sr-deploy' },
+      READ_WRITE,
+    );
+    expect(ok.isError).toBeFalsy();
+    const dto = (agents.create.mock.calls[0] as any[])[1];
+    expect(dto.envVars).toEqual({ STELLA_LANGUAGE: 'de', DEEPGRAM_API_KEY: 'dg-override' });
+  });
+
+  it('reports a deploy as done when recording its override fails afterwards', async () => {
+    const { factory, secretRequests, tool } = setup();
+    secretRequests.finishDeployOverride.mockRejectedValueOnce(new Error('db down') as never);
+    const result: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', secretRequestId: 'sr-deploy' },
+      READ_WRITE,
+    );
+    expect(result.isError).toBeFalsy();
+  });
+
+  it('keeps the secret request id in the audit log, which holds no value', () => {
+    expect(summarizeToolArgs({ secretRequestId: 'sr-deploy', token: 't', webhookSecret: 's' })).toEqual({
+      secretRequestId: 'sr-deploy',
+      token: '[redacted]',
+      webhookSecret: '[redacted]',
+    });
   });
 
   it('refuses a deploy with an override not filled in, and releases one a failed deploy claimed', async () => {
