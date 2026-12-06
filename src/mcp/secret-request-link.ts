@@ -11,12 +11,19 @@ export function secretRequestLink(issued: IssuedSecretRequest, urls: McpOAuthUrl
   return {
     secretRequestId: issued.secretRequestId,
     url: urls.frontendUrl(`secrets/${issued.token}`),
+    // The same link, for a .env file on the user's own disk. Without a login,
+    // so it is shown only as a command for the user to run themselves.
+    uploadCommand:
+      `curl --fail-with-body -H 'Content-Type: text/plain' --data-binary @.env ` +
+      `'${urls.apiUrl(`secret-requests/upload/${issued.token}`)}${issued.kind === 'connector' ? '?key=NAME' : ''}'`,
     keys: issued.keys,
     expiresAt: issued.expiresAt,
     howTo:
-      'Give the user this link. It opens a STELLA page, for them only, where they type the values or ' +
-      'drop a .env file. It works once, within 10 minutes. Never ask the user for the values in the chat. ' +
-      'secret_requests_get shows when it has been filled.',
+      'Give the user the url. It opens a STELLA page, for them only, where they type the values or drop a ' +
+      '.env file. Or the user runs uploadCommand from the folder holding their .env file' +
+      (issued.kind === 'connector' ? ', with NAME the key that holds the token' : '') +
+      '. Either works once, within 10 minutes. Never ask for the values in the chat, and never read or print ' +
+      'the .env file yourself. secret_requests_get shows when it has been filled.',
   };
 }
 

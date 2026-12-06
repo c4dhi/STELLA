@@ -2286,6 +2286,11 @@ describe('MCP connector tools', () => {
       url: 'https://app.stella.example/secrets/tok-one-time',
       keys: ['token'],
     });
+    // The same link for a .env upload; a connector names the key with the token.
+    expect(result.structuredContent.secretRequest.uploadCommand).toBe(
+      "curl --fail-with-body -H 'Content-Type: text/plain' --data-binary @.env " +
+        "'https://backend.stella.example/secret-requests/upload/tok-one-time?key=NAME'",
+    );
   });
 
   it('refuses a new token on update with a link to enter it instead (#1078)', async () => {
