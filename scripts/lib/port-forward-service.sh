@@ -108,7 +108,7 @@ render_health_timer() {
 Description=STELLA ${ns}: check every minute that the site answers
 
 [Timer]
-OnBootSec=5min
+OnBootSec=15min
 OnUnitActiveSec=1min
 AccuracySec=10s
 
