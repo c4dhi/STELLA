@@ -639,6 +639,22 @@ describe('ConnectorsService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('creates a bearer connector waiting for its token only when asked, and will not test or bind it (#1078)', async () => {
+    const { service, prisma } = make(connectorRow({ credentialEncrypted: null }));
+    const created = await service.create(
+      'u1',
+      { name: 'x', handle: 'x', url: 'https://h/mcp' },
+      { tokenLater: true },
+    );
+    expect((prisma.connector.create.mock.calls[0][0] as any).data.credentialEncrypted).toBeNull();
+    expect(created).toMatchObject({ hasCredential: false, awaitingToken: true });
+
+    await expect(service.test('c1', 'u1')).rejects.toThrow(/has no token yet/);
+    await expect(
+      service.resolveBindingsForDeploy('u1', 'p1', [{ connectorId: 'c1' }], null),
+    ).rejects.toThrow(/has no token yet/);
+  });
+
   it('test stores the tool snapshot and passes the decrypted token to the client', async () => {
     const { service, prisma, mcp, audit } = make();
     const res = await service.test('c1', 'u1');

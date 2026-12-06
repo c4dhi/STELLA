@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { EnvVarTemplatesService } from '../../env-var-templates/env-var-templates.service.js';
 import { CreateEnvVarTemplateDto } from '../../env-var-templates/dto/create-env-var-template.dto.js';
 import { UpdateEnvVarTemplateDto } from '../../env-var-templates/dto/update-env-var-template.dto.js';
+import { SecretRequestsService } from '../../secret-requests/secret-requests.service.js';
+import { McpOAuthUrls } from '../../mcp-oauth/mcp-oauth.urls.js';
+import { refuseSecrets, secretRequestLink } from '../secret-request-link.js';
 import {
   CREATES,
   DELETES,
@@ -18,14 +21,19 @@ const envVarTemplateId = idArg('env var template', 'env_var_templates_list');
 const variables = z
   .record(z.string(), z.string())
   .describe(
-    'Variable name to value. Values are secrets: they pass through this chat and are stored encrypted, ' +
-      'never returned by any tool.',
+    'Variable name to value, for settings the agent type declares with a non-secret type (string, boolean, ' +
+      'integer, number, enum). Secrets, untyped settings and custom variables are refused here: they are ' +
+      'entered by the user through a secret request link, never in this chat.',
   );
 
 /** Env var templates: the API keys and settings an agent type's env declares. */
 @Injectable()
 export class EnvVarTemplatesTools implements McpToolProvider {
-  constructor(private readonly envVarTemplates: EnvVarTemplatesService) {}
+  constructor(
+    private readonly envVarTemplates: EnvVarTemplatesService,
+    private readonly secretRequests: SecretRequestsService,
+    private readonly urls: McpOAuthUrls,
+  ) {}
 
   tools() {
     return [
@@ -70,37 +78,92 @@ export class EnvVarTemplatesTools implements McpToolProvider {
         title: 'Get an env var template',
         description:
           'One env var template: its declared settings whose type is readable (string, boolean, integer, ' +
-          'number, enum) show their stored value; secrets and custom variables show as variableKeys only.',
+          'number, enum) show their stored value; secrets and custom variables show as variableKeys only. ' +
+          'missingSecrets names the declared secrets it does not hold yet; pendingSecretRequest is the open ' +
+          'link for them, if any (its url is shown only once: ask secret_requests_create for a new one).',
         scope: 'mcp:read',
         input: { envVarTemplateId },
         annotations: READ_ONLY,
-        handler: async ({ envVarTemplateId }, { auth }) => ({
-          ...(await this.envVarTemplates.findOne(
+        handler: async ({ envVarTemplateId }, { auth }) => {
+          const userId = auth.user.userId;
+          const template = await this.envVarTemplates.findOne(
             envVarTemplateId,
-            auth.user.userId,
-          )),
-        }),
+            userId,
+          );
+          const pending =
+            await this.secretRequests.pendingForTemplate(envVarTemplateId);
+          return {
+            ...template,
+            missingSecrets: await this.secretRequests.missingTemplateSecrets(
+              envVarTemplateId,
+              userId,
+            ),
+            pendingSecretRequest: pending
+              ? {
+                  secretRequestId: pending.secretRequestId,
+                  keys: pending.keys,
+                  expiresAt: pending.expiresAt,
+                }
+              : null,
+          };
+        },
       }),
       defineTool({
         name: 'env_var_templates_create',
         title: 'Create an env var template',
         description:
-          'Create an env var template holding the variables an agent type needs, scoped to exactly that ' +
-          "agentTypeId. Refused, naming each one, when a value doesn't fit what the type declares for it.",
+          'Create an env var template for exactly one agentTypeId. variables takes only non-secret settings; ' +
+          'a call with a secret in it is refused and saves nothing. When the agent type declares secrets, the ' +
+          'answer carries secretRequest: a link to give the user, where they enter them in STELLA. Refused, ' +
+          "naming each one, when a value doesn't fit what the type declares for it.",
         scope: 'mcp:write',
         input: {
           name: z.string().min(1).max(255),
           description: z.string().max(2000).optional(),
-          variables,
+          variables: variables.optional(),
           agentTypeId: idArg('agent type', 'agent_types_list'),
         },
         annotations: CREATES,
-        handler: async (args, ctx) => ({
-          ...(await this.envVarTemplates.create(
-            ctx.auth.user.userId,
-            await ctx.validate(CreateEnvVarTemplateDto, args),
-          )),
-        }),
+        handler: async (args, ctx) => {
+          const userId = ctx.auth.user.userId;
+          const values = args.variables ?? {};
+          const secrets = await this.secretRequests.secretKeysFor(
+            args.agentTypeId,
+            Object.keys(values),
+          );
+          if (secrets.length > 0) {
+            refuseSecrets(
+              secrets,
+              'Create the template without them; the answer carries a link where the user enters them in STELLA.',
+            );
+          }
+          const template = await this.envVarTemplates.create(
+            userId,
+            await ctx.validate(CreateEnvVarTemplateDto, {
+              ...args,
+              variables: values,
+            }),
+          );
+          const missing = await this.secretRequests.missingTemplateSecrets(
+            template.id,
+            userId,
+          );
+          return {
+            ...template,
+            missingSecrets: missing,
+            secretRequest:
+              missing.length > 0
+                ? secretRequestLink(
+                    await this.secretRequests.issueForTemplate(
+                      userId,
+                      template.id,
+                      missing,
+                    ),
+                    this.urls,
+                  )
+                : null,
+          };
+        },
       }),
       defineTool({
         name: 'env_var_templates_duplicate',
@@ -129,10 +192,10 @@ export class EnvVarTemplatesTools implements McpToolProvider {
         name: 'env_var_templates_update',
         title: 'Update an env var template',
         description:
-          "Change a template's name, description or variables. variables adds or overwrites by name; " +
-          'removeKeys deletes by name. Both are merged onto the existing values, so untouched secrets keep ' +
-          "their stored value and are never re-sent. The template's agentTypeId can't change; duplicate it " +
-          'under the desired type instead.',
+          "Change a template's name, description or variables. variables adds or overwrites non-secret " +
+          'settings by name; removeKeys deletes any key by name. A call with a secret in variables is refused, ' +
+          'saves nothing, and carries secretRequest: a link for the user to enter those keys in STELLA. ' +
+          "The template's agentTypeId can't change; duplicate it under the desired type instead.",
         scope: 'mcp:write',
         input: {
           envVarTemplateId,
@@ -142,13 +205,38 @@ export class EnvVarTemplatesTools implements McpToolProvider {
           removeKeys: z.array(z.string()).optional(),
         },
         annotations: UPDATES,
-        handler: async ({ envVarTemplateId, ...fields }, ctx) => ({
-          ...(await this.envVarTemplates.update(
+        handler: async ({ envVarTemplateId, ...fields }, ctx) => {
+          const userId = ctx.auth.user.userId;
+          const current = await this.envVarTemplates.findOne(
             envVarTemplateId,
-            ctx.auth.user.userId,
-            await ctx.validate(UpdateEnvVarTemplateDto, fields),
-          )),
-        }),
+            userId,
+          );
+          const secrets = await this.secretRequests.secretKeysFor(
+            current.agentTypeId,
+            Object.keys(fields.variables ?? {}),
+          );
+          if (secrets.length > 0) {
+            refuseSecrets(
+              secrets,
+              'Give the user the link in secretRequest instead; they enter the values there.',
+              secretRequestLink(
+                await this.secretRequests.issueForTemplate(
+                  userId,
+                  envVarTemplateId,
+                  secrets,
+                ),
+                this.urls,
+              ),
+            );
+          }
+          return {
+            ...(await this.envVarTemplates.update(
+              envVarTemplateId,
+              userId,
+              await ctx.validate(UpdateEnvVarTemplateDto, fields),
+            )),
+          };
+        },
       }),
       defineTool({
         name: 'env_var_templates_delete',

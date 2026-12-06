@@ -16,6 +16,7 @@ import { PlanTemplatesModule } from '../plan-templates/plan-templates.module.js'
 import { PlatformSettingsModule } from '../platform-settings/platform-settings.module.js';
 import { ProjectInvitationsModule } from '../project-invitations/project-invitations.module.js';
 import { ProjectsModule } from '../projects/projects.module.js';
+import { SecretRequestsModule } from '../secret-requests/secret-requests.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
 import { StateMachineModule } from '../state-machine/state-machine.module.js';
 import { UserMessagesModule } from '../user-messages/user-messages.module.js';
@@ -33,6 +34,7 @@ import { AgentsTools } from './tools/agents.tools.js';
 import { AgentUploadsTools } from './tools/agent-uploads.tools.js';
 import { CatalogTools } from './tools/catalog.tools.js';
 import { ConnectorsTools } from './tools/connectors.tools.js';
+import { SecretRequestsTools } from './tools/secret-requests.tools.js';
 import { EnvVarTemplatesTools } from './tools/env-var-templates.tools.js';
 import { PersonasTools } from './tools/personas.tools.js';
 import { PlanTemplatesTools } from './tools/plan-templates.tools.js';
@@ -54,6 +56,7 @@ const TOOL_PROVIDERS = [
   PlatformSettingsTools,
   AgentReviewsTools,
   ConnectorsTools,
+  SecretRequestsTools,
   AgentUploadsTools,
   UserMessagesTools,
   AdminTools,
@@ -79,6 +82,7 @@ import { TtsModule } from '../tts/tts.module.js';
     AgentsModule,
     EnvVarTemplatesModule,
     ConnectorsModule,
+    SecretRequestsModule,
     AgentUploadModule,
     MetricsModule,
     UserMessagesModule,

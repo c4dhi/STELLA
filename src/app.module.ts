@@ -38,6 +38,7 @@ import { AccessTokensModule } from './access-tokens/access-tokens.module.js';
 import { McpModule } from './mcp/mcp.module.js';
 import { McpOAuthModule } from './mcp-oauth/mcp-oauth.module.js';
 import { ConnectorsModule } from './connectors/connectors.module.js';
+import { SecretRequestsModule } from './secret-requests/secret-requests.module.js';
 
 const envFilePath = process.env.NODE_ENV === 'production' ? '.env.production' : '.env.local';
 
@@ -81,6 +82,7 @@ const envFilePath = process.env.NODE_ENV === 'production' ? '.env.production' : 
     McpModule,
     McpOAuthModule,
     ConnectorsModule,
+    SecretRequestsModule,
   ],
   controllers: [AppController],
   providers: [

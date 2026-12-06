@@ -13,6 +13,7 @@ import {
   type DeclaredEnv,
   extractEnvVarSettings,
   invalidEnvVarValues,
+  isInlineSetting,
 } from '../agent-package/env-var-settings.js';
 import {
   AGENT_TYPE_MANIFEST_SELECT,
@@ -25,12 +26,9 @@ import {
  * manifest declares nothing here (its templates still list); deploying that
  * type fails with the reason.
  */
-function declaredEnv(agentType: AgentTypeManifestSource | null | undefined): DeclaredEnv | null {
+export function declaredEnv(agentType: AgentTypeManifestSource | null | undefined): DeclaredEnv | null {
   return agentType ? (requirementsForListing(agentType).requirements?.env ?? null) : null;
 }
-
-// Declared settings whose stored value a read may return (#585).
-const READABLE_TYPES = new Set(['string', 'boolean', 'integer', 'number', 'enum']);
 
 // Every read loads the agent type's declared settings with the template.
 const WITH_SETTINGS = { agentType: { select: AGENT_TYPE_MANIFEST_SELECT } } as const;
@@ -406,9 +404,7 @@ export class EnvVarTemplatesService {
     const values = this.encryption.decrypt(template.variables);
     const settings: Record<string, string> = {};
     for (const setting of extractEnvVarSettings(env)) {
-      // Only an explicit non-secret type is readable. An untyped setting may be
-      // a key declared by a package from before #585, so it stays write-only.
-      if (!setting.type || !READABLE_TYPES.has(setting.type)) continue;
+      if (!isInlineSetting(setting)) continue;
       const value = values[setting.name];
       if (value !== undefined) settings[setting.name] = value;
     }

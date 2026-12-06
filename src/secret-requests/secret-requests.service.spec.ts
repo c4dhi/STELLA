@@ -1,0 +1,160 @@
+import { jest } from '@jest/globals';
+import { BadRequestException, GoneException, NotFoundException } from '@nestjs/common';
+import { SecretRequestsService } from './secret-requests.service.js';
+import { hashSecretRequestToken } from './secret-request.util.js';
+
+const TOKEN = 'tok-one-time-0123456789';
+
+function make(overrides: Record<string, unknown> = {}) {
+  const row: any = {
+    id: 'sr1',
+    userId: 'u1',
+    tokenHash: hashSecretRequestToken(TOKEN),
+    kind: 'TEMPLATE_KEYS',
+    envVarTemplateId: 'e1',
+    connectorId: null,
+    agentTypeId: null,
+    keys: ['OPENAI_API_KEY'],
+    expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+    cancelledAt: null,
+    openedAt: null,
+    filledAt: null,
+    filledVia: null,
+    keysSet: [],
+    valuesEncrypted: null,
+    consumedAt: null,
+    consumedByAgentId: null,
+    createdAt: new Date(),
+    ...overrides,
+  };
+  const prisma = {
+    secretRequest: {
+      findUnique: jest.fn(async ({ where }: any) =>
+        where.tokenHash === row.tokenHash || where.id === row.id ? { ...row } : null,
+      ),
+      // The claim: only an open, unexpired, unfilled row matches.
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        const open =
+          (where.filledAt !== null || row.filledAt === null) &&
+          (where.cancelledAt !== null || row.cancelledAt === null) &&
+          (!where.expiresAt || row.expiresAt > where.expiresAt.gt) &&
+          (where.consumedAt !== null || row.consumedAt === null);
+        if (!open) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      }),
+      update: jest.fn(async ({ data }: any) => Object.assign(row, data)),
+      create: jest.fn(async ({ data }: any) => ({ ...row, ...data, id: 'sr2' })),
+    },
+    envVarTemplate: { findUnique: jest.fn(async () => ({ name: 'Keys', agentTypeId: 'at1' })) },
+    connector: { findUnique: jest.fn(async () => ({ name: 'ELIAS' })) },
+    agentType: { findUnique: jest.fn(async () => ({ name: 'STELLA V2', manifest: null })) },
+    $transaction: jest.fn(async (fn: any) => fn(prisma)),
+  };
+  const encryption = {
+    encrypt: jest.fn((v: unknown) => `enc:${Buffer.from(JSON.stringify(v)).toString('base64')}`),
+    decrypt: jest.fn((v: string) => JSON.parse(Buffer.from(v.slice(4), 'base64').toString())),
+  };
+  const envVarTemplates = {
+    update: jest.fn(async () => ({})),
+    findOne: jest.fn(async () => ({ id: 'e1', name: 'Keys', agentTypeId: 'at1', variableKeys: [] })),
+  };
+  const connectors = { update: jest.fn(async () => ({})), get: jest.fn() };
+  const userMessages = { createSecretsSetMessage: jest.fn(async () => undefined) };
+  const service = new SecretRequestsService(
+    prisma as any,
+    encryption as any,
+    envVarTemplates as any,
+    connectors as any,
+    userMessages as any,
+  );
+  return { service, row, prisma, envVarTemplates, connectors, userMessages };
+}
+
+describe('SecretRequestsService (#1078)', () => {
+  it('fills a template once from a .env file and tells the owner, with key names only', async () => {
+    const { service, row, envVarTemplates, userMessages } = make();
+    const report = await service.fill(
+      TOKEN,
+      { envFile: 'OPENAI_API_KEY=sk-1\nEXTRA=x\n' },
+      { via: 'browser', userId: 'u1', ip: '10.0.0.1', userAgent: 'test' },
+    );
+    expect(report).toEqual({ keysSet: ['OPENAI_API_KEY', 'EXTRA'], ignored: [], missing: [], problems: [] });
+    expect(envVarTemplates.update).toHaveBeenCalledWith('e1', 'u1', {
+      variables: { OPENAI_API_KEY: 'sk-1', EXTRA: 'x' },
+    });
+    expect(row).toMatchObject({ filledVia: 'browser', filledIp: '10.0.0.1', keysSet: ['OPENAI_API_KEY', 'EXTRA'] });
+    expect(userMessages.createSecretsSetMessage).toHaveBeenCalledWith('u1', {
+      secretRequestId: 'sr1',
+      targetName: 'Keys',
+      keys: ['OPENAI_API_KEY', 'EXTRA'],
+      via: 'browser',
+    });
+    expect(JSON.stringify(userMessages.createSecretsSetMessage.mock.calls)).not.toContain('sk-1');
+
+    await expect(
+      service.fill(TOKEN, { values: { OPENAI_API_KEY: 'sk-2' } }, { via: 'upload' }),
+    ).rejects.toThrow(GoneException);
+    expect(envVarTemplates.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers someone else's link, or a wrong token, as not found", async () => {
+    const { service } = make();
+    await expect(service.pageForOwner(TOKEN, 'u2')).rejects.toThrow(NotFoundException);
+    await expect(service.pageForOwner('wrong', 'u1')).rejects.toThrow(NotFoundException);
+    await expect(
+      service.fill(TOKEN, { values: { OPENAI_API_KEY: 'x' } }, { via: 'browser', userId: 'u2' }),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('refuses an expired or replaced link', async () => {
+    const expired = make({ expiresAt: new Date(Date.now() - 1000) });
+    await expect(
+      expired.service.fill(TOKEN, { values: { OPENAI_API_KEY: 'x' } }, { via: 'upload' }),
+    ).rejects.toThrow(GoneException);
+    const replaced = make({ cancelledAt: new Date() });
+    await expect(
+      replaced.service.fill(TOKEN, { values: { OPENAI_API_KEY: 'x' } }, { via: 'upload' }),
+    ).rejects.toThrow(GoneException);
+    expect(replaced.envVarTemplates.update).not.toHaveBeenCalled();
+  });
+
+  it('leaves the link open when nothing usable was given or the write is refused', async () => {
+    const { service, row, envVarTemplates } = make();
+    await expect(service.fill(TOKEN, { envFile: '# nothing\n' }, { via: 'upload' })).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(row.filledAt).toBeNull();
+
+    envVarTemplates.update.mockRejectedValueOnce(new BadRequestException('TTS_SPEED must be a number') as never);
+    await expect(
+      service.fill(TOKEN, { values: { TTS_SPEED: 'fast' } }, { via: 'browser', userId: 'u1' }),
+    ).rejects.toThrow('TTS_SPEED must be a number');
+    expect(row.filledAt).toBeNull();
+    expect(row.keysSet).toEqual([]);
+  });
+
+  it("sets a connector's token from the key named in the file", async () => {
+    const { service, connectors } = make({
+      kind: 'CONNECTOR_TOKEN',
+      envVarTemplateId: null,
+      connectorId: 'c1',
+      keys: ['token'],
+    });
+    await service.fill(TOKEN, { envFile: 'A=1\nELIAS_TOKEN=tok-9\n', key: 'ELIAS_TOKEN' }, { via: 'upload' });
+    expect(connectors.update).toHaveBeenCalledWith('c1', 'u1', { token: 'tok-9' });
+  });
+
+  it('previews a file without setting anything', async () => {
+    const { service, row, envVarTemplates } = make();
+    const report = await service.preview(TOKEN, 'u1', { envFile: 'OPENAI_API_KEY=sk-1\nbroken line\n' });
+    expect(report).toEqual({
+      keysSet: ['OPENAI_API_KEY'],
+      ignored: [],
+      missing: [],
+      problems: ['line 2: no "=" after the key'],
+    });
+    expect(envVarTemplates.update).not.toHaveBeenCalled();
+    expect(row.filledAt).toBeNull();
+  });
+});

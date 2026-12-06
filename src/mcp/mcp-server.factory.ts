@@ -47,13 +47,34 @@ const validationPipe = new ValidationPipe({
   forbidNonWhitelisted: true,
 });
 
-function errorResult(status: number, message: string): CallToolResult {
+function errorResult(
+  status: number,
+  message: string,
+  details?: Record<string, unknown>,
+): CallToolResult {
   return {
     isError: true,
     content: [
-      { type: 'text', text: JSON.stringify({ error: { status, message } }) },
+      {
+        type: 'text',
+        text: JSON.stringify({ error: { status, message, ...details } }),
+      },
     ],
   };
+}
+
+/**
+ * Extra fields a refusal hands back next to its message, e.g. the secret
+ * request link a refused secret should go through instead (#1078). A tool
+ * puts them under `details` in the HttpException's response.
+ */
+function detailsOf(error: HttpException): Record<string, unknown> | undefined {
+  const response = error.getResponse();
+  if (typeof response !== 'object' || response === null) return undefined;
+  const details = (response as { details?: unknown }).details;
+  return details && typeof details === 'object'
+    ? (JSON.parse(JSON.stringify(details)) as Record<string, unknown>)
+    : undefined;
 }
 
 function messageOf(error: HttpException): string {
@@ -158,7 +179,11 @@ export class McpServerFactory {
     } catch (error) {
       if (error instanceof HttpException) {
         errorCode = String(error.getStatus());
-        return errorResult(error.getStatus(), messageOf(error));
+        return errorResult(
+          error.getStatus(),
+          messageOf(error),
+          detailsOf(error),
+        );
       }
       errorCode = 'internal';
       this.logger.error(

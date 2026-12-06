@@ -191,6 +191,40 @@ export class UserMessagesService {
   }
 
   /**
+   * Tell the owner that secrets were entered through one of their secret
+   * request links (#1078): key names only, never values. Every fill sends one,
+   * so a link filled by someone else does not go unnoticed.
+   */
+  async createSecretsSetMessage(
+    recipientId: string,
+    fill: { secretRequestId: string; targetName: string; keys: string[]; via: 'browser' | 'upload' },
+  ): Promise<void> {
+    const n = fill.keys.length;
+    const message = await this.prisma.userMessage.create({
+      data: {
+        userId: recipientId,
+        type: UserMessageType.SECRETS_SET,
+        title: `${n} ${n === 1 ? 'key' : 'keys'} set on ${fill.targetName} by ${fill.via === 'upload' ? 'upload' : 'the browser'}`,
+        body:
+          `Set: ${fill.keys.join(', ')}. ` +
+          "If this wasn't you, replace these values in Settings.",
+        relatedEntityId: fill.secretRequestId,
+        relatedEntityType: 'SecretRequest',
+      },
+    });
+
+    const enrichedMessage = await this.enrichMessage(message);
+    const unreadCount = await this.getUnreadCount(recipientId);
+    this.emitUserEvent(recipientId, {
+      type: 'message.created',
+      userId: recipientId,
+      message: enrichedMessage,
+      unreadCount: unreadCount.count,
+      timestamp: new Date(),
+    });
+  }
+
+  /**
    * Delete messages related to a specific entity
    */
   async deleteMessagesByEntity(

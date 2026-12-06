@@ -91,6 +91,13 @@ describe('secrets in the URL', () => {
     });
   });
 
+  it('masks a secret request fill and a raw .env upload (#1078)', () => {
+    expect(
+      redactSecrets({ values: { OPENAI_API_KEY: 'sk-1' }, envFile: 'A=sk-2', key: 'A' }),
+    ).toEqual({ values: { OPENAI_API_KEY: 'REDACTED' }, envFile: 'REDACTED', key: 'A' });
+    expect(redactSecrets('OPENAI_API_KEY=sk-3\n')).toBe('REDACTED (20 chars)');
+  });
+
   it('keeps a token sent in the URL out of the log and the error body', () => {
     const logged: string[] = [];
     const spy = jest.spyOn(Logger.prototype, 'error').mockImplementation((m: any) => {
