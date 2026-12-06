@@ -63,6 +63,7 @@ source "$LIB_DIR/validation.sh"
 source "$LIB_DIR/k3s.sh"
 source "$LIB_DIR/build.sh"
 source "$LIB_DIR/deploy.sh"
+source "$LIB_DIR/port-forward-service.sh"
 
 # Override EXIT trap with better debugging (utils.sh sets a basic one)
 custom_exit_handler() {
@@ -356,6 +357,12 @@ main() {
     validate_configuration
     validate_build_prerequisites
     validate_k3s_prerequisites
+
+    # From here the pods may go down on purpose: a server's health check
+    # stays quiet until the forwards are back (#270).
+    if [[ "$DRY_RUN_MODE" != "true" ]] && pf_service_wanted; then
+        pf_mark_deploying
+    fi
 
     # Phase 5: Setup K3s
     setup_k3s

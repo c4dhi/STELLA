@@ -235,6 +235,7 @@ Kubernetes cluster and DNS configuration.
 | `CUSTOM_DNS_SERVERS` | No | - | Custom DNS servers for CoreDNS (space-separated). Example: `"8.8.8.8 8.8.4.4"` |
 | `AUTO_DETECT_K8S_DNS` | No | `false` | Auto-detect CoreDNS IP in production |
 | `KUBERNETES_DNS_NAMESERVER` | No | `10.96.0.10` | Fallback DNS IP for pod DNS resolution |
+| `STELLA_ALERT_WEBHOOK_URL` | No | - | Production only. Where the health check posts when the site stops answering and when it answers again, as `{"text": "…"}` (Slack, Mattermost, Teams, Google Chat incoming webhooks). Unset, the alert is only in the journal. See [Production deployment](../deployment/production.md#83-deploy) |
 
 **DNS Configuration:**
 
