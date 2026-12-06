@@ -171,6 +171,33 @@ describe('SecretRequestsService (#1078)', () => {
     expect(row).toMatchObject({ valuesEncrypted: null, consumedByAgentId: 'agent-1' });
   });
 
+  it('asks a first link only for required env vars the template lacks, and tells secrets apart', async () => {
+    const { service, prisma, envVarTemplates } = make();
+    const manifest = {
+      version: '2.0',
+      metadata: { name: 'A', slug: 'a-agent', version: '1.0.0', description: 'a' },
+      image: { dockerfile: 'Dockerfile' },
+      env: {
+        required: ['OPENAI_API_KEY', 'DEEPGRAM_API_KEY'],
+        optional: [
+          { name: 'TTS_SPEED', type: 'number' },
+          { name: 'ELEVENLABS_API_KEY', type: 'secret' },
+          { name: 'LEGACY_API_KEY' },
+        ],
+      },
+    };
+    prisma.agentType.findUnique.mockResolvedValue({ slug: 'a-agent', name: 'A', manifest } as never);
+    envVarTemplates.findOne.mockResolvedValue({
+      id: 'e1', name: 'Keys', agentTypeId: 'at1', variableKeys: ['DEEPGRAM_API_KEY'],
+    } as never);
+
+    // Optional secrets are left to an explicit keys list.
+    expect(await service.missingTemplateSecrets('e1', 'u1')).toEqual(['OPENAI_API_KEY']);
+    expect(
+      await service.secretKeysFor('at1', ['TTS_SPEED', 'ELEVENLABS_API_KEY', 'LEGACY_API_KEY', 'CUSTOM']),
+    ).toEqual(['ELEVENLABS_API_KEY', 'LEGACY_API_KEY', 'CUSTOM']);
+  });
+
   it('previews a file without setting anything', async () => {
     const { service, row, envVarTemplates } = make();
     const report = await service.preview(TOKEN, 'u1', { envFile: 'OPENAI_API_KEY=sk-1\nbroken line\n' });

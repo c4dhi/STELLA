@@ -79,7 +79,7 @@ export class EnvVarTemplatesTools implements McpToolProvider {
         description:
           'One env var template: its declared settings whose type is readable (string, boolean, integer, ' +
           'number, enum) show their stored value; secrets and custom variables show as variableKeys only. ' +
-          'missingSecrets names the declared secrets it does not hold yet; pendingSecretRequest is the open ' +
+          'missingSecrets names the required env vars it does not hold yet; pendingSecretRequest is the open ' +
           'link for them, if any (its url is shown only once: ask secret_requests_create for a new one).',
         scope: 'mcp:read',
         input: { envVarTemplateId },
@@ -113,7 +113,7 @@ export class EnvVarTemplatesTools implements McpToolProvider {
         title: 'Create an env var template',
         description:
           'Create an env var template for exactly one agentTypeId. variables takes only non-secret settings; ' +
-          'a call with a secret in it is refused and saves nothing. When the agent type declares secrets, the ' +
+          'a call with a secret in it is refused and saves nothing. When required env vars are still missing, the ' +
           'answer carries secretRequest: a link to give the user, where they enter them in STELLA. Refused, ' +
           "naming each one, when a value doesn't fit what the type declares for it.",
         scope: 'mcp:write',

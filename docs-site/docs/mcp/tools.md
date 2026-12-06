@@ -694,7 +694,7 @@ One env var template in full.
 **Returns:** the same fields as `env_var_templates_list`'s items, plus:
 
 - `settings`: the stored value of each declared setting whose type is readable (`string`, `boolean`, `integer`, `number`, `enum`). Secrets and custom variables still never show a value, only their name in `variableKeys`;
-- `missingSecrets`: the declared secrets the template doesn't hold yet;
+- `missingSecrets`: the env vars the agent type requires that the template doesn't hold yet. Optional secrets aren't listed; ask for them with `secret_requests_create` and `keys`;
 - `pendingSecretRequest`: the open link for this template, as `{ secretRequestId, keys, expiresAt }`, or `null`. Its URL is shown only once, when the link is made; `secret_requests_create` makes a new one.
 
 ### `env_var_templates_duplicate` · `mcp:write`
@@ -720,7 +720,7 @@ Create a template holding the variables an agent type needs, scoped to exactly t
 
 Refused, saving nothing, when `variables` holds a secret: a declared secret, an untyped setting or a custom variable. The error names them. Also refused, naming each one, when a value does not fit what the agent type declares for it.
 
-**Returns:** the new template, as `env_var_templates_get` shows it, plus `secretRequest`: a [secret request link](#secret-requests) for the declared secrets it still lacks, or `null`.
+**Returns:** the new template, as `env_var_templates_get` shows it, plus `secretRequest`: a [secret request link](#secret-requests) for the required env vars it still lacks, or `null`.
 
 ### `env_var_templates_update` · `mcp:write`
 
@@ -1164,7 +1164,7 @@ A one-time link where the user enters secrets in STELLA.
 | `envVarTemplateId` | id, *optional* | Keys of a template the user owns |
 | `connectorId` | id, *optional* | The token of a bearer connector the user owns |
 | `agentTypeId` | id, *optional* | Env var overrides for one `agents_deploy` of this agent type |
-| `keys` | up to 50 env var names, *optional* | For a template: default, the declared secrets it lacks. Required for a deploy override. Not for a connector |
+| `keys` | up to 50 env var names, *optional* | For a template: default, the required env vars it lacks. Required for a deploy override. Not for a connector |
 
 A new link for the same template or connector replaces the open one.
 

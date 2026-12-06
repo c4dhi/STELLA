@@ -649,6 +649,9 @@ describe('ConnectorsService', () => {
     expect((prisma.connector.create.mock.calls[0][0] as any).data.credentialEncrypted).toBeNull();
     expect(created).toMatchObject({ hasCredential: false, awaitingToken: true });
 
+    // Its owner can still rename it in Settings while it waits.
+    await expect(service.update('c1', 'u1', { name: 'Renamed' })).resolves.toMatchObject({ awaitingToken: true });
+
     await expect(service.test('c1', 'u1')).rejects.toThrow(/has no token yet/);
     await expect(
       service.resolveBindingsForDeploy('u1', 'p1', [{ connectorId: 'c1' }], null),

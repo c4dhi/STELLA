@@ -336,7 +336,13 @@ export class ConnectorsService {
     } else if (dto.token !== undefined) {
       data.credentialEncrypted = this.encryptToken(dto.token.trim());
       reachChanged = true;
-    } else if (!existing.credentialEncrypted && !opts.tokenLater) {
+    } else if (
+      !existing.credentialEncrypted &&
+      existing.authType === ConnectorAuthType.NONE &&
+      !opts.tokenLater
+    ) {
+      // Switching to bearer needs the token in the same save. A bearer
+      // connector still waiting for its token (#1078) can be renamed meanwhile.
       throw new BadRequestException('A bearer connector needs a token');
     }
     if (reachChanged) {

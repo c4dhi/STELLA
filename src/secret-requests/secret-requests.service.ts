@@ -113,7 +113,7 @@ export class SecretRequestsService {
 
   /**
    * A link for keys of a template the user owns. Without `keys`, it asks for
-   * the declared secrets the template does not hold yet.
+   * the required env vars the template does not hold yet.
    */
   async issueForTemplate(
     userId: string,
@@ -126,7 +126,7 @@ export class SecretRequestsService {
       wanted = await this.missingTemplateSecrets(envVarTemplateId, userId);
       if (wanted.length === 0) {
         throw new BadRequestException(
-          `Template ${template.name} holds every secret its agent type declares; name the keys to set`,
+          `Template ${template.name} holds every env var its agent type requires; name the keys to set`,
         );
       }
     }
@@ -230,17 +230,19 @@ export class SecretRequestsService {
     return secretKeys(declaredEnv(agentType), keys);
   }
 
-  /** Declared secrets of the template's agent type that the template does not hold. */
+  /**
+   * The required env vars of the template's agent type that the template does
+   * not hold. Optional secrets (alternative provider keys and the like) are
+   * left to an explicit `keys`, so a first link asks only for what a deploy needs.
+   */
   async missingTemplateSecrets(envVarTemplateId: string, userId: string): Promise<string[]> {
     const template = await this.envVarTemplates.findOne(envVarTemplateId, userId);
     const agentType = await this.prisma.agentType.findUnique({
       where: { id: template.agentTypeId },
       select: AGENT_TYPE_MANIFEST_SELECT,
     });
-    const env = declaredEnv(agentType);
-    const declared = extractEnvVarSettings(env).map((s) => s.name);
     const held = new Set(template.variableKeys);
-    return secretKeys(env, declared).filter((k) => !held.has(k));
+    return (declaredEnv(agentType)?.required ?? []).filter((k) => !held.has(k));
   }
 
   /** The link's page, for its owner. Marks it opened. */
@@ -316,6 +318,7 @@ export class SecretRequestsService {
       targetName: await this.targetName(row),
       keys: Object.keys(values),
       via: origin.via,
+      ...(row.kind === 'DEPLOY_OVERRIDE' ? { deployOverride: true } : {}),
     });
     return report;
   }

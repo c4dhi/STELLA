@@ -29,7 +29,7 @@ export class SecretRequestsTools implements McpToolProvider {
         title: 'Ask the user for secrets',
         description:
           'Get a one-time link where the user enters secrets in STELLA, so they never pass through this chat. ' +
-          'Name exactly one target: envVarTemplateId (with keys; without, the declared secrets the template ' +
+          'Name exactly one target: envVarTemplateId (with keys; without, the required env vars the template ' +
           'lacks), connectorId (its token), or agentTypeId with keys (env var overrides for one agents_deploy, ' +
           'passed there as secretRequestId). Give the user the url; it works once, for them only, within ' +
           '10 minutes. A new link for the same template or connector replaces the open one. Never ask for the ' +

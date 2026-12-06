@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Secrets no longer pass through an MCP chat (#1078). Breaking for MCP clients.** `env_var_templates_create` and `_update` refuse secret values (declared secrets, untyped settings, custom variables), and `connectors_create` and `_update` refuse a token. Nothing from such a call is saved. Instead, a tool hands back a **secret request link**: a STELLA page, after login and for its owner only, where the user types the values or drops a `.env` file, or a `curl` command that uploads the file directly. A link works once, within 10 minutes, and its owner gets an inbox message naming the keys set by every fill. Settings typed `string`, `boolean`, `integer`, `number` or `enum` can still be sent in the call. New tools `secret_requests_create` and `secret_requests_get`; `agents_deploy` takes a filled deploy override as `secretRequestId`. A bearer connector can now wait for its token (`awaitingToken`), and can't be tested or bound until it has one. The web app's Settings and deploy dialog are unchanged. One database migration (`SecretRequest`, `UserMessageType.SECRETS_SET`). See *MCP → Secrets*.
 - **An AI client can delete what the user could delete in the app.** Over MCP,
   deleting a persona, plan template, agent configuration, env var template,
   uploaded agent, session or project was for system admins only. Each delete

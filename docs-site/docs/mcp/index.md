@@ -109,7 +109,7 @@ A typical run looks like this:
 
 Secrets reach STELLA from an assistant only through a **secret request link**. The assistant never sees them, and neither does the chat transcript.
 
-1. A tool that needs a secret answers with `secretRequest`. `env_var_templates_create` does this when the agent type declares secrets the template doesn't hold, and `connectors_create` does it for a bearer connector. A refused `env_var_templates_update` or `connectors_update` carries the link in its error. `secret_requests_create` asks for one directly, including env var overrides for a single `agents_deploy`.
+1. A tool that needs a secret answers with `secretRequest`. `env_var_templates_create` does this when the template lacks env vars the agent type requires, and `connectors_create` does it for a bearer connector. A refused `env_var_templates_update` or `connectors_update` carries the link in its error. `secret_requests_create` asks for one directly, including env var overrides for a single `agents_deploy`.
 2. The assistant gives the user `url`. It opens a STELLA page, after login and for the link's owner only, where the user types the values or drops a `.env` file. Or the user runs `uploadCommand` (`curl … --data-binary @.env …`) from the folder that holds the file. A connector link takes `?key=NAME`, the key that holds the token.
 3. `secret_requests_get` shows when the link has been filled, and which keys were set.
 

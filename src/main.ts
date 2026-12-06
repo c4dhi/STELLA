@@ -19,6 +19,11 @@ async function bootstrap() {
     bodyParser: false, // Disable default body parser so we can handle webhooks specially
   });
 
+  // Behind the ingress, take the client address from X-Forwarded-For when the
+  // hop is a private-network proxy, so req.ip is the user's and not the
+  // ingress pod's (the secret request audit records it, #1078).
+  app.getHttpAdapter().getInstance().set('trust proxy', 'loopback, linklocal, uniquelocal');
+
   // Body parsers per route: webhooks and secret uploads read text, the rest JSON.
   for (const parser of bodyParsers()) app.use(parser);
 

@@ -197,7 +197,14 @@ export class UserMessagesService {
    */
   async createSecretsSetMessage(
     recipientId: string,
-    fill: { secretRequestId: string; targetName: string; keys: string[]; via: 'browser' | 'upload' },
+    fill: {
+      secretRequestId: string;
+      targetName: string;
+      keys: string[];
+      via: 'browser' | 'upload';
+      /** A deploy override is not stored in Settings, so the advice differs. */
+      deployOverride?: boolean;
+    },
   ): Promise<void> {
     const n = fill.keys.length;
     const message = await this.prisma.userMessage.create({
@@ -207,7 +214,9 @@ export class UserMessagesService {
         title: `${n} ${n === 1 ? 'key' : 'keys'} set on ${fill.targetName} by ${fill.via === 'upload' ? 'upload' : 'the browser'}`,
         body:
           `Set: ${fill.keys.join(', ')}. ` +
-          "If this wasn't you, replace these values in Settings.",
+          (fill.deployOverride
+            ? "If this wasn't you, don't deploy with this override; ask for a new link instead."
+            : "If this wasn't you, replace these values in Settings."),
         relatedEntityId: fill.secretRequestId,
         relatedEntityType: 'SecretRequest',
       },
