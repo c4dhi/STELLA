@@ -59,6 +59,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   /admin/server-metrics` failed on every call because its memory figures were
   numbers JSON can't carry; it now sends them as strings, the same as the live
   view already did.
+- **Production comes back by itself after a reboot.** The web server reaches
+  STELLA through port-forwards that were started from the deploy's own shell,
+  so a reboot left the site down until somebody restarted them (3 to 5 Dec
+  2026). A server deploy now installs them as system services that start on
+  boot and restart themselves, and a check every minute restarts a forward
+  that stops answering and raises an alert if the site stays down. Set
+  `STELLA_ALERT_WEBHOOK_URL` to get that alert in a chat channel. (#1147)
 
 ### Security
 

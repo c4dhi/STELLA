@@ -1545,6 +1545,16 @@ start_port_forwards() {
         return 0
     fi
 
+    # A server deploy hands the forwards to systemd, so they outlive this
+    # shell and come back after a reboot (#270). Local runs keep the daemon.
+    if pf_service_wanted; then
+        if install_port_forward_service; then
+            success "Port forwards active (systemd)"
+            return 0
+        fi
+        warning "Falling back to the port-forward daemon: the forwards won't survive a reboot"
+    fi
+
     local port_forward_daemon="$SCRIPT_DIR/port-forward-daemon.sh"
 
     if [[ -x "$port_forward_daemon" ]]; then
