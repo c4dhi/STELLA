@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Link } from 'react-router-dom'
-import { Mail, Users, AlertTriangle, Check, X, Trash2, FolderOpen } from 'lucide-react'
+import { Mail, Users, AlertTriangle, Check, X, Trash2, FolderOpen, KeyRound } from 'lucide-react'
 import { apiClient } from '../../services/ApiClient'
 import { useThemeStore } from '../../store/themeStore'
 import { useToastStore } from '../../store/toastStore'
@@ -140,6 +140,8 @@ export default function InboxSection() {
         return <Users className="w-5 h-5" />
       case 'AGENT_BUILD_FAILED':
         return <AlertTriangle className="w-5 h-5" />
+      case 'SECRETS_SET':
+        return <KeyRound className="w-5 h-5" />
       default:
         return <Mail className="w-5 h-5" />
     }

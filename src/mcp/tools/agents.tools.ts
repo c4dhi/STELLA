@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { AgentImageService } from '../../agent-image/agent-image.service.js';
 import { AgentsService } from '../../agents/agents.service.js';
@@ -7,6 +7,7 @@ import type { AgentRequirements } from '../../agents/agent-requirements.js';
 import { defaultAgentType } from '../../agents/default-agent-type.js';
 import { deployEnvVarProblems } from './deploy-env-vars.util.js';
 import { ResourceAccessService } from '../../auth/resource-access.service.js';
+import { SecretRequestsService } from '../../secret-requests/secret-requests.service.js';
 import {
   CREATES,
   DELETES,
@@ -55,23 +56,23 @@ export function agentSummary(agent: Record<string, any>) {
 /** Agents in sessions: deploy, follow, restart and stop them. */
 @Injectable()
 export class AgentsTools implements McpToolProvider {
+  private readonly logger = new Logger(AgentsTools.name);
+
   constructor(
     private readonly agents: AgentsService,
     private readonly agentImages: AgentImageService,
     private readonly access: ResourceAccessService,
+    private readonly secretRequests: SecretRequestsService,
   ) {}
 
   /**
-   * agents_deploy's envVars, checked against the env the agent type declares
-   * (the default type when none is named): only its everyday settings, never
-   * a secret (#231, #230).
+   * The agent type a deploy gets (the default when none is named), as the
+   * user may see it.
    */
-  private async assertDeployEnvVars(
+  private async deployedType(
     agentTypeId: string | undefined,
-    envVars: Record<string, string> | undefined,
     userId: string,
-  ): Promise<void> {
-    if (!envVars || Object.keys(envVars).length === 0) return;
+  ): Promise<{ id: string; requirements?: AgentRequirements }> {
     const types = await this.agentImages.getAgentTypesWithInfo({ userId });
     const type = agentTypeId
       ? types.find((t) => t.id === agentTypeId)
@@ -79,10 +80,20 @@ export class AgentsTools implements McpToolProvider {
     if (!type) {
       throw new NotFoundException(`Agent type ${agentTypeId ?? defaultAgentType()} not found`);
     }
-    const env = (type as { requirements?: AgentRequirements }).requirements?.env ?? {
-      required: [],
-      optional: [],
-    };
+    return type as { id: string; requirements?: AgentRequirements };
+  }
+
+  /**
+   * agents_deploy's envVars, checked against the env the agent type declares
+   * (the default type when none is named): only its everyday settings, never
+   * a secret (#231, #230).
+   */
+  private assertDeployEnvVars(
+    type: { requirements?: AgentRequirements },
+    envVars: Record<string, string> | undefined,
+  ): void {
+    if (!envVars || Object.keys(envVars).length === 0) return;
+    const env = type.requirements?.env ?? { required: [], optional: [] };
     const problems = deployEnvVarProblems(env, envVars);
     if (problems.length > 0) {
       throw new BadRequestException(problems.join('; '));
@@ -109,7 +120,9 @@ export class AgentsTools implements McpToolProvider {
           'Start an agent in an active session. Starting the pod takes a while: poll agents_get until status is ' +
           'RUNNING. Plan mode (the default) follows planId; without one the agent runs with no plan. Companion ' +
           'mode offers availablePlanIds instead and ignores planId. personaId omitted = the default persona. ' +
-          'The STELLA V2 agent type (the default) needs an agentConfigurationId for its type.',
+          'The STELLA V2 agent type (the default) needs an agentConfigurationId for its type. To override env ' +
+          'vars for this one deploy, pass secretRequestId: a deploy override from secret_requests_create ' +
+          '(with this agentTypeId) that the user has filled; a deploy uses it up. Refused if it is not filled.',
         scope: 'mcp:write',
         input: {
           sessionId: idArg('session', 'sessions_list'),
@@ -177,11 +190,35 @@ export class AgentsTools implements McpToolProvider {
                 "vars the agent type declares (agent_types_get: requirements.env.optional), e.g. TTS_VOICE from " +
                 'tts_voices_list or STELLA_LANGUAGE. Secrets and required variables go in an env var template.',
             ),
+          secretRequestId: idArg(
+            'filled deploy override',
+            'secret_requests_create with agentTypeId',
+          ).optional(),
         },
         annotations: CREATES,
         handler: async (args, ctx) => {
           await this.access.assertSessionAccess(ctx.auth.user, args.sessionId);
-          await this.assertDeployEnvVars(args.agentTypeId, args.envVars, ctx.auth.user.userId);
+          const userId = ctx.auth.user.userId;
+          const needsType = !!args.secretRequestId || Object.keys(args.envVars ?? {}).length > 0;
+          const type = needsType ? await this.deployedType(args.agentTypeId, userId) : undefined;
+          if (type) this.assertDeployEnvVars(type, args.envVars);
+          // Overrides the user entered through a link (#1078), claimed for
+          // this deploy only; their values never come in over MCP. They may
+          // not name a key the call's envVars also sets: neither would be
+          // sure to win, so the call is refused before the claim.
+          const overrideId = args.secretRequestId;
+          let override: Record<string, string> | undefined;
+          if (overrideId) {
+            const summary = await this.secretRequests.get(overrideId, userId);
+            const both = summary.keys.filter((k) => k in (args.envVars ?? {}));
+            if (both.length > 0) {
+              throw new BadRequestException(
+                `${both.join(', ')} ${both.length === 1 ? 'is' : 'are'} set both in envVars and in deploy override ` +
+                  `${overrideId}; set each key in one place`,
+              );
+            }
+            override = await this.secretRequests.claimDeployOverride(overrideId, userId, type!.id);
+          }
           // Named one by one: raw config never comes in over MCP, and envVars
           // only as the non-secret settings checked above.
           const fields = {
@@ -197,13 +234,30 @@ export class AgentsTools implements McpToolProvider {
             availablePlanIds: args.availablePlanIds,
             envVarTemplateId: args.envVarTemplateId,
             connectorBindings: args.connectorBindings,
-            envVars: args.envVars,
           };
-          const agent = await this.agents.create(
-            args.sessionId,
-            await ctx.validate(CreateAgentDto, fields),
-            ctx.auth.user.userId,
-          );
+          const envVars =
+            args.envVars || override ? { ...(args.envVars ?? {}), ...(override ?? {}) } : undefined;
+          let agent: Awaited<ReturnType<AgentsService['create']>>;
+          try {
+            agent = await this.agents.create(
+              args.sessionId,
+              Object.assign(await ctx.validate(CreateAgentDto, fields), envVars ? { envVars } : {}),
+              userId,
+            );
+          } catch (error) {
+            // Refused: the user's override stays available for the next try.
+            if (overrideId) await this.secretRequests.releaseDeployOverride(overrideId);
+            throw error;
+          }
+          if (overrideId) {
+            // The agent is deployed: a failure to record that must not read as a
+            // failed deploy. Its values are dropped later with the stale ones.
+            await this.secretRequests.finishDeployOverride(overrideId, agent.id).catch((error: unknown) =>
+              this.logger.warn(
+                `Deploy override ${overrideId} went to agent ${agent.id}, but recording it failed: ${String(error)}`,
+              ),
+            );
+          }
           return agentSummary(agent);
         },
       }),

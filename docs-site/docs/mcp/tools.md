@@ -691,7 +691,11 @@ One env var template in full.
 
 **Inputs:** `envVarTemplateId`.
 
-**Returns:** the same fields as `env_var_templates_list`'s items, plus `settings`: the stored value of each declared setting whose type is readable (`string`, `boolean`, `integer`, `number`, `enum`). Secrets and custom variables still never show a value, only their name in `variableKeys`.
+**Returns:** the same fields as `env_var_templates_list`'s items, plus:
+
+- `settings`: the stored value of each declared setting whose type is readable (`string`, `boolean`, `integer`, `number`, `enum`). Secrets and custom variables still never show a value, only their name in `variableKeys`;
+- `missingSecrets`: the env vars the agent type requires that the template doesn't hold yet. Optional secrets aren't listed; ask for them with `secret_requests_create` and `keys`;
+- `pendingSecretRequest`: the open link for this template, as `{ secretRequestId, keys, expiresAt }`, or `null`. Its URL is shown only once, when the link is made; `secret_requests_create` makes a new one.
 
 ### `env_var_templates_duplicate` · `mcp:write`
 
@@ -703,7 +707,7 @@ Copy an env var template the user owns into a new one, named "`<name>` (Copy)", 
 
 ### `env_var_templates_create` · `mcp:write`
 
-Create a template holding the variables an agent type needs, scoped to exactly that `agentTypeId`.
+Create a template holding the variables an agent type needs, scoped to exactly that `agentTypeId`. Secrets aren't sent here: the user enters them through the link the answer carries.
 
 **Inputs:**
 
@@ -711,12 +715,12 @@ Create a template holding the variables an agent type needs, scoped to exactly t
 |---|---|---|
 | `name` | string, 1–255 | |
 | `description` | string, ≤ 2000, *optional* | |
-| `variables` | object, variable name to value | The actual secret values. They pass through this chat and are stored encrypted; no tool ever returns them |
+| `variables` | object, variable name to value, *optional* | Only settings the agent type declares with a non-secret type (`string`, `boolean`, `integer`, `number`, `enum`) |
 | `agentTypeId` | id | A template is scoped to exactly one agent type; it can't be changed after creation |
 
-Refused, naming each one, when a value does not fit what the agent type declares for it.
+Refused, saving nothing, when `variables` holds a secret: a declared secret, an untyped setting or a custom variable. The error names them. Also refused, naming each one, when a value does not fit what the agent type declares for it.
 
-**Returns:** the new template, as `env_var_templates_get` shows it.
+**Returns:** the new template, as `env_var_templates_get` shows it, plus `secretRequest`: a [secret request link](#secret-requests) for the required env vars it still lacks, or `null`.
 
 ### `env_var_templates_update` · `mcp:write`
 
@@ -729,10 +733,10 @@ Change a template's name, description or variables.
 | `envVarTemplateId` | id | |
 | `name` | string, 1–255, *optional* | |
 | `description` | string, ≤ 2000, *optional* | |
-| `variables` | object, variable name to value, *optional* | Adds or overwrites by name |
-| `removeKeys` | array of strings, *optional* | Deletes by name |
+| `variables` | object, variable name to value, *optional* | Adds or overwrites non-secret settings by name |
+| `removeKeys` | array of strings, *optional* | Deletes any key by name, secrets included |
 
-`variables` and `removeKeys` are merged onto the existing (decrypted) values, so untouched secrets keep their stored value and are never re-sent. `agentTypeId` isn't here: it can't change after creation — duplicate the template under the desired type instead.
+`variables` and `removeKeys` are merged onto the existing values, so untouched secrets keep their stored value. A call with a secret in `variables` is refused and saves nothing; its error carries `secretRequest`, a [link](#secret-requests) for exactly those keys. `agentTypeId` isn't here: it can't change after creation — duplicate the template under the desired type instead.
 
 **Returns:** the template, as `env_var_templates_get` shows it.
 
@@ -764,8 +768,9 @@ Start an agent in an active session. Starting takes a while: poll `agents_get` u
 | `personaId` | id, *optional* | Default: the default persona |
 | `agentConfigurationId` | id, *optional* | Required by the STELLA V2 agent type |
 | `envVarTemplateId` | id, *optional* | The template holding the API keys the agent type needs |
-| `connectorBindings` | up to 20 of `{ connectorId, slot?, handle? }`, *optional* | Outside MCP servers the agent may call, from `connectors_list` with the session's `projectId`. Every required connector slot of the agent type needs one. The agent never receives their tokens |
+| `connectorBindings` | up to 20 of `{ connectorId, slot?, handle? }`, *optional* | Outside MCP servers the agent may call, from `connectors_list` with the session's `projectId`. Every required connector slot of the agent type needs one, and each must have its token. The agent never receives their tokens |
 | `envVars` | object of name → string, *optional* | Everyday settings for this deploy, on top of `envVarTemplateId`: only the optional, non-secret env vars the agent type declares (`agent_types_get`: `requirements.env.optional`), such as `TTS_VOICE` from `tts_voices_list` or `STELLA_LANGUAGE`. A required variable, a `secret`-typed one or an undeclared name is refused with a 400 that names it; those go in an env var template |
+| `secretRequestId` | id, *optional* | A deploy override from `secret_requests_create` with this `agentTypeId`, filled by the user. Its values override the template's for this deploy; a key it sets can't also be in `envVars`. One deploy uses it up; a refused deploy gives it back. Refused if it isn't filled in, or was filled more than an hour ago |
 
 It takes no raw configuration and no secret env var values: secrets come from the env var template.
 
@@ -1070,13 +1075,15 @@ Add an outside MCP server. Run `connectors_test` next. Private and cluster-inter
 | `handle` | lowercase letters, digits, hyphens, ≤ 40 | How agents address it. Unique per user |
 | `url` | string, ≤ 2048 | The MCP endpoint (Streamable HTTP). A trailing slash and `//` are cleaned up |
 | `authType` | `bearer` or `none`, *optional* | Default `bearer` |
-| `token` | string, ≤ 8192, *optional* | Stored encrypted. It passes through the chat; no tool returns it, and the audit log records it as `[redacted]` |
+| `token` | — | Don't send it: a call with a token is refused and saves nothing |
 
-**Returns:** the connector, as `connectors_get` shows it.
+A bearer connector starts without its token (`awaitingToken: true`). It can't be tested or bound until the user has entered the token through the link.
+
+**Returns:** the connector, as `connectors_get` shows it, plus `secretRequest`: a [secret request link](#secret-requests) for the token, or `null` for `authType: none`.
 
 ### `connectors_update` · `mcp:write`
 
-Change a connector the user owns. Leave out `token` to keep the stored one. Changing `url`, `authType` or `token` resets the status to `untested`; changing `icon` or `description` does not.
+Change a connector the user owns. A call with a `token` is refused and saves nothing; its error carries `secretRequest`, a [link](#secret-requests) where the user enters the new token. Changing `url` or `authType` resets the status to `untested`; changing `icon` or `description` does not. Switching to `bearer` without a stored token answers with a link for it.
 
 **Inputs:** `connectorId`, and any of the fields of `connectors_create`.
 
@@ -1141,3 +1148,39 @@ Delete one of the caller's own inbox messages. Deleting a project invitation's m
 **Inputs:** `messageId`, from `user_messages_list`.
 
 **Returns:** `{ deleted: true, id }`.
+
+## Secret requests
+
+How a secret reaches STELLA from an assistant without passing through the chat. See [Secrets](./index.md#secrets) for the whole flow.
+
+### `secret_requests_create` · `mcp:write`
+
+A one-time link where the user enters secrets in STELLA.
+
+**Inputs:** exactly one of the targets, and `keys` where it applies:
+
+| Input | Type | Notes |
+|---|---|---|
+| `envVarTemplateId` | id, *optional* | Keys of a template the user owns |
+| `connectorId` | id, *optional* | The token of a bearer connector the user owns |
+| `agentTypeId` | id, *optional* | Env var overrides for one `agents_deploy` of this agent type |
+| `keys` | up to 50 env var names, *optional* | For a template: default, the required env vars it lacks. Required for a deploy override, and only env vars the agent type declares. Not for a connector |
+
+A new link for the same template or connector replaces the open one.
+
+**Returns:**
+
+- `secretRequestId`;
+- `url`: the STELLA page to give the user. It needs their login, works for them only, and lets them type the values or drop a `.env` file;
+- `uploadCommand`: the same link as a `curl` command that uploads a `.env` file straight from the user's disk. For a connector with a file of several keys, add `?key=NAME`, the key that holds the token;
+- `keys`, `expiresAt` and `howTo`.
+
+Either way the link works once, within 10 minutes. The upload's answer, like every tool, names keys and never a value.
+
+### `secret_requests_get` · `mcp:read`
+
+Whether the user has filled a link yet.
+
+**Inputs:** `secretRequestId`.
+
+**Returns:** `secretRequestId`, `kind` (`template`, `connector` or `deploy`), its target id, `keys`, `state` (`pending`, `filled`, `used` once a deploy took it, `expired` or `cancelled` once a newer link replaced it), `expiresAt`, `filledAt`, `filledVia` (`browser` or `upload`) and `keysSet`. Never a value.

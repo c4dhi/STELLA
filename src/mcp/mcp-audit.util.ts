@@ -5,6 +5,9 @@ const SECRET_KEY =
 // wouldn't itself match SECRET_KEY above even though its value is one.
 // Redacted whole, not key by key.
 const SECRET_BLOB_KEY = /^(variables|envVars)$/i;
+// Ids that only look secret by name: a secret request's id points at a link
+// and holds no value, and the audit needs it to tie a deploy to its override.
+const NOT_SECRET_KEY = /^secretRequestId$/;
 const MAX_STRING = 200;
 const MAX_ARRAY = 20;
 const MAX_DEPTH = 4;
@@ -28,7 +31,7 @@ function summarize(value: unknown, depth: number): unknown {
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).map(([k, v]) => [
       k,
-      SECRET_KEY.test(k) ||
+      (SECRET_KEY.test(k) && !NOT_SECRET_KEY.test(k)) ||
       (SECRET_BLOB_KEY.test(k) && v !== null && typeof v === 'object')
         ? '[redacted]'
         : summarize(v, depth + 1),

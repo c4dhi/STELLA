@@ -23,6 +23,7 @@ import { AgentsTools } from './tools/agents.tools.js';
 import { EnvVarTemplatesTools } from './tools/env-var-templates.tools.js';
 import { PlatformSettingsTools } from './tools/platform-settings.tools.js';
 import { ConnectorsTools } from './tools/connectors.tools.js';
+import { SecretRequestsTools } from './tools/secret-requests.tools.js';
 import { AgentUploadsTools } from './tools/agent-uploads.tools.js';
 import { UserMessagesTools } from './tools/user-messages.tools.js';
 import { AgentReviewsTools } from './tools/agent-reviews.tools.js';
@@ -677,6 +678,61 @@ function setup() {
     setShares: jest.fn(async () => connectorRow),
     remove: jest.fn(async () => ({ deleted: true as const })),
   };
+  // Settings the fake agent type declares with a non-secret type; every other
+  // key is a secret, as secretKeys in env-var-settings.ts decides.
+  const INLINE_KEYS = new Set(['TTS_SPEED', 'LANGUAGE']);
+  const issued = (kind: string, keys: string[], target: Record<string, string>) => ({
+    secretRequestId: 'sr1',
+    token: 'tok-one-time',
+    kind,
+    ...target,
+    keys,
+    state: 'pending',
+    expiresAt: new Date('2026-12-06T12:10:00Z'),
+    keysSet: [],
+  });
+  const secretRequests = {
+    secretKeysFor: jest.fn(async (_agentTypeId: string, keys: string[]) =>
+      keys.filter((k) => !INLINE_KEYS.has(k)),
+    ),
+    missingTemplateSecrets: jest.fn(async () => ['OPENAI_API_KEY']),
+    pendingForTemplate: jest.fn(async () => null),
+    issueForTemplate: jest.fn(
+      async (_userId: string, envVarTemplateId: string, keys?: string[]) =>
+        issued('template', keys ?? ['OPENAI_API_KEY'], { envVarTemplateId }),
+    ),
+    issueForConnector: jest.fn(async (_userId: string, connectorId: string) =>
+      issued('connector', ['token'], { connectorId }),
+    ),
+    issueForDeploy: jest.fn(async (_userId: string, agentTypeId: string, keys: string[]) =>
+      issued('deploy', keys, { agentTypeId }),
+    ),
+    claimDeployOverride: jest.fn(async (id: string): Promise<Record<string, string>> => {
+      if (id !== 'sr-deploy') throw new BadRequestException(`Deploy override ${id} has not been filled in (pending)`);
+      return { DEEPGRAM_API_KEY: 'dg-override' };
+    }),
+    releaseDeployOverride: jest.fn(async () => undefined),
+    finishDeployOverride: jest.fn(async () => undefined),
+    get: jest.fn(async (id: string, userId: string) => {
+      if ((id === 'sr-deploy' || id === 'sr-pending') && userId === 'u1') {
+        const { token: _token, ...summary } = issued('deploy', ['DEEPGRAM_API_KEY', 'TTS_VOICE'], {
+          agentTypeId: 'at1',
+        });
+        return { ...summary, secretRequestId: id, state: id === 'sr-deploy' ? 'filled' : 'pending' };
+      }
+      if (id !== 'sr1' || userId !== 'u1') {
+        throw new NotFoundException(`Secret request ${id} not found`);
+      }
+      const { token: _token, ...summary } = issued('template', ['OPENAI_API_KEY'], {
+        envVarTemplateId: 'e1',
+      });
+      return { ...summary, state: 'filled', keysSet: ['OPENAI_API_KEY'] };
+    }),
+  };
+  const urls = {
+    frontendUrl: (path: string) => `https://app.stella.example/${path}`,
+    apiUrl: (path: string) => `https://backend.stella.example/${path}`,
+  };
   const agentUploadService = {
     createFromPackage: jest.fn(async (buffer: Buffer, userId: string) => ({
       id: 'at-new',
@@ -884,11 +940,16 @@ function setup() {
       invitations as any,
       access,
     ),
-    new AgentsTools(agents as any, agentImages as any, access),
-    new EnvVarTemplatesTools(envVarTemplates as any),
+    new AgentsTools(agents as any, agentImages as any, access, secretRequests as any),
+    new EnvVarTemplatesTools(
+      envVarTemplates as any,
+      secretRequests as any,
+      urls as any,
+    ),
     new PlatformSettingsTools(platformSettings as any),
     new AgentReviewsTools(agentReview as any),
-    new ConnectorsTools(connectors as any),
+    new ConnectorsTools(connectors as any, secretRequests as any, urls as any),
+    new SecretRequestsTools(secretRequests as any, urls as any),
     new AgentUploadsTools(agentUploadService as any),
     new UserMessagesTools(userMessages as any),
     new AdminTools(admin as any, capacity as any),
@@ -914,6 +975,7 @@ function setup() {
     invitations,
     envVarTemplates,
     connectors,
+    secretRequests,
     agentUploadService,
     userMessages,
     admin,
@@ -2184,7 +2246,7 @@ describe('MCP connector tools', () => {
     expect(factory.toolNamesFor(READ_WRITE)).toContain('connectors_delete');
   });
 
-  it('creates through the REST DTO and keeps the token out of the audit log', async () => {
+  it('refuses a token in the call, saves nothing, and keeps it out of the audit log (#1078)', async () => {
     const { factory, connectors, audit, tool } = setup();
     const result: any = await factory.run(
       tool('connectors_create'),
@@ -2196,16 +2258,79 @@ describe('MCP connector tools', () => {
       },
       READ_WRITE,
     );
-    expect(result.isError).toBeFalsy();
-    const [userId, dto] = connectors.create.mock.calls[0] as any[];
-    expect(userId).toBe('u1');
-    expect(dto).toBeInstanceOf(CreateConnectorDto);
-    expect(dto.token).toBe('elias_secret');
+    expect(parse(result).error.status).toBe(400);
+    expect(parse(result).error.message).toContain('token is a secret');
+    expect(connectors.create).not.toHaveBeenCalled();
     expect(JSON.stringify(result)).not.toContain('elias_secret');
     const entry = (audit.record.mock.calls[0] as any[])[0];
     expect(JSON.stringify(summarizeToolArgs(entry.args))).not.toContain(
       'elias_secret',
     );
+  });
+
+  it('creates a bearer connector without its token and hands back a link for it (#1078)', async () => {
+    const { factory, connectors, secretRequests, tool } = setup();
+    const connectorRow = await connectors.get();
+    connectors.create.mockResolvedValueOnce({
+      ...connectorRow,
+      hasCredential: false,
+      awaitingToken: true,
+    } as any);
+    const result: any = await factory.run(
+      tool('connectors_create'),
+      { name: 'ELIAS', handle: 'elias', url: 'https://elias.example/mcp' },
+      READ_WRITE,
+    );
+    expect(result.isError).toBeFalsy();
+    const [userId, dto, opts] = connectors.create.mock.calls[0] as any[];
+    expect(userId).toBe('u1');
+    expect(dto).toBeInstanceOf(CreateConnectorDto);
+    expect(opts).toEqual({ tokenLater: true });
+    expect(secretRequests.issueForConnector).toHaveBeenCalledWith('u1', connectorRow.id);
+    expect(result.structuredContent.secretRequest).toMatchObject({
+      secretRequestId: 'sr1',
+      url: 'https://app.stella.example/secrets/tok-one-time',
+      keys: ['token'],
+    });
+    // The same link for a .env upload, runnable as given: a file holding
+    // only the token, or a `token=` line, needs no ?key=.
+    expect(result.structuredContent.secretRequest.uploadCommand).toBe(
+      "curl --fail-with-body -H 'Content-Type: text/plain' --data-binary @.env " +
+        "'https://backend.stella.example/secret-requests/upload/tok-one-time'",
+    );
+    expect(result.structuredContent.secretRequest.howTo).toContain('?key=NAME');
+  });
+
+  it('refuses a new token on update with a link to enter it instead (#1078)', async () => {
+    const { factory, connectors, secretRequests, tool } = setup();
+    const result: any = await factory.run(
+      tool('connectors_update'),
+      { connectorId: 'c1', token: 'rotated_secret' },
+      READ_WRITE,
+    );
+    const { error } = parse(result);
+    expect(error.status).toBe(400);
+    expect(error.secretRequest.url).toBe('https://app.stella.example/secrets/tok-one-time');
+    expect(secretRequests.issueForConnector).toHaveBeenCalledWith('u1', 'c1');
+    expect(connectors.update).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain('rotated_secret');
+  });
+
+  it('refuses a token for a connector without auth, pointing at the update that switches it (#1078)', async () => {
+    const { factory, connectors, secretRequests, tool } = setup();
+    connectors.get.mockResolvedValueOnce({ ...(await connectors.get()), authType: 'none' } as never);
+    const result: any = await factory.run(
+      tool('connectors_update'),
+      { connectorId: 'c1', authType: 'bearer', token: 'new_secret' },
+      READ_WRITE,
+    );
+    const { error } = parse(result);
+    expect(error.status).toBe(400);
+    expect(error.message).toContain('token is a secret');
+    expect(error.message).toContain('without token');
+    expect(secretRequests.issueForConnector).not.toHaveBeenCalled();
+    expect(connectors.update).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain('new_secret');
   });
 
   it('rejects input the REST DTO would reject', async () => {
@@ -2943,7 +3068,7 @@ describe('MCP env var template tools', () => {
 
   const AGENT_TYPE_UUID = '2f1e7b8e-6c1a-4e4f-9d37-0e6f3c1b2a33';
 
-  it('creates through the REST DTO and keeps variable values out of the audit log', async () => {
+  it('refuses secrets in the call, saves nothing, and keeps them out of the audit log (#1078)', async () => {
     const { factory, envVarTemplates, audit, tool } = setup();
     const result: any = await factory.run(
       tool('env_var_templates_create'),
@@ -2951,20 +3076,20 @@ describe('MCP env var template tools', () => {
         name: 'Keys',
         agentTypeId: AGENT_TYPE_UUID,
         variables: {
+          TTS_SPEED: '1.1',
           OPENAI_API_KEY: 'sk-super-secret',
           DATABASE_URL: 'postgres://u:p@host/db',
         },
       },
       READ_WRITE,
     );
-    expect(result.isError).toBeFalsy();
-    const [userId, dto] = envVarTemplates.create.mock.calls[0] as any[];
-    expect(userId).toBe('u1');
-    expect(dto).toBeInstanceOf(CreateEnvVarTemplateDto);
-    expect(dto.variables).toEqual({
-      OPENAI_API_KEY: 'sk-super-secret',
-      DATABASE_URL: 'postgres://u:p@host/db',
-    });
+    const { error } = parse(result);
+    expect(error.status).toBe(400);
+    // Only the secrets are named; the non-secret setting could stay inline.
+    expect(error.message).toContain('OPENAI_API_KEY, DATABASE_URL are secrets');
+    expect(error.message).not.toContain('TTS_SPEED');
+    expect(envVarTemplates.create).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain('sk-super-secret');
 
     // DATABASE_URL's key alone would not match the generic secret-key
     // redaction, even though its value is one; the whole variables object
@@ -2976,16 +3101,80 @@ describe('MCP env var template tools', () => {
     expect(JSON.stringify(summary)).not.toContain('postgres://u:p@host/db');
   });
 
-  it('rejects input the REST DTO would reject', async () => {
-    const { factory, envVarTemplates, tool } = setup();
-    const bad: any = await factory.run(
+  it('creates with non-secret settings and hands back a link for the missing secrets (#1078)', async () => {
+    const { factory, envVarTemplates, secretRequests, tool } = setup();
+    const result: any = await factory.run(
+      tool('env_var_templates_create'),
+      { name: 'Keys', agentTypeId: AGENT_TYPE_UUID, variables: { TTS_SPEED: '1.1' } },
+      READ_WRITE,
+    );
+    expect(result.isError).toBeFalsy();
+    const [userId, dto] = envVarTemplates.create.mock.calls[0] as any[];
+    expect(userId).toBe('u1');
+    expect(dto).toBeInstanceOf(CreateEnvVarTemplateDto);
+    expect(dto.variables).toEqual({ TTS_SPEED: '1.1' });
+    expect(secretRequests.issueForTemplate).toHaveBeenCalledWith('u1', 'e2', ['OPENAI_API_KEY']);
+    expect(result.structuredContent).toMatchObject({
+      missingSecrets: ['OPENAI_API_KEY'],
+      secretRequest: {
+        url: 'https://app.stella.example/secrets/tok-one-time',
+        keys: ['OPENAI_API_KEY'],
+      },
+    });
+
+    // No variables at all is fine: every secret then comes through the link.
+    const bare: any = await factory.run(
       tool('env_var_templates_create'),
       { name: 'Keys', agentTypeId: AGENT_TYPE_UUID },
       READ_WRITE,
     );
+    expect(bare.isError).toBeFalsy();
+  });
+
+  it('rejects input the REST DTO would reject', async () => {
+    const { factory, envVarTemplates, tool } = setup();
+    const bad: any = await factory.run(
+      tool('env_var_templates_create'),
+      { name: 'Keys', agentTypeId: 'not-a-uuid', variables: {} },
+      READ_WRITE,
+    );
     expect(parse(bad).error.status).toBe(400);
-    expect(parse(bad).error.message).toContain('variables');
+    expect(parse(bad).error.message).toContain('agentTypeId');
     expect(envVarTemplates.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses secrets on update with a link for exactly those keys (#1078)', async () => {
+    const { factory, envVarTemplates, secretRequests, tool } = setup();
+    const result: any = await factory.run(
+      tool('env_var_templates_update'),
+      { envVarTemplateId: 'e1', variables: { OPENAI_API_KEY: 'sk-new', LANGUAGE: 'de' } },
+      READ_WRITE,
+    );
+    const { error } = parse(result);
+    expect(error.status).toBe(400);
+    expect(error.secretRequest).toMatchObject({ keys: ['OPENAI_API_KEY'] });
+    expect(secretRequests.issueForTemplate).toHaveBeenCalledWith('u1', 'e1', ['OPENAI_API_KEY']);
+    expect(envVarTemplates.update).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain('sk-new');
+  });
+
+  it('reports the secrets a template still lacks, and an open link without its url', async () => {
+    const { factory, secretRequests, tool } = setup();
+    secretRequests.pendingForTemplate.mockResolvedValueOnce({
+      secretRequestId: 'sr1',
+      keys: ['OPENAI_API_KEY'],
+      expiresAt: new Date('2026-12-06T12:10:00Z'),
+    } as any);
+    const result: any = await factory.run(
+      tool('env_var_templates_get'),
+      { envVarTemplateId: 'e1' },
+      READ,
+    );
+    expect(result.structuredContent).toMatchObject({
+      missingSecrets: ['OPENAI_API_KEY'],
+      pendingSecretRequest: { secretRequestId: 'sr1', keys: ['OPENAI_API_KEY'] },
+    });
+    expect(JSON.stringify(result)).not.toContain('tok-one-time');
   });
 
   it('updates only the given fields of a template the user owns', async () => {
@@ -3009,6 +3198,152 @@ describe('MCP env var template tools', () => {
       READ_WRITE,
     );
     expect(parse(someoneElses).error.status).toBe(404);
+  });
+});
+
+describe('MCP secret request tools (#1078)', () => {
+  it('asks for secrets with write and checks them with read', () => {
+    const { factory } = setup();
+    expect(factory.toolNamesFor(READ)).toContain('secret_requests_get');
+    expect(factory.toolNamesFor(READ)).not.toContain('secret_requests_create');
+    expect(factory.toolNamesFor(READ_WRITE)).toContain('secret_requests_create');
+  });
+
+  it('issues a link for exactly one target', async () => {
+    const { factory, secretRequests, tool } = setup();
+    const both: any = await factory.run(
+      tool('secret_requests_create'),
+      { envVarTemplateId: 'e1', connectorId: 'c1' },
+      READ_WRITE,
+    );
+    expect(parse(both).error.status).toBe(400);
+
+    const template: any = await factory.run(
+      tool('secret_requests_create'),
+      { envVarTemplateId: 'e1', keys: ['OPENAI_API_KEY'] },
+      READ_WRITE,
+    );
+    expect(secretRequests.issueForTemplate).toHaveBeenCalledWith('u1', 'e1', ['OPENAI_API_KEY']);
+    expect(template.structuredContent).toMatchObject({
+      secretRequestId: 'sr1',
+      url: 'https://app.stella.example/secrets/tok-one-time',
+    });
+
+    const connector: any = await factory.run(
+      tool('secret_requests_create'),
+      { connectorId: 'c1' },
+      READ_WRITE,
+    );
+    expect(secretRequests.issueForConnector).toHaveBeenCalledWith('u1', 'c1');
+    expect(connector.structuredContent.keys).toEqual(['token']);
+  });
+
+  it('issues a deploy override for an agent type, which needs keys', async () => {
+    const { factory, secretRequests, tool } = setup();
+    const result: any = await factory.run(
+      tool('secret_requests_create'),
+      { agentTypeId: 'at1', keys: ['DEEPGRAM_API_KEY'] },
+      READ_WRITE,
+    );
+    expect(secretRequests.issueForDeploy).toHaveBeenCalledWith('u1', 'at1', ['DEEPGRAM_API_KEY']);
+    expect(result.structuredContent).toMatchObject({ secretRequestId: 'sr1', keys: ['DEEPGRAM_API_KEY'] });
+  });
+
+  it('deploys with a filled override for that one deploy, without its values in the call', async () => {
+    const { factory, agents, secretRequests, tool } = setup();
+    const result: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', secretRequestId: 'sr-deploy' },
+      READ_WRITE,
+    );
+    expect(result.isError).toBeFalsy();
+    // No agentTypeId given: the override is checked against the default type.
+    expect(secretRequests.claimDeployOverride).toHaveBeenCalledWith('sr-deploy', 'u1', 'at1');
+    const dto = (agents.create.mock.calls[0] as any[])[1];
+    expect(dto).toBeInstanceOf(CreateAgentDto);
+    expect(dto.envVars).toEqual({ DEEPGRAM_API_KEY: 'dg-override' });
+    expect(secretRequests.finishDeployOverride).toHaveBeenCalledWith('sr-deploy', expect.any(String));
+    expect(JSON.stringify(result)).not.toContain('dg-override');
+  });
+
+  it('takes envVars and an override together, but not both setting one key', async () => {
+    const { factory, agents, secretRequests, tool } = setup();
+    const both: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', envVars: { TTS_VOICE: 'alba' }, secretRequestId: 'sr-deploy' },
+      READ_WRITE,
+    );
+    expect(parse(both).error.status).toBe(400);
+    expect(parse(both).error.message).toContain('TTS_VOICE is set both in envVars and in deploy override');
+    // Refused before the claim: the override is still there for the next try.
+    expect(secretRequests.claimDeployOverride).not.toHaveBeenCalled();
+    expect(agents.create).not.toHaveBeenCalled();
+
+    const ok: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', envVars: { STELLA_LANGUAGE: 'de' }, secretRequestId: 'sr-deploy' },
+      READ_WRITE,
+    );
+    expect(ok.isError).toBeFalsy();
+    const dto = (agents.create.mock.calls[0] as any[])[1];
+    expect(dto.envVars).toEqual({ STELLA_LANGUAGE: 'de', DEEPGRAM_API_KEY: 'dg-override' });
+  });
+
+  it('reports a deploy as done when recording its override fails afterwards', async () => {
+    const { factory, secretRequests, tool } = setup();
+    secretRequests.finishDeployOverride.mockRejectedValueOnce(new Error('db down') as never);
+    const result: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', secretRequestId: 'sr-deploy' },
+      READ_WRITE,
+    );
+    expect(result.isError).toBeFalsy();
+  });
+
+  it('keeps the secret request id in the audit log, which holds no value', () => {
+    expect(summarizeToolArgs({ secretRequestId: 'sr-deploy', token: 't', webhookSecret: 's' })).toEqual({
+      secretRequestId: 'sr-deploy',
+      token: '[redacted]',
+      webhookSecret: '[redacted]',
+    });
+  });
+
+  it('refuses a deploy with an override not filled in, and releases one a failed deploy claimed', async () => {
+    const { factory, agents, secretRequests, tool } = setup();
+    const unfilled: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', secretRequestId: 'sr-pending' },
+      READ_WRITE,
+    );
+    expect(parse(unfilled).error.status).toBe(400);
+    expect(agents.create).not.toHaveBeenCalled();
+
+    agents.create.mockRejectedValueOnce(new BadRequestException('OPENAI_API_KEY is required') as never);
+    const failed: any = await factory.run(
+      tool('agents_deploy'),
+      { sessionId: 's1', name: 'Grace', secretRequestId: 'sr-deploy' },
+      READ_WRITE,
+    );
+    expect(parse(failed).error.status).toBe(400);
+    expect(secretRequests.releaseDeployOverride).toHaveBeenCalledWith('sr-deploy');
+    expect(secretRequests.finishDeployOverride).not.toHaveBeenCalled();
+  });
+
+  it("reports a request's state and key names, never a value, to its owner only", async () => {
+    const { factory, tool } = setup();
+    const mine: any = await factory.run(
+      tool('secret_requests_get'),
+      { secretRequestId: 'sr1' },
+      READ,
+    );
+    expect(mine.structuredContent).toMatchObject({ state: 'filled', keysSet: ['OPENAI_API_KEY'] });
+    expect(JSON.stringify(mine)).not.toContain('tok-one-time');
+    const other: any = await factory.run(
+      tool('secret_requests_get'),
+      { secretRequestId: 'sr2' },
+      READ,
+    );
+    expect(parse(other).error.status).toBe(404);
   });
 });
 

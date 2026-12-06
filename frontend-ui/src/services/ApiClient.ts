@@ -85,6 +85,9 @@ import type { AgentShares,
   AccessTokenAccess,
   CreateAccessTokenResponse,
   OAuthAuthorizationRequestView,
+  SecretRequestPage,
+  SecretRequestFillReport,
+  SecretRequestFill,
   OAuthRedirect,
   ConnectedApp,
   TtsPlaybackMode,
@@ -1937,6 +1940,19 @@ class SessionManagementClient {
 
   async denyOAuthRequest(id: string): Promise<OAuthRedirect> {
     return this.post<OAuthRedirect>(`/oauth/requests/${encodeURIComponent(id)}/deny`)
+  }
+
+  // Secret request links (#1078): secrets entered here, never in an MCP chat.
+  async getSecretRequest(token: string): Promise<SecretRequestPage> {
+    return this.get<SecretRequestPage>(`/secret-requests/link/${encodeURIComponent(token)}`)
+  }
+
+  async previewSecretRequest(token: string, fill: SecretRequestFill): Promise<SecretRequestFillReport> {
+    return this.post<SecretRequestFillReport>(`/secret-requests/link/${encodeURIComponent(token)}/preview`, fill)
+  }
+
+  async fillSecretRequest(token: string, fill: SecretRequestFill): Promise<SecretRequestFillReport> {
+    return this.post<SecretRequestFillReport>(`/secret-requests/link/${encodeURIComponent(token)}/fill`, fill)
   }
 
   async listConnectedApps(): Promise<ConnectedApp[]> {
