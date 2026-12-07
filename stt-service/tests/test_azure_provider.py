@@ -473,3 +473,8 @@ def test_env_example_works_when_its_comments_reach_the_process(
     assert provider.locale_map == azure_module._parse_locale_map(azure_module.DEFAULT_LOCALE_MAP)
     assert provider.silence_duration_ms == 800
     fakes.run(provider.cleanup())
+
+
+def test_azure_is_not_kept_warm(azure_module):
+    """Every warm-up would be a billed request; the server must skip them."""
+    assert azure_module.AzureSTTProvider.keep_warm is False

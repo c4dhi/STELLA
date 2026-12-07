@@ -71,6 +71,14 @@ class STTProvider(ABC):
     behavior across different engines (Sherpa-ONNX, faster-whisper, etc.).
     """
 
+    #: Whether the server keeps this provider warm. Only when True does the
+    #: server start the provider's keep-alive and pass a Warmup RPC on to it;
+    #: otherwise the Warmup RPC succeeds without touching the provider. The
+    #: local engines lose their warm caches when idle and keep the default.
+    #: A cloud provider sets False: it has nothing local to warm, and every
+    #: warm-up would be a request its operator pays for.
+    keep_warm: bool = True
+
     @property
     @abstractmethod
     def name(self) -> str:

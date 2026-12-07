@@ -276,6 +276,9 @@ class TTSEngine:
         t0 = time.time()
         if not self.initialized or self.provider is None:
             return False, 0, "TTS engine not initialized"
+        if not self.provider.keep_warm:
+            # Ready as it is; a throwaway synthesis would only cost a request.
+            return True, 0, "skipped: provider is not kept warm"
         # No await between this check and setting _warming, so a live request
         # cannot slip in between them on the event loop.
         if self._active > 0 or self._warming:
@@ -298,6 +301,9 @@ class TTSEngine:
         """Warm up now, then every TTS_KEEPALIVE_INTERVAL seconds (needs a running loop)."""
         if self.keepalive_interval <= 0:
             print("[TTS Engine] Keep-alive disabled (TTS_KEEPALIVE_INTERVAL=0)")
+            return
+        if self.provider is not None and not self.provider.keep_warm:
+            print(f"[TTS Engine] Keep-alive off: {self.provider_name} is not kept warm")
             return
         if self._keepalive_task is not None and not self._keepalive_task.done():
             return

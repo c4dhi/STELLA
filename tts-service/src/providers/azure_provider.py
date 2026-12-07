@@ -183,6 +183,9 @@ class AzureTTSProvider(TTSProvider):
     # holds. Four sessions speaking simultaneously is a realistic load for one
     # shared tts-service; each lane costs one connection while it is in use.
     DEFAULT_MAX_CONCURRENCY = 4
+    # Nothing local to keep warm, and the keep-alive's "Hi." every
+    # TTS_KEEPALIVE_INTERVAL seconds would be a billed request.
+    keep_warm = False
 
     def __init__(self):
         self._initialized = False

@@ -12,6 +12,15 @@ class TTSProvider(ABC):
     behavior across different engines (Piper, Kokoro, etc.).
     """
 
+    #: Whether the server keeps this provider warm. Only when True does the
+    #: server run its keep-alive synthesis (at start and every
+    #: TTS_KEEPALIVE_INTERVAL seconds) and pass a Warmup RPC on to it;
+    #: otherwise the Warmup RPC succeeds without synthesizing. The local
+    #: engines lose their warm caches when idle and keep the default. A cloud
+    #: provider sets False: it has nothing local to warm, and every warm-up
+    #: would be a request its operator pays for.
+    keep_warm: bool = True
+
     @property
     @abstractmethod
     def name(self) -> str:

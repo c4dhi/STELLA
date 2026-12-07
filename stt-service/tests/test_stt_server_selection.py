@@ -65,12 +65,14 @@ class _FakeProvider:
     """Counts its own construction, so "was it built at all" is assertable."""
 
     built = None
+    keep_warm = True
 
     def __init__(self, name, available=True, initializes=True):
         self._name = name
         self._available = available
         self._initializes = initializes
         self.keepalive_started = 0
+        self.warmups = 0
         if self.built is not None:
             self.built.append(name)
 
@@ -93,6 +95,10 @@ class _FakeProvider:
 
     def start_keepalive(self):
         self.keepalive_started += 1
+
+    async def warmup(self, duration_ms=1000):
+        self.warmups += 1
+        return True
 
     def note_language(self, language):
         return None
@@ -167,6 +173,57 @@ def test_azure_runs_with_no_fallback(monkeypatch, built):
     assert engine.provider_name == "azure"
     assert engine.fallback_provider is None
     assert built == ["azure"]                       # sherpa/whisper never built
+
+
+# --------------------------------------------------------------------------
+# keep_warm: the server keeps a provider warm only when it says so
+# --------------------------------------------------------------------------
+def _cold_provider(name):
+    provider = _FakeProvider(name)
+    provider.keep_warm = False
+    return provider
+
+
+def test_a_provider_not_kept_warm_gets_no_keepalive(monkeypatch):
+    monkeypatch.setenv("STT_PROVIDER", "azure")
+    monkeypatch.setattr(stt_server, "AzureSTTProvider", lambda: _cold_provider("azure"))
+    engine = stt_server.STTEngine()
+
+    assert asyncio.run(engine.initialize()) is True
+    assert engine.provider.keepalive_started == 0
+
+
+def test_warmup_succeeds_without_touching_a_provider_not_kept_warm(monkeypatch):
+    """The agent's Warmup RPC must not cost a request, and must not report a
+    failure either: the provider is ready as it is."""
+    monkeypatch.setenv("STT_PROVIDER", "azure")
+    monkeypatch.setattr(stt_server, "AzureSTTProvider", lambda: _cold_provider("azure"))
+    engine = stt_server.STTEngine()
+    asyncio.run(engine.initialize())
+
+    result = asyncio.run(engine.warmup())
+
+    assert result["success"] is True
+    assert result["provider"] == "azure"
+    assert result["message"].startswith("skipped")
+    assert engine.provider.warmups == 0
+
+
+def test_warmup_reaches_a_provider_kept_warm(monkeypatch, built):
+    monkeypatch.delenv("STT_PROVIDER", raising=False)
+    engine = stt_server.STTEngine()
+    asyncio.run(engine.initialize())
+
+    result = asyncio.run(engine.warmup())
+
+    assert result["success"] is True
+    assert engine.provider.warmups == 1
+
+
+def test_providers_are_kept_warm_unless_they_opt_out():
+    from providers.base import STTProvider
+
+    assert STTProvider.keep_warm is True
 
 
 def test_azure_failing_to_initialize_leaves_the_engine_dead(monkeypatch):

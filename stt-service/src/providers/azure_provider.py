@@ -1396,6 +1396,9 @@ class AzureSTTProvider(STTProvider):
     fallback: a service that cannot reach Azure with them does not transcribe.
     """
 
+    # Nothing local to keep warm, and a warm-up would be a billed request.
+    keep_warm = False
+
     def __init__(self):
         self.speech_config = None
         self.model_ready = False

@@ -131,8 +131,11 @@ class STTEngine:
                     print(f"[STT Engine] Fallback {provider.name} init failed: {e}")
 
         self.initialized = True
-        if self.provider:
+        if self.provider.keep_warm:
             self.provider.start_keepalive()
+        else:
+            print(f"[STT Engine] {self.provider_name} is not kept warm: no keep-alive, "
+                  f"Warmup answers without contacting it")
         return True
 
     def get_status(self) -> dict:
@@ -162,6 +165,15 @@ class STTEngine:
                 "warmup_time_ms": 0,
                 "provider": "none",
                 "message": "No STT provider available",
+            }
+
+        if not self.provider.keep_warm:
+            # Ready as it is; a warm-up would only cost a request.
+            return {
+                "success": True,
+                "warmup_time_ms": 0,
+                "provider": self.provider_name,
+                "message": "skipped: provider is not kept warm",
             }
 
         try:

@@ -136,6 +136,8 @@ Microsoft bills the Speech resource, not STELLA:
 
 Silence costs nothing: audio is sent only while a participant speaks.
 
+Nothing is sent to keep Azure warm. The local engines are kept warm with a short throwaway inference every few minutes and on each agent's `Warmup` call; the Azure providers declare that they are not kept warm, so the services skip both for them and answer `Warmup` without contacting Azure. `STELLA_MODEL_KEEP_WARM` changes nothing for Azure.
+
 ---
 
 ## Testing against your resource

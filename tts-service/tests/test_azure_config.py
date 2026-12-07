@@ -421,3 +421,8 @@ def test_capabilities_keep_an_unpatterned_voice_name_intact(make_provider):
     caps = provider.get_capabilities()
     assert [v.id for v in caps.voices] == ["MyBrandVoice"]
     assert caps.voices[0].display_name == "MyBrandVoice (de, female)"
+
+
+def test_azure_is_not_kept_warm(azure_module):
+    """The keep-alive's "Hi." would be a billed request; the server must skip it."""
+    assert azure_module.AzureTTSProvider.keep_warm is False
