@@ -25,7 +25,7 @@ torch==2.15.0+cpu
 # torch 2.15.0 above. Dropped rather than pinned to a mismatched version.
 
 # CTranslate2 - CUDA-optimized inference engine
-ctranslate2==4.9.1
+ctranslate2==4.9.2
 
 # onnxruntime-gpu for the GPU build (the CPU-only onnxruntime from
 # requirements.txt is also installed, for Sherpa-ONNX).
@@ -35,4 +35,4 @@ ctranslate2==4.9.1
 # own NEEDED entries) that this image's CUDA 12.4.1 base doesn't have. 1.26.0
 # is the last release built against CUDA 12 / cuDNN 9 -- see the matching
 # dependabot ignore rule (#1118).
-onnxruntime-gpu==1.26.0
+onnxruntime-gpu==1.32.0
