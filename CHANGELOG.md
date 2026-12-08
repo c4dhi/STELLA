@@ -14,7 +14,7 @@ can now recognise and speak through Azure instead of a local engine, which needs
 no graphics card. A speech setting STELLA can't serve now stops the deploy
 instead of quietly falling back. MCP clients can now do nearly everything the
 app does: deploy with a voice and language, set up a public agent, tidy up,
-read monitoring and admin figures, and set the default playback. Secrets no
+try a connector's tools, read monitoring and admin figures, and set the default playback. Secrets no
 longer pass through an AI chat, and deleting needs its own permission. Only a
 project's owner can delete it, and production comes back by itself after a
 reboot. The Agent SDK is unchanged (0.12.0).
@@ -50,6 +50,10 @@ reboot. The Agent SDK is unchanged (0.12.0).
   `platform_settings_update` now also takes `ttsPlayback` (`auto`, `stream`,
   `sentence`, or `null` to clear it), as the Platform Defaults page does. The
   MCP switch itself stays in the app.
+- **An AI client can try a connector's tool and read its call log.** Over
+  MCP, `connector_tools_call` runs one tool of the user's own connector, as
+  the connector page's "Try it" does, and `connector_calls_list` shows the
+  connector's recent calls. Neither returns the stored token ([#1082](https://github.com/c4dhi/STELLA/issues/1082))
 - **MCP: `sessions_update` can set `closeWhenEmpty`, and `session_transcript_get` gets the same filters as the session page.** `includeMetadata`, `includeDeliverables`, `mode` and `types` now match the REST transcript route's filters and defaults (`includeDebug` stays as a legacy alias for `mode=full`). New `session_transcript_types_get` tool lists a session's transcript message types with counts, to pass to `types` ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
 - **Azure AI Speech for speech recognition and synthesis**, contributed by Valico AG. Set `STT_PROVIDER=azure` and/or `TTS_PROVIDER=azure` and give your own Speech resource's `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`; nothing falls back to a local engine. Turn-taking stays local (Silero VAD), Azure only transcribes. Synthesis streams 24 kHz audio with a voice per language and gender; the German female default is Seraphina. The Speech SDK is proprietary and is only installed into images built with `--build-arg STT_PROVIDER=azure` / `TTS_PROVIDER=azure`; the default images don't contain it. See [Azure AI Speech](https://c4dhi.github.io/STELLA/docs/deployment/azure-speech) (#1101)
 
