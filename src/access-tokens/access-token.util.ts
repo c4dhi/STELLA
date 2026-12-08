@@ -10,8 +10,31 @@ const SECRET_LENGTH = 43;
 // Characters of the secret kept in clear (after the prefix) to tell tokens apart.
 const DISPLAY_CHARS = 6;
 
-export const PAT_SCOPES = ['mcp:read', 'mcp:write'] as const;
+// mcp:delete is for the *_delete tools only (#1048), so a token that can
+// write can't also delete unless its owner chose that.
+export const PAT_SCOPES = ['mcp:read', 'mcp:write', 'mcp:delete'] as const;
 export type PatScope = (typeof PAT_SCOPES)[number];
+
+export function isPatScope(scope: string): scope is PatScope {
+  return (PAT_SCOPES as readonly string[]).includes(scope);
+}
+
+/**
+ * The access levels a user picks for a token or a connected app. Each includes
+ * the one before it; deleting is never part of the default.
+ */
+export const ACCESS_LEVELS = ['read', 'read_write', 'read_write_delete'] as const;
+export type AccessLevel = (typeof ACCESS_LEVELS)[number];
+
+const SCOPES_FOR: Record<AccessLevel, PatScope[]> = {
+  read: ['mcp:read'],
+  read_write: ['mcp:read', 'mcp:write'],
+  read_write_delete: ['mcp:read', 'mcp:write', 'mcp:delete'],
+};
+
+export function scopesForAccess(level: AccessLevel): PatScope[] {
+  return [...SCOPES_FOR[level]];
+}
 
 /** A prefixed random secret; also used for the OAuth tokens and codes behind MCP sign-in. */
 export function generateSecret(prefix: string): string {

@@ -1267,6 +1267,7 @@ export interface ProjectWithPublicConfig extends Project {
 export enum UserMessageType {
   PROJECT_INVITATION = 'PROJECT_INVITATION',
   AGENT_BUILD_FAILED = 'AGENT_BUILD_FAILED',
+  SECRETS_SET = 'SECRETS_SET',
 }
 
 export enum ProjectInvitationStatus {
@@ -1982,8 +1983,8 @@ export interface PlatformFeatures {
 // MCP access tokens (Settings → MCP Access)
 // ============================================================================
 
-export type AccessTokenScope = 'mcp:read' | 'mcp:write'
-export type AccessTokenAccess = 'read' | 'read_write'
+export type AccessTokenScope = 'mcp:read' | 'mcp:write' | 'mcp:delete'
+export type AccessTokenAccess = 'read' | 'read_write' | 'read_write_delete'
 export type AccessTokenExpiryDays = 7 | 30 | 90 | 365
 
 // ============================================================================
@@ -2151,4 +2152,30 @@ export interface CreateAccessTokenResponse {
 export interface AgentShares {
   projectIds: string[]
   projects: { id: string; name: string }[]
+}
+
+/** The page behind a secret request link (#1078). Never holds a value. */
+export interface SecretRequestPage {
+  kind: 'template' | 'connector' | 'deploy'
+  targetName: string
+  keys: Array<{ name: string; label?: string; description?: string; required: boolean; isSet: boolean }>
+  state: 'pending' | 'filled' | 'used' | 'expired' | 'cancelled'
+  expiresAt: string
+}
+
+/** What a fill or preview of a secret request link sets. Key names only. */
+export interface SecretRequestFillReport {
+  keysSet: string[]
+  ignored: string[]
+  /** Keys a template link saves that it did not ask for: they become custom variables. */
+  extra: string[]
+  missing: string[]
+  problems: string[]
+}
+
+export interface SecretRequestFill {
+  values?: Record<string, string>
+  envFile?: string
+  /** For a connector link: which key of the file is the token. */
+  key?: string
 }

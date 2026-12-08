@@ -93,7 +93,7 @@ spec:
           # same .onnx through sherpa-onnx's own binding. One model, one
           # download, two consumers.
           VAD_VERSION_FILE="/models/silero-vad/.version"
-          VAD_VERSION="v5"
+          VAD_VERSION="v6"
 
           if [ -f "$VAD_VERSION_FILE" ] && [ "$(cat $VAD_VERSION_FILE)" = "$VAD_VERSION" ]; then
             echo "[STT Init] Silero VAD already downloaded (version: $VAD_VERSION)"

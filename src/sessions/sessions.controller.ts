@@ -31,6 +31,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { Public } from '../common/decorators/public.decorator.js';
 import { ProjectAccessGuard } from '../auth/guards/project-access.guard.js';
 import { InternalKeyGuard } from '../auth/guards/internal-key.guard.js';
+import { SystemAdminGuard } from '../auth/guards/system-admin.guard.js';
+import { ResourceAccessService } from '../auth/resource-access.service.js';
+import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { MonitoringLogDto, MonitoringStatusDto } from './dto/monitoring.dto.js';
 import {
   AllowSessionParticipant,
@@ -53,6 +56,7 @@ export class SessionsController {
   constructor(
     private readonly sessionsService: SessionsService,
     private readonly prisma: PrismaService,
+    private readonly access: ResourceAccessService,
   ) {}
 
   @Post('projects/:projectId/sessions')
@@ -346,18 +350,27 @@ export class SessionsController {
     return this.sessionsService.getProjectEventStream(projectId);
   }
 
-  // Get monitoring logs
+  // The recorder's log lines for one session the caller can access, the same
+  // check as MCP session_monitoring_logs_get (#268).
   @Get('monitoring/logs')
-  getMonitoringLogs(@Query('sessionId') sessionId?: string): Promise<{
+  async getMonitoringLogs(
+    @CurrentUser() user: any,
+    @Query('sessionId') sessionId?: string,
+  ): Promise<{
     logs: LogEntry[];
     total: number;
     sessionId: string | null;
   }> {
+    if (!sessionId) throw new BadRequestException('sessionId is required');
+    if (!user?.userId) throw new NotFoundException(`Session ${sessionId} not found`);
+    await this.access.assertSessionAccess(user, sessionId);
     return this.sessionsService.getMonitoringLogs(sessionId);
   }
 
-  // Get global monitoring status
+  // Recorder status of every active session: system admins only, as MCP
+  // admin_monitoring_status_get (#268).
   @Get('monitoring/status')
+  @UseGuards(SystemAdminGuard)
   getMonitoringStatus() {
     return this.sessionsService.getMonitoringStatus();
   }

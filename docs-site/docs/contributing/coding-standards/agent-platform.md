@@ -36,6 +36,8 @@ Every concern has exactly one module that owns it. Everything else calls that mo
 | The default agent type | `src/agents/default-agent-type.ts`, the only slug in `src/` |
 | Pod resource clamping | `src/kubernetes/utils/resource-clamping.util.ts`, which reads its defaults from `manifest-defaults.ts` |
 | Version comparison | `compareVersions` in `src/agent-configurations/configuration-compat.util.ts` |
+| Which env vars are secrets (never shown, never sent in an MCP call) | `isInlineSetting` and `secretKeys` in `src/agent-package/env-var-settings.ts` |
+| How a secret reaches STELLA from an assistant: secret request links, the `.env` parser | `src/secret-requests/` (`secret-request.util.ts` for the rules, `dotenv.util.ts` for the parser) |
 
 Before writing a helper, search for the owner. Two copies of a rule always drift apart. The seed and upload once mapped manifests differently, and pods were once clamped to a different default than the one the database stored.
 

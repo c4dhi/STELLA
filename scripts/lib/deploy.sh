@@ -1436,6 +1436,11 @@ restart_services() {
         # ConfigMap changed - restart all services to pick up new env values
         services_to_restart="$ALL_DEPLOYMENTS"
         verbose "ConfigMap changed - restarting all services..."
+    elif [[ "${NVIDIA_RUNTIME_MODE_CHANGED:-false}" == "true" ]]; then
+        # The NVIDIA runtime mode changed (#261): running pods keep the old
+        # mode until they are recreated.
+        services_to_restart="$ALL_DEPLOYMENTS"
+        verbose "NVIDIA runtime mode changed - restarting all services..."
     elif [[ ${#REBUILT_SERVICES[@]} -gt 0 ]]; then
         # Restart only rebuilt services
         for service in $ALL_SERVICES; do
@@ -1550,6 +1555,16 @@ start_port_forwards() {
     if [[ "$DRY_RUN_MODE" == "true" ]]; then
         echo -e "   ${ARROW} Would start port-forward daemon... ${YELLOW}[dry-run]${NC}"
         return 0
+    fi
+
+    # A server deploy hands the forwards to systemd, so they outlive this
+    # shell and come back after a reboot (#270). Local runs keep the daemon.
+    if pf_service_wanted; then
+        if install_port_forward_service; then
+            success "Port forwards active (systemd)"
+            return 0
+        fi
+        warning "Falling back to the port-forward daemon: the forwards won't survive a reboot"
     fi
 
     local port_forward_daemon="$SCRIPT_DIR/port-forward-daemon.sh"

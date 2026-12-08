@@ -6,6 +6,7 @@ import { useFeatureFlagsStore } from '../../store/featureFlagsStore'
 import { apiClient } from '../../services/ApiClient'
 import ConfirmDialog from '../modals/ConfirmDialog'
 import type { AccessToken, AccessTokenAccess, AccessTokenExpiryDays, ConnectedApp } from '../../lib/api-types'
+import { accessLabel, accessOptions } from '../../lib/mcpAccess'
 
 const containerVariants = {
   hidden: {},
@@ -33,19 +34,6 @@ const expiryOptions: { value: AccessTokenExpiryDays; label: string }[] = [
   { value: 30, label: '30 days' },
   { value: 90, label: '90 days' },
   { value: 365, label: '1 year' },
-]
-
-const accessOptions: { value: AccessTokenAccess; label: string; description: string }[] = [
-  {
-    value: 'read_write',
-    label: 'Read and write',
-    description: 'Everything read only allows, and also create or change your personas, plans and agent configs, and start and end sessions, agents and invitation links.',
-  },
-  {
-    value: 'read',
-    label: 'Read only',
-    description: 'Can list and read your personas, plans, agent configs, projects, sessions with their transcripts, and agent logs.',
-  },
 ]
 
 const formatDate = (iso: string) =>
@@ -298,7 +286,7 @@ export default function McpAccessSection() {
                     <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
                       isDark ? 'bg-surface-dark text-content-inverse-tertiary' : 'bg-white text-content-tertiary border border-neutral-200'
                     }`}>
-                      {app.scopes.includes('mcp:write') ? 'Read and write' : 'Read only'}
+                      {accessLabel(app.scopes)}
                     </span>
                   </div>
                   <div className={`text-caption mt-0.5 ${faint}`}>
@@ -465,7 +453,7 @@ export default function McpAccessSection() {
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
                         isDark ? 'bg-surface-dark text-content-inverse-tertiary' : 'bg-white text-content-tertiary border border-neutral-200'
                       }`}>
-                        {token.scopes.includes('mcp:write') ? 'Read and write' : 'Read only'}
+                        {accessLabel(token.scopes)}
                       </span>
                       {status !== 'active' && (
                         <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-500/10 text-red-500">

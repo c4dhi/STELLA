@@ -6,6 +6,7 @@ import SessionsDashboard from './pages/SessionsDashboard'
 import SessionView from './pages/SessionView'
 import SettingsPage from './pages/SettingsPage'
 import OAuthConsentPage from './pages/OAuthConsentPage'
+import SecretRequestPage from './pages/SecretRequestPage'
 import ParticipantJoinPage from './pages/ParticipantJoinPage'
 import PublicProjectJoinPage from './pages/PublicProjectJoinPage'
 import StatusPage from './pages/StatusPage'
@@ -110,6 +111,16 @@ export default function App() {
           element={
             <ProtectedRoute>
               <OAuthConsentPage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* A secret request link (#1078): its owner enters secrets an assistant asked for */}
+        <Route
+          path="/secrets/:token"
+          element={
+            <ProtectedRoute>
+              <SecretRequestPage />
             </ProtectedRoute>
           }
         />

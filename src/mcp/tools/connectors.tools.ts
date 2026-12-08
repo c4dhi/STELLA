@@ -8,12 +8,16 @@ import {
 } from '../../connectors/dto/connector.dto.js';
 import {
   CREATES,
+  DELETES,
   McpToolProvider,
   READ_ONLY,
   UPDATES,
   defineTool,
   idArg,
 } from '../mcp.types.js';
+import { SecretRequestsService } from '../../secret-requests/secret-requests.service.js';
+import { McpOAuthUrls } from '../../mcp-oauth/mcp-oauth.urls.js';
+import { refuseSecrets, secretRequestLink } from '../secret-request-link.js';
 
 // Mirrors CreateConnectorDto / UpdateConnectorDto, which do the real validation.
 const connectorFields = {
@@ -52,14 +56,14 @@ const connectorFields = {
       'The MCP endpoint (Streamable HTTP), e.g. https://example.org/mcp',
     ),
   authType: z.enum(['bearer', 'none']).optional().describe('Default bearer'),
+  // Kept in the schema only so a client that sends it gets a clear refusal
+  // instead of a generic "unknown key" (#1078). It is never stored from here.
   token: z
     .string()
-    .min(1)
-    .max(8192)
     .optional()
     .describe(
-      'The bearer token. Stored encrypted and never returned by any tool. It passes through this chat, so ' +
-        'only send it if the user gave it to you for this.',
+      'Do not send. A token is refused here and nothing is saved: the user enters it in STELLA through ' +
+        'the secretRequest link this tool returns for a bearer connector.',
     ),
 };
 
@@ -68,7 +72,18 @@ const connectorId = idArg('connector', 'connectors_list');
 /** Connectors: outside MCP servers the user's agents call through STELLA. */
 @Injectable()
 export class ConnectorsTools implements McpToolProvider {
-  constructor(private readonly connectors: ConnectorsService) {}
+  constructor(
+    private readonly connectors: ConnectorsService,
+    private readonly secretRequests: SecretRequestsService,
+    private readonly urls: McpOAuthUrls,
+  ) {}
+
+  /** The link for a bearer connector still waiting for its token. */
+  private async tokenLink(connector: { id: string; awaitingToken: boolean }, userId: string) {
+    return connector.awaitingToken
+      ? secretRequestLink(await this.secretRequests.issueForConnector(userId, connector.id), this.urls)
+      : null;
+  }
 
   tools() {
     return [
@@ -106,32 +121,75 @@ export class ConnectorsTools implements McpToolProvider {
         name: 'connectors_create',
         title: 'Add a connector',
         description:
-          'Add an outside MCP server. Run connectors_test next to check the token and load its tool list. ' +
+          'Add an outside MCP server. Never send its token: for a bearer connector (the default) the answer ' +
+          'carries secretRequest, a link to give the user, where they enter the token in STELLA. Once ' +
+          'secret_requests_get says it is filled, run connectors_test to check it and load the tool list. ' +
           'Private and cluster-internal addresses are refused.',
         scope: 'mcp:write',
         input: connectorFields,
         annotations: CREATES,
-        handler: async (args, ctx) =>
-          this.connectors.create(
-            ctx.auth.user.userId,
+        handler: async (args, ctx) => {
+          if (args.token !== undefined) {
+            refuseSecrets(
+              ['token'],
+              'Add the connector without it; the answer carries a link where the user enters the token in STELLA.',
+            );
+          }
+          const userId = ctx.auth.user.userId;
+          const connector = await this.connectors.create(
+            userId,
             await ctx.validate(CreateConnectorDto, args),
-          ),
+            { tokenLater: true },
+          );
+          return { ...connector, secretRequest: await this.tokenLink(connector, userId) };
+        },
       }),
       defineTool({
         name: 'connectors_update',
         title: 'Update a connector',
         description:
-          'Change fields of a connector the user owns. Omitted fields stay as they are; leave out token to keep ' +
-          'the stored one. Changing url, authType or token resets the status to untested.',
+          'Change fields of a connector the user owns. Omitted fields stay as they are. Never send a token: ' +
+          'a call with one is refused, saves nothing, and carries secretRequest, a link where the user enters ' +
+          'the new token in STELLA. Changing url or authType resets the status to untested.',
         scope: 'mcp:write',
         input: { connectorId, ...z.object(connectorFields).partial().shape },
         annotations: UPDATES,
-        handler: async ({ connectorId, ...changes }, ctx) =>
-          this.connectors.update(
+        handler: async ({ connectorId, ...changes }, ctx) => {
+          const userId = ctx.auth.user.userId;
+          if (changes.token !== undefined) {
+            // A link needs a bearer connector. One still without auth gets it
+            // from the same call without the token, which switches it first.
+            const current = await this.connectors.get(connectorId, userId);
+            if (current.authType !== 'bearer') {
+              refuseSecrets(
+                ['token'],
+                'Call connectors_update again without token; with authType bearer its answer carries a link ' +
+                  'where the user enters the token in STELLA.',
+              );
+            }
+            refuseSecrets(
+              ['token'],
+              'Give the user the link in secretRequest instead; they enter the token there.',
+              secretRequestLink(
+                await this.secretRequests.issueForConnector(userId, connectorId),
+                this.urls,
+              ),
+            );
+          }
+          const connector = await this.connectors.update(
             connectorId,
-            ctx.auth.user.userId,
+            userId,
             await ctx.validate(UpdateConnectorDto, changes),
-          ),
+            { tokenLater: true },
+          );
+          // Only a switch to bearer asks for a token here: issuing on every
+          // edit would replace a link the user may be filling right now.
+          return {
+            ...connector,
+            secretRequest:
+              changes.authType === 'bearer' ? await this.tokenLink(connector, userId) : null,
+          };
+        },
       }),
       defineTool({
         name: 'connectors_test',
@@ -177,6 +235,20 @@ export class ConnectorsTools implements McpToolProvider {
             dto.projectIds,
           );
         },
+      }),
+      defineTool({
+        name: 'connectors_delete',
+        title: 'Delete a connector',
+        description:
+          'Delete a connector the user owns, with its token and its shares. Agents already running with it can ' +
+          'no longer call it; a deploy that binds it is refused.',
+        scope: 'mcp:delete',
+        input: { connectorId },
+        annotations: DELETES,
+        handler: async ({ connectorId }, ctx) => ({
+          ...(await this.connectors.remove(connectorId, ctx.auth.user.userId)),
+          id: connectorId,
+        }),
       }),
     ];
   }

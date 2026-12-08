@@ -33,6 +33,16 @@ export class McpOAuthUrls {
     this.frontend = new URL(`${frontend}/`);
   }
 
+  /** A page of the public frontend, e.g. `secrets/<token>`. */
+  frontendUrl(path: string): string {
+    return new URL(path.replace(/^\/+/, ''), this.frontend).toString();
+  }
+
+  /** A route of the public backend, e.g. `secret-requests/upload/<token>`. */
+  apiUrl(path: string): string {
+    return new URL(path.replace(/^\/+/, ''), this.issuer).toString();
+  }
+
   consentUrl(requestId: string): string {
     const url = new URL('oauth/consent', this.frontend);
     url.searchParams.set('request', requestId);

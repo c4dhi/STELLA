@@ -142,3 +142,26 @@ export function invalidEnvVarValues(
   }
   return invalid
 }
+
+// Declared types whose value is not a secret: a read may return it (#585) and
+// an MCP call may carry it (#1078). Everything else is write-only.
+const INLINE_TYPES: ReadonlySet<string> = new Set(['string', 'boolean', 'integer', 'number', 'enum'])
+
+/**
+ * Whether a setting's value may be shown and passed in a tool call. Only an
+ * explicit non-secret type qualifies: an untyped setting may be a key from a
+ * package written before #585, so it is treated as a secret.
+ */
+export function isInlineSetting(setting: EnvVarSetting | undefined): boolean {
+  return !!setting?.type && INLINE_TYPES.has(setting.type)
+}
+
+/**
+ * The keys among `keys` that are secrets for this agent type: declared
+ * secrets, untyped settings and custom variables. These never travel in an MCP
+ * call; they are filled through a secret request link instead (#1078).
+ */
+export function secretKeys(env: DeclaredEnv | null | undefined, keys: string[]): string[] {
+  const settings = new Map(extractEnvVarSettings(env).map((s) => [s.name, s]))
+  return keys.filter((key) => !isInlineSetting(settings.get(key)))
+}
