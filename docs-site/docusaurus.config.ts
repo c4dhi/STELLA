@@ -53,7 +53,7 @@ const config: Config = {
           lastVersion: 'current',
           versions: {
             current: {
-              label: '2.2.0',
+              label: '2.3.0',
               path: '',
               // banner: 'unreleased', // Enable this after creating first versioned release
             },
