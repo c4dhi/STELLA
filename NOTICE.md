@@ -65,6 +65,25 @@ under the generating models' permissive licenses.
   redistributed under GPL-3.0 terms.
 - See `tts-service/NOTICE.md` for details.
 
+## Optional proprietary component (opt-in only)
+
+### Azure Speech SDK (stt-service, tts-service)
+- Package: `azure-cognitiveservices-speech`
+  (https://pypi.org/project/azure-cognitiveservices-speech/)
+- License: Microsoft Software License Terms, Microsoft Cognitive Services
+  Speech SDK (proprietary; https://aka.ms/csspeech/license). The wheel carries
+  the terms and its own third-party notices.
+- Default build: **not installed**. No default image contains it.
+- Opt-in build: `docker build --build-arg STT_PROVIDER=azure .` in
+  `stt-service`, and `docker build --build-arg TTS_PROVIDER=azure .` in
+  `tts-service`, install the SDK. The resulting image contains a proprietary
+  component and is redistributable only under Microsoft's terms.
+- Provider code (`stt-service/src/providers/azure_provider.py`,
+  `tts-service/src/providers/azure_provider.py`): STELLA's primary permissive
+  license.
+- Using the provider needs an Azure AI Speech resource of your own, under
+  your agreement with Microsoft.
+
 ## Optional GPU model (opt-in sidecar, Apache-2.0)
 
 ### Qwen3-TTS (in-process in tts-service)
