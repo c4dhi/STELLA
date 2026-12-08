@@ -105,7 +105,14 @@ get_var_metadata() {
         ELEVENLABS_API_KEY)    echo "ai_apis|password|optional|||ElevenLabs API key (for premium TTS)||" ;;
 
         # --- STT ---
-        STT_PROVIDER)          echo "stt|select|optional|sherpa|whisper|Speech-to-text engine|sherpa,whisper|" ;;
+        # Must stay in step with stt_server.py's KNOWN_PROVIDERS: an
+        # STT_PROVIDER outside that set is fatal at pod start, not a fallback.
+        STT_PROVIDER)          echo "stt|select|optional|sherpa|whisper|Speech-to-text engine|sherpa,whisper,azure|" ;;
+        # Azure recognises one locale at a time and cannot detect the language,
+        # so a session deployed with "Auto" (no declared language) needs this.
+        # Asked and required only when STT_PROVIDER=azure; see
+        # should_skip_wizard_var and is_var_required_by_selection.
+        AZURE_STT_LOCALE)      echo "stt|text|optional|de-CH|de-CH|Azure locale for sessions deployed with language Auto, e.g. de-CH. A language chosen in the deploy dialog or declared by the plan always wins||" ;;
         WHISPER_MODEL)         echo "stt|select|optional|base.en|large-v3|Whisper model size|tiny.en,base.en,small.en,medium.en,tiny,base,small,medium,large-v3|" ;;
         WHISPER_DEVICE)        echo "stt|select|optional|cpu|cuda|Whisper compute device|cpu,cuda|" ;;
         WHISPER_COMPUTE_TYPE)  echo "stt|select|optional|int8|float16|Whisper precision|int8,float16,float32|" ;;
@@ -124,7 +131,19 @@ get_var_metadata() {
         STT_DECODE_DIAGNOSTICS) echo "stt|text|optional|0|0|Extra GPU decodes for STT metrics: 0 or 1||" ;;
 
         # --- TTS ---
-        TTS_PROVIDER)          echo "tts|select|optional|piper|kokoro|Text-to-speech engine|piper,kokoro,chatterbox,qwen3,elevenlabs,auto|" ;;
+        # Must stay in step with tts_server.py's IMPLEMENTED_PROVIDERS. Note
+        # what is NOT here: `elevenlabs` has no provider implementation in
+        # tts-service, and selecting it is fatal at startup, not a fallback to
+        # Piper, so the picker must not offer it.
+        TTS_PROVIDER)          echo "tts|select|optional|piper|kokoro|Text-to-speech engine|piper,kokoro,chatterbox,qwen3,azure,auto|" ;;
+        # Azure AI Speech: one resource backs BOTH services, so these two are
+        # asked whenever either provider is azure, and are then required. They
+        # have no default on purpose: whoever turns Azure on uses their own
+        # resource. They sit in the TTS section because it is walked after the
+        # STT one, so both provider answers exist by then (see
+        # should_skip_wizard_var and is_var_required_by_selection).
+        AZURE_SPEECH_KEY)      echo "tts|password|optional|||Key of your Azure AI Speech resource (used by STT and TTS)||" ;;
+        AZURE_SPEECH_REGION)   echo "tts|text|optional|||Azure region of that Speech resource, e.g. westeurope||" ;;
         ELEVENLABS_VOICE_ID)   echo "tts|text|optional|Xb7hH8MSUJpSbSDYk0k2|Xb7hH8MSUJpSbSDYk0k2|ElevenLabs voice ID||" ;;
         ELEVENLABS_MODEL_ID)   echo "tts|text|optional|eleven_turbo_v2_5|eleven_turbo_v2_5|ElevenLabs model||" ;;
         ELEVENLABS_STABILITY)  echo "tts|text|optional|0.5|0.5|Voice stability (0-1)||" ;;
@@ -182,6 +201,7 @@ ALL_VARIABLES=(
     "OPENAI_PLAN_GENERATOR_API_KEY"
     "ELEVENLABS_API_KEY"
     "STT_PROVIDER"
+    "AZURE_STT_LOCALE"
     "WHISPER_MODEL"
     "WHISPER_DEVICE"
     "WHISPER_COMPUTE_TYPE"
@@ -199,6 +219,8 @@ ALL_VARIABLES=(
     "BARGE_IN_MIN_SPEECH_MS"
     "STT_DECODE_DIAGNOSTICS"
     "TTS_PROVIDER"
+    "AZURE_SPEECH_KEY"
+    "AZURE_SPEECH_REGION"
     "ELEVENLABS_VOICE_ID"
     "ELEVENLABS_MODEL_ID"
     "ELEVENLABS_STABILITY"
@@ -325,12 +347,14 @@ get_category_vars() {
 # currently-selected values. Provider-specific knobs are noise unless the
 # user picked that provider — most importantly, the CC-BY-NC license
 # acknowledgement should only appear when the user has actually chosen
-# Qwen3. The caller passes the current TTS_PROVIDER value so this helper
-# works for both wizard implementations.
-# Usage: should_skip_wizard_var "VAR_NAME" "current_tts_provider"
+# Qwen3. The caller passes the current TTS_PROVIDER value, and STT_PROVIDER
+# for what hangs off both, so this helper works for both wizard
+# implementations.
+# Usage: should_skip_wizard_var "VAR_NAME" "current_tts_provider" ["current_stt_provider"]
 should_skip_wizard_var() {
     local var_name="$1"
     local tts_provider="${2:-}"
+    local stt_provider="${3:-}"
 
     case "$var_name" in
         QWEN3_*)
@@ -341,6 +365,38 @@ should_skip_wizard_var() {
             ;;
         ELEVENLABS_API_KEY|ELEVENLABS_VOICE_ID|ELEVENLABS_MODEL_ID|ELEVENLABS_STABILITY|ELEVENLABS_SIMILARITY_BOOST)
             [[ "$tts_provider" != "elevenlabs" ]] && return 0
+            ;;
+        # One Azure Speech resource serves both services, so its key and
+        # region are asked as soon as EITHER provider is azure.
+        AZURE_SPEECH_KEY|AZURE_SPEECH_REGION)
+            [[ "$tts_provider" != "azure" && "$stt_provider" != "azure" ]] && return 0
+            ;;
+        # Recognition only: synthesis takes its language from each request.
+        AZURE_STT_LOCALE)
+            [[ "$stt_provider" != "azure" ]] && return 0
+            ;;
+    esac
+    return 1
+}
+
+# Return 0 (true) when the currently-selected values make a variable required
+# that is optional on its own. Azure's key and region are the case: they have
+# no default and there is no fallback engine, so with either provider on azure
+# an empty value cannot work.
+# Usage: is_var_required_by_selection "VAR_NAME" "current_tts_provider" "current_stt_provider"
+is_var_required_by_selection() {
+    local var_name="$1"
+    local tts_provider="${2:-}"
+    local stt_provider="${3:-}"
+
+    case "$var_name" in
+        AZURE_SPEECH_KEY|AZURE_SPEECH_REGION)
+            [[ "$tts_provider" == "azure" || "$stt_provider" == "azure" ]] && return 0
+            ;;
+        # Without it every session deployed with "Auto", the deploy dialog's
+        # default, fails at its first utterance.
+        AZURE_STT_LOCALE)
+            [[ "$stt_provider" == "azure" ]] && return 0
             ;;
     esac
     return 1
@@ -427,14 +483,19 @@ get_option_description() {
         # STT Provider
         STT_PROVIDER:sherpa)  echo "Lightweight CPU model (~180MB, fast startup)" ;;
         STT_PROVIDER:whisper) echo "GPU-accelerated (large-v3 ~3GB, best accuracy)" ;;
+        STT_PROVIDER:azure)   echo "Azure AI Speech, cloud (your own key and region; billed; no local fallback)" ;;
 
         # TTS Provider
         TTS_PROVIDER:piper)      echo "Fast local TTS via Piper (CPU-friendly)" ;;
         TTS_PROVIDER:kokoro)     echo "Fast local TTS (50-100ms, GPU-accelerated)" ;;
         TTS_PROVIDER:chatterbox) echo "Local multilingual TTS (EN/DE, GPU recommended)" ;;
         TTS_PROVIDER:qwen3)      echo "Real-time Qwen3-TTS via faster-qwen3-tts (GPU required; Apache-2.0 weights, 156ms TTFA on 4090)" ;;
-        TTS_PROVIDER:elevenlabs) echo "Premium cloud TTS (best quality, costs apply)" ;;
+        TTS_PROVIDER:azure)      echo "Azure AI Speech neural voices, cloud (your own key and region; billed)" ;;
         TTS_PROVIDER:auto)       echo "Automatic fallback chain" ;;
+        # Not offered above. Only ever rendered for an existing .env that still
+        # says elevenlabs, which the picker carries over instead of silently
+        # rewriting. The description is the warning that it must be changed.
+        TTS_PROVIDER:elevenlabs) echo "NOT IMPLEMENTED - tts-service refuses to start on this value" ;;
 
         # Whisper models
         WHISPER_MODEL:tiny.en)   echo "Fastest, English only (~75MB)" ;;

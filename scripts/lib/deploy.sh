@@ -145,6 +145,17 @@ generate_configmap() {
         -e "s|\${PUBLIC_DB_PORT}|${PUBLIC_DB_PORT:-}|g" \
         -e "s|\${STT_PROVIDER}|${STT_PROVIDER:-sherpa}|g" \
         -e "s|\${TTS_PROVIDER}|${TTS_PROVIDER:-piper}|g" \
+        -e "s|\${AZURE_SPEECH_REGION}|${AZURE_SPEECH_REGION:-}|g" \
+        -e "s|\${AZURE_SPEECH_LOCALE_MAP}|${AZURE_SPEECH_LOCALE_MAP:-de=de-DE,en=en-US,fr=fr-FR,it=it-IT}|g" \
+        -e "s|\${AZURE_STT_LOCALE}|${AZURE_STT_LOCALE:-}|g" \
+        -e "s|\${AZURE_STT_FLUSH_BUDGET_MS}|${AZURE_STT_FLUSH_BUDGET_MS:-300}|g" \
+        -e "s|\${AZURE_STT_CONFIDENCE_FLOOR}|${AZURE_STT_CONFIDENCE_FLOOR:-0.30}|g" \
+        -e "s|\${AZURE_STT_PROFANITY}|${AZURE_STT_PROFANITY:-raw}|g" \
+        -e "s|\${AZURE_TTS_LANGUAGE}|${AZURE_TTS_LANGUAGE:-en}|g" \
+        -e "s|\${AZURE_TTS_VOICE_GENDER}|${AZURE_TTS_VOICE_GENDER:-female}|g" \
+        -e "s|\${AZURE_TTS_VOICE_FEMALE}|${AZURE_TTS_VOICE_FEMALE:-de=de-DE-SeraphinaMultilingualNeural,en=en-US-JennyNeural,fr=fr-FR-DeniseNeural,it=it-IT-ElsaNeural}|g" \
+        -e "s|\${AZURE_TTS_VOICE_MALE}|${AZURE_TTS_VOICE_MALE:-de=de-DE-ConradNeural,en=en-US-GuyNeural,fr=fr-FR-HenriNeural,it=it-IT-DiegoNeural}|g" \
+        -e "s|\${AZURE_TTS_MAX_CONCURRENCY}|${AZURE_TTS_MAX_CONCURRENCY:-4}|g" \
         -e "s|\${WHISPER_MODEL}|${WHISPER_MODEL:-base.en}|g" \
         -e "s|\${WHISPER_DEVICE}|${WHISPER_DEVICE:-cpu}|g" \
         -e "s|\${WHISPER_COMPUTE_TYPE}|${WHISPER_COMPUTE_TYPE:-int8}|g" \
@@ -458,6 +469,7 @@ create_secrets() {
         --from-literal=livekit-api-secret="$LIVEKIT_API_SECRET" \
         --from-literal=livekit-webhook-secret="${LIVEKIT_WEBHOOK_SECRET:-webhook-secret}" \
         --from-literal=elevenlabs-api-key="${ELEVENLABS_API_KEY:-}" \
+        --from-literal=azure-speech-key="${AZURE_SPEECH_KEY:-}" \
         --from-literal=huggingface-token="${HF_TOKEN:-}" \
         --from-literal=env-var-encryption-key="${ENV_VAR_ENCRYPTION_KEY:-}" \
         --dry-run=client -o yaml | kubectl apply -f - >/dev/null
@@ -1606,8 +1618,14 @@ check_service_runtime_status() {
     logs=$(kubectl logs "$pod_name" -n "$KUBERNETES_NAMESPACE" --tail=100 2>/dev/null || echo "")
 
     if [[ "$service" == "stt-service" ]]; then
+        # Azure recognises off-box, so there is no device to report. Checked
+        # first: the azure provider logs no device/CUDA line at all.
+        if echo "$logs" | grep -iq "PRIMARY PROVIDER: *azure"; then
+            status="Cloud"
+            provider="azure"
+            details="Azure AI Speech (cloud API)"
         # Check for Whisper CUDA success
-        if echo "$logs" | grep -q "device=cuda.*compute_type=float16"; then
+        elif echo "$logs" | grep -q "device=cuda.*compute_type=float16"; then
             if echo "$logs" | grep -q "CUDA failed\|CUDA driver version is insufficient"; then
                 status="CPU"
                 provider="sherpa"
@@ -1683,6 +1701,11 @@ check_service_runtime_status() {
                 status="CPU"
                 provider="piper"
                 details="Piper TTS (local CPU)"
+                ;;
+            azure)
+                status="Cloud"
+                provider="azure"
+                details="Azure AI Speech (cloud API)"
                 ;;
             elevenlabs)
                 status="Cloud"

@@ -52,7 +52,11 @@ spec:
           SHERPA_VERSION_FILE="/models/sherpa-onnx/.version"
           SHERPA_VERSION="zipformer-2024-10-25-de"
 
-          if [ -f "$SHERPA_VERSION_FILE" ] && [ "$(cat $SHERPA_VERSION_FILE)" = "$SHERPA_VERSION" ]; then
+          if [ "$STT_PROVIDER" = "azure" ]; then
+            # Recognition happens at Azure; the local model would be fetched
+            # and never read. The Silero VAD below is still needed.
+            echo "[STT Init] STT_PROVIDER=azure: skipping the Sherpa-ONNX model"
+          elif [ -f "$SHERPA_VERSION_FILE" ] && [ "$(cat $SHERPA_VERSION_FILE)" = "$SHERPA_VERSION" ]; then
             echo "[STT Init] Sherpa-ONNX model already downloaded (version: $SHERPA_VERSION)"
           else
             echo "[STT Init] Downloading Sherpa-ONNX model..."
@@ -158,6 +162,54 @@ spec:
             configMapKeyRef:
               name: stella-ai-config
               key: STT_PROVIDER
+              optional: true
+        # ====================================================================
+        # Azure AI Speech Configuration (when STT_PROVIDER=azure)
+        # The key is a Secret; the rest is plain configuration. Everything is
+        # optional here, so a deployment without Azure is unaffected; with
+        # azure, the service itself refuses to start without key and region.
+        # ====================================================================
+        - name: AZURE_SPEECH_KEY
+          valueFrom:
+            secretKeyRef:
+              name: stella-ai-secrets
+              key: azure-speech-key
+              optional: true
+        - name: AZURE_SPEECH_REGION
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_SPEECH_REGION
+              optional: true
+        - name: AZURE_SPEECH_LOCALE_MAP
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_SPEECH_LOCALE_MAP
+              optional: true
+        - name: AZURE_STT_LOCALE
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_STT_LOCALE
+              optional: true
+        - name: AZURE_STT_FLUSH_BUDGET_MS
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_STT_FLUSH_BUDGET_MS
+              optional: true
+        - name: AZURE_STT_CONFIDENCE_FLOOR
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_STT_CONFIDENCE_FLOOR
+              optional: true
+        - name: AZURE_STT_PROFANITY
+          valueFrom:
+            configMapKeyRef:
+              name: stella-ai-config
+              key: AZURE_STT_PROFANITY
               optional: true
         # ====================================================================
         # Sherpa-ONNX Configuration (when STT_PROVIDER=sherpa)

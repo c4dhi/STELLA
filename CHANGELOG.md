@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **A speech provider setting STELLA can't serve now stops the deploy.** An unknown `STT_PROVIDER` or `TTS_PROVIDER` (including `elevenlabs`, which was never implemented) used to run sherpa or Piper and report healthy; now `validation.sh` refuses it and the service exits with the reason. A deployment with valid providers sees no change (#1101)
+
 ### Added
 
 - **An AI client can now set up the whole public agent over MCP.** `projects_public_update` takes the single plan (`planTemplateId`), the public agent's own env vars (`envVars`, `removeEnvVarKeys`) and when the link expires (`expiresAt`), and `agentConfigurationId` now also stores that configuration's pipeline settings, as the web setup does. Env var values are write-only: no tool returns them and the MCP audit log redacts them. Values still pass through the chat, as with `env_var_templates_update`, until #1078 settles another way in.
@@ -31,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sentence`, or `null` to clear it), as the Platform Defaults page does. The
   MCP switch itself stays in the app.
 - **MCP: `sessions_update` can set `closeWhenEmpty`, and `session_transcript_get` gets the same filters as the session page.** `includeMetadata`, `includeDeliverables`, `mode` and `types` now match the REST transcript route's filters and defaults (`includeDebug` stays as a legacy alias for `mode=full`). New `session_transcript_types_get` tool lists a session's transcript message types with counts, to pass to `types` ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
+- **Azure AI Speech for speech recognition and synthesis**, proposed by Valico AG. Set `STT_PROVIDER=azure` and/or `TTS_PROVIDER=azure` and give your own Speech resource's `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`; nothing falls back to a local engine. Turn-taking stays local (Silero VAD), Azure only transcribes. Synthesis streams 24 kHz audio with a voice per language and gender; the German female default is Seraphina. The Speech SDK is proprietary and is only installed into images built with `--build-arg STT_PROVIDER=azure` / `TTS_PROVIDER=azure`; the default images don't contain it. See [Azure AI Speech](https://c4dhi.github.io/STELLA/docs/deployment/azure-speech) (#1101)
 
 ### Changed
 
@@ -44,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One tab icon for the app and the docs.** Both now show the STELLA sphere from the landing page in every browser tab and bookmark, in light and dark browsers. On an iPhone or iPad home screen it is the sphere on a dark square. Before, the app and the docs each had a different icon ([#857](https://github.com/c4dhi/STELLA/issues/857))
 - **Routine dependency bumps.** `livekit` (message recorder) 1.2.1 → 1.3.0; `grpcio`/`grpcio-tools` (STT, TTS) 1.85.1 → 1.85.4; `ctranslate2` (STT GPU build) 4.9.0 → 4.9.1, checked against the same CUDA-13 trap as #1118 — both versions dlopen the same `libcublas.so.12`, so no base-image change needed; `hono`/`@hono/node-server` (pulled in by the MCP SDK) 4.13.13/2.1.5 → 4.13.23/2.1.11 ([#1090](https://github.com/c4dhi/STELLA/issues/1090))
 - **MCP's `session_transcript_get`: `includeDebug` no longer implies `includeMetadata`.** The two were accidentally coupled; request `includeMetadata` explicitly to get message metadata back, whether or not debug rows are included. REST's transcript export already kept them separate ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
+- **A failed STT stream ends with an error, and the agent stops recognising for that session.** It used to end with `OK`, so the agent quietly reconnected. It now ends with `INTERNAL` and the cause, which the Agent SDK treats as fatal and does not reconnect. Applies to every STT provider (#1101)
+- **With `STT_PROVIDER=azure`, `AZURE_STT_LOCALE` is required.** Azure can't detect the language, so a session deployed with language "Auto" is recognised in this locale; the deploy refuses Azure recognition without it, and the wizard suggests `de-CH`. A language chosen in the deploy dialog or declared by the plan still wins (#1101)
+- **A speech provider is kept warm only if it says so.** Providers declare `keep_warm`; the local engines do, so their keep-alive and warmup are unchanged. Azure doesn't, so it gets no keep-alive and warmup doesn't call it, and an idle deployment costs nothing (#1101)
 
 ### Fixed
 
@@ -66,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   boot and restart themselves, and a check every minute restarts a forward
   that stops answering and raises an alert if the site stays down. Set
   `STELLA_ALERT_WEBHOOK_URL` to get that alert in a chat channel. (#1147)
+- **With Azure, the sentence a participant is saying when they leave is no longer lost.** When the audio stream ended mid-utterance, the STT dropped the open utterance. The STT service now calls a provider's new `STTSession.finalize()` when the stream ends, so the provider can finish it and record it as a transcript. Azure implements it; sherpa and Whisper don't yet and behave as before (#1101)
 
 ### Security
 

@@ -22,6 +22,8 @@ from tts_server import TTSEngine  # noqa: E402
 
 
 class _Provider:
+    keep_warm = True
+
     def __init__(self, delay=0.0):
         self.calls = 0
         self.delay = delay
@@ -176,3 +178,37 @@ def test_concurrent_live_requests_are_not_serialised():
         return Tracking.max_running
 
     assert asyncio.run(scenario()) == 2
+
+
+class _ColdProvider(_Provider):
+    keep_warm = False
+
+
+def test_a_provider_not_kept_warm_gets_no_keepalive():
+    async def scenario():
+        provider = _ColdProvider()
+        engine = _engine(provider, 0.05)
+        engine.start_keepalive()
+        task = engine._keepalive_task
+        await asyncio.sleep(0.2)
+        await engine.cleanup()
+        return task, provider.calls
+
+    task, calls = asyncio.run(scenario())
+    assert task is None and calls == 0, "keep-alive synthesized on a provider not kept warm"
+
+
+def test_warmup_succeeds_without_synthesizing_on_a_provider_not_kept_warm():
+    """The Warmup RPC must not cost a request, and must not report a failure
+    either: the provider is ready as it is."""
+    provider = _ColdProvider()
+    ok, elapsed_ms, message = asyncio.run(_engine(provider, 0).warmup())
+
+    assert ok is True and elapsed_ms == 0 and message.startswith("skipped")
+    assert provider.calls == 0
+
+
+def test_providers_are_kept_warm_unless_they_opt_out():
+    from providers.base import TTSProvider
+
+    assert TTSProvider.keep_warm is True
