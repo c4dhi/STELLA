@@ -224,6 +224,16 @@ This will:
 3. Apply Kubernetes manifests to the `ai-agents` namespace
 4. Wait for all pods to become ready (the backend gets up to 600 s, since it runs its database migrations first)
 5. Clean up: remove the image generation that has just aged out and any untagged Docker images, and trim the build cache
+6. Hand the port-forwards to systemd and start the health check (below)
+
+**Port-forwards are system services (since 2.3.0).** Caddy reaches STELLA on `127.0.0.1:8080` (frontend) and `127.0.0.1:3000` (backend), which are `kubectl port-forward`s into the cluster. A `--production` deploy on Linux installs one systemd unit for each: `stella-ai-agents-port-forward-frontend`, `-backend` and `-postgres` (the database stays on loopback, for SSH tunnels). They start on boot, restart whenever kubectl exits, and don't depend on the shell that ran the deploy or on any git checkout. Before 2.3.0 they were loops started from the deploy's shell, so a reboot left the site down until the next deploy. The deploy needs passwordless `sudo` for this; without it, it falls back to the old loops and says so. `./scripts/start-k8s.sh --stop` stops the units and keeps them off across a reboot until the next deploy.
+
+**Health check.** The `stella-ai-agents-health.timer` runs every minute. If `:8080` or `:3000` doesn't answer, it restarts that forward. If one is still down on two runs in a row, it alerts once, and when everything answers again it says so once. While a deploy is running it stays quiet, since the pods are meant to be down; a deploy that died half-way stops silencing it after an hour. After a reboot its first run is 15 minutes in, since the pods take several minutes to start. The alert always goes to the journal (`journalctl -u stella-ai-agents-health`) and shows in `systemctl --failed`. Set `STELLA_ALERT_WEBHOOK_URL` in `.env.production` to have it posted to a Slack, Mattermost, Teams or Google Chat incoming webhook as well; the deploy writes it to `/etc/stella/ai-agents-health.env`, readable by root only.
+
+```bash
+systemctl status 'stella-ai-agents-*'          # forwards and health check
+journalctl -u stella-ai-agents-health -n 20    # what the check saw
+```
 
 **Disk use (since 1.5.0).** Each deploy keeps two image generations of each Stella service: the one running and the one before it, for rollback. After a healthy rollout it removes the generation that has just aged out. Base images (postgres, LiveKit, Redis, CUDA) and agent images' `latest` and `cfg-*` tags are never touched. The build cache is trimmed towards 50 GB on every deploy, failed ones included, by removing entries older than a week and then older than a day. If it is still above 50 GB, the deploy prints a warning, as it does when the image disk is 85% full or more. Images from before 1.5.0 are not swept: the backlog shrinks by one generation per deploy.
 
@@ -327,6 +337,28 @@ Verify the NVIDIA drivers and container toolkit are installed:
 nvidia-smi
 docker run --rm --gpus all nvidia/cuda:12.0-base nvidia-smi
 ```
+
+### GPU gone from running pods: "Failed to initialize NVML: Unknown Error"
+
+`nvidia-smi` works on the host, but inside the STT or TTS pod it prints `Failed to initialize NVML: Unknown Error`, and the services fall back to CPU or fail. It usually starts right after a `systemctl daemon-reload`, which unattended-upgrades also runs.
+
+The cause is the NVIDIA Container Toolkit's legacy mode under K3s with the systemd cgroup driver: a reload takes the GPU devices away from containers that are already running. In CDI mode the devices are in each container's own spec, and a reload leaves them alone.
+
+The deploy script sets CDI mode by itself: it writes the device list with `nvidia-ctk cdi generate` to `/var/run/cdi/nvidia.yaml`, moves an old `/etc/cdi/nvidia.yaml` aside, sets `mode = "cdi"` in `/etc/nvidia-container-runtime/config.toml`, restarts K3s once and recreates the pods. It also enables the toolkit's `nvidia-cdi-refresh` units: `/var/run` is cleared at every boot, and `nvidia-cdi-refresh.service` writes the spec again at boot, while `nvidia-cdi-refresh.path` rewrites it when the driver changes. If the spec can't be written and none exists, the deploy switches back to legacy mode so the GPU pods can still start. Check the result:
+
+```bash
+grep -E '^\s*mode' /etc/nvidia-container-runtime/config.toml   # mode = "cdi"
+sudo nvidia-ctk cdi list                                         # nvidia.com/gpu=all and one per GPU
+systemctl is-enabled nvidia-cdi-refresh.service nvidia-cdi-refresh.path   # enabled, enabled
+kubectl -n ai-agents exec deploy/stt-service -c stt-service -- nvidia-smi -L
+```
+
+If the deploy warns that `nvidia-ctk could not write a CDI spec`, the server stays in legacy mode. Some drivers make `nvidia-ctk cdi generate` crash (driver 565.57.01 with toolkit 1.19.1 aborts with `free(): invalid pointer`). Then:
+
+- **Right away:** restart the GPU pods to give them the GPU back: `kubectl -n ai-agents rollout restart deploy/stt-service deploy/tts-service deploy/session-management-server`.
+- **For good:** upgrade the driver (580 works) and redeploy, so the script can switch to CDI mode.
+
+Keep only one NVIDIA spec across `/etc/cdi` and `/var/run/cdi`: an older copy names the same devices, possibly with an older driver's files.
 
 ### STT service shows "unknown" status
 

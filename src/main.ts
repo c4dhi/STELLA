@@ -6,8 +6,8 @@ import { existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { AppModule } from './app.module.js';
 import { AllExceptionsFilter } from './common/filters/http-exception.filter.js';
-import * as express from 'express';
 import { setupMcpOAuth } from './mcp-oauth/mcp-oauth.setup.js';
+import { bodyParsers } from './common/body-parsers.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -19,17 +19,13 @@ async function bootstrap() {
     bodyParser: false, // Disable default body parser so we can handle webhooks specially
   });
 
-  // Use JSON parser for all routes except webhooks
-  app.use((req, res, next) => {
-    if (req.path === '/webhooks/livekit') {
-      // For LiveKit webhooks, use text parser to get raw JWT token
-      express.text({ type: '*/*' })(req, res, next);
-    } else {
-      // For all other routes, use JSON parser
-      express.json()(req, res, next);
-    }
-  });
-  app.use(express.urlencoded({ extended: true }));
+  // Behind the ingress, take the client address from X-Forwarded-For when the
+  // hop is a private-network proxy, so req.ip is the user's and not the
+  // ingress pod's (the secret request audit records it, #1078).
+  app.getHttpAdapter().getInstance().set('trust proxy', 'loopback, linklocal, uniquelocal');
+
+  // Body parsers per route: webhooks and secret uploads read text, the rest JSON.
+  for (const parser of bodyParsers()) app.use(parser);
 
   // MCP sign-in endpoints (/authorize, /token, /.well-known/…) for Claude,
   // ChatGPT and other MCP clients. Express routers, so before Nest's routes.

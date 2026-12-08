@@ -1,11 +1,16 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { AgentImageService } from '../../agent-image/agent-image.service.js';
 import { AgentsService } from '../../agents/agents.service.js';
 import { CreateAgentDto } from '../../agents/dto/create-agent.dto.js';
+import type { AgentRequirements } from '../../agents/agent-requirements.js';
+import { defaultAgentType } from '../../agents/default-agent-type.js';
+import { deployEnvVarProblems } from './deploy-env-vars.util.js';
 import { ResourceAccessService } from '../../auth/resource-access.service.js';
+import { SecretRequestsService } from '../../secret-requests/secret-requests.service.js';
 import {
   CREATES,
+  DELETES,
   ENDS,
   McpToolProvider,
   READ_ONLY,
@@ -51,11 +56,49 @@ export function agentSummary(agent: Record<string, any>) {
 /** Agents in sessions: deploy, follow, restart and stop them. */
 @Injectable()
 export class AgentsTools implements McpToolProvider {
+  private readonly logger = new Logger(AgentsTools.name);
+
   constructor(
     private readonly agents: AgentsService,
     private readonly agentImages: AgentImageService,
     private readonly access: ResourceAccessService,
+    private readonly secretRequests: SecretRequestsService,
   ) {}
+
+  /**
+   * The agent type a deploy gets (the default when none is named), as the
+   * user may see it.
+   */
+  private async deployedType(
+    agentTypeId: string | undefined,
+    userId: string,
+  ): Promise<{ id: string; requirements?: AgentRequirements }> {
+    const types = await this.agentImages.getAgentTypesWithInfo({ userId });
+    const type = agentTypeId
+      ? types.find((t) => t.id === agentTypeId)
+      : types.find((t) => t.slug === defaultAgentType());
+    if (!type) {
+      throw new NotFoundException(`Agent type ${agentTypeId ?? defaultAgentType()} not found`);
+    }
+    return type as { id: string; requirements?: AgentRequirements };
+  }
+
+  /**
+   * agents_deploy's envVars, checked against the env the agent type declares
+   * (the default type when none is named): only its everyday settings, never
+   * a secret (#231, #230).
+   */
+  private assertDeployEnvVars(
+    type: { requirements?: AgentRequirements },
+    envVars: Record<string, string> | undefined,
+  ): void {
+    if (!envVars || Object.keys(envVars).length === 0) return;
+    const env = type.requirements?.env ?? { required: [], optional: [] };
+    const problems = deployEnvVarProblems(env, envVars);
+    if (problems.length > 0) {
+      throw new BadRequestException(problems.join('; '));
+    }
+  }
 
   /** The slug AgentsService deploys by, for an agent type id. */
   private async agentTypeSlug(agentTypeId: string): Promise<string> {
@@ -77,7 +120,9 @@ export class AgentsTools implements McpToolProvider {
           'Start an agent in an active session. Starting the pod takes a while: poll agents_get until status is ' +
           'RUNNING. Plan mode (the default) follows planId; without one the agent runs with no plan. Companion ' +
           'mode offers availablePlanIds instead and ignores planId. personaId omitted = the default persona. ' +
-          'The STELLA V2 agent type (the default) needs an agentConfigurationId for its type.',
+          'The STELLA V2 agent type (the default) needs an agentConfigurationId for its type. To override env ' +
+          'vars for this one deploy, pass secretRequestId: a deploy override from secret_requests_create ' +
+          '(with this agentTypeId) that the user has filled; a deploy uses it up. Refused if it is not filled.',
         scope: 'mcp:write',
         input: {
           sessionId: idArg('session', 'sessions_list'),
@@ -137,11 +182,45 @@ export class AgentsTools implements McpToolProvider {
               'Outside MCP servers the agent may call. Every required slot of the agent type needs one; ' +
                 'the agent never receives their tokens.',
             ),
+          envVars: z
+            .record(z.string().max(255), z.string().max(2000))
+            .optional()
+            .describe(
+              'Everyday settings for this deploy, on top of envVarTemplateId: only the optional, non-secret env ' +
+                "vars the agent type declares (agent_types_get: requirements.env.optional), e.g. TTS_VOICE from " +
+                'tts_voices_list or STELLA_LANGUAGE. Secrets and required variables go in an env var template.',
+            ),
+          secretRequestId: idArg(
+            'filled deploy override',
+            'secret_requests_create with agentTypeId',
+          ).optional(),
         },
         annotations: CREATES,
         handler: async (args, ctx) => {
           await this.access.assertSessionAccess(ctx.auth.user, args.sessionId);
-          // Named one by one: raw config and env var values never come in over MCP.
+          const userId = ctx.auth.user.userId;
+          const needsType = !!args.secretRequestId || Object.keys(args.envVars ?? {}).length > 0;
+          const type = needsType ? await this.deployedType(args.agentTypeId, userId) : undefined;
+          if (type) this.assertDeployEnvVars(type, args.envVars);
+          // Overrides the user entered through a link (#1078), claimed for
+          // this deploy only; their values never come in over MCP. They may
+          // not name a key the call's envVars also sets: neither would be
+          // sure to win, so the call is refused before the claim.
+          const overrideId = args.secretRequestId;
+          let override: Record<string, string> | undefined;
+          if (overrideId) {
+            const summary = await this.secretRequests.get(overrideId, userId);
+            const both = summary.keys.filter((k) => k in (args.envVars ?? {}));
+            if (both.length > 0) {
+              throw new BadRequestException(
+                `${both.join(', ')} ${both.length === 1 ? 'is' : 'are'} set both in envVars and in deploy override ` +
+                  `${overrideId}; set each key in one place`,
+              );
+            }
+            override = await this.secretRequests.claimDeployOverride(overrideId, userId, type!.id);
+          }
+          // Named one by one: raw config never comes in over MCP, and envVars
+          // only as the non-secret settings checked above.
           const fields = {
             name: args.name,
             icon: args.icon,
@@ -156,11 +235,29 @@ export class AgentsTools implements McpToolProvider {
             envVarTemplateId: args.envVarTemplateId,
             connectorBindings: args.connectorBindings,
           };
-          const agent = await this.agents.create(
-            args.sessionId,
-            await ctx.validate(CreateAgentDto, fields),
-            ctx.auth.user.userId,
-          );
+          const envVars =
+            args.envVars || override ? { ...(args.envVars ?? {}), ...(override ?? {}) } : undefined;
+          let agent: Awaited<ReturnType<AgentsService['create']>>;
+          try {
+            agent = await this.agents.create(
+              args.sessionId,
+              Object.assign(await ctx.validate(CreateAgentDto, fields), envVars ? { envVars } : {}),
+              userId,
+            );
+          } catch (error) {
+            // Refused: the user's override stays available for the next try.
+            if (overrideId) await this.secretRequests.releaseDeployOverride(overrideId);
+            throw error;
+          }
+          if (overrideId) {
+            // The agent is deployed: a failure to record that must not read as a
+            // failed deploy. Its values are dropped later with the stale ones.
+            await this.secretRequests.finishDeployOverride(overrideId, agent.id).catch((error: unknown) =>
+              this.logger.warn(
+                `Deploy override ${overrideId} went to agent ${agent.id}, but recording it failed: ${String(error)}`,
+              ),
+            );
+          }
           return agentSummary(agent);
         },
       }),
@@ -217,6 +314,20 @@ export class AgentsTools implements McpToolProvider {
         },
       }),
       defineTool({
+        name: 'agents_delete',
+        title: 'Delete an agent',
+        description:
+          'Delete any agent for good, as a system admin: stops its pod if it still runs, then removes the agent. ' +
+          'Different from agents_stop, which keeps the agent so agents_restart can bring it back.',
+        scope: 'mcp:delete',
+        systemAdminOnly: true,
+        input: { agentId },
+        annotations: DELETES,
+        handler: async ({ agentId }) => ({
+          ...(await this.agents.delete(agentId)),
+        }),
+      }),
+      defineTool({
         name: 'agent_metrics_get',
         title: 'Get agent type metrics',
         description:
@@ -234,6 +345,93 @@ export class AgentsTools implements McpToolProvider {
               slug,
               from ? new Date(from) : undefined,
               to ? new Date(to) : undefined,
+            )),
+          };
+        },
+      }),
+      defineTool({
+        name: 'agent_metrics_timeline_get',
+        title: "Get an agent type's latency timeline",
+        description:
+          'The raw latency points of one stage for an agent type in a project since a time, oldest first, as ' +
+          "the agent metrics page's live chart: { points: [{ timestamp, timing_ms, sessionId }] }. " +
+          'agent_metrics_get has the summary.',
+        scope: 'mcp:read',
+        input: {
+          projectId,
+          agentTypeId,
+          since: z
+            .string()
+            .datetime()
+            .optional()
+            .describe('ISO date; defaults to one hour ago'),
+          stage: z
+            .string()
+            .min(1)
+            .max(100)
+            .optional()
+            .describe("Stage name, as in agent_metrics_get; defaults to 'ttfab'"),
+        },
+        annotations: READ_ONLY,
+        handler: async ({ projectId, agentTypeId, since, stage }, { auth }) => {
+          this.access.assertProjectMember(auth.user, projectId);
+          const slug = await this.agentTypeSlug(agentTypeId);
+          return {
+            ...(await this.agents.getMetricsTimeline(
+              projectId,
+              slug,
+              since ? new Date(since) : new Date(Date.now() - 3600000),
+              stage ?? 'ttfab',
+            )),
+          };
+        },
+      }),
+      defineTool({
+        name: 'agent_metrics_stage_points_get',
+        title: "Get one stage's per-session latency",
+        description:
+          "Each session's average for one stage of an agent type in a project over a date range, as the " +
+          "metrics page's drill-down: { points }. Stage names are in agent_metrics_get.",
+        scope: 'mcp:read',
+        input: {
+          projectId,
+          agentTypeId,
+          stageName: z.string().min(1).max(100).describe('Stage name, as in agent_metrics_get'),
+          ...dateRangeFields,
+        },
+        annotations: READ_ONLY,
+        handler: async ({ projectId, agentTypeId, stageName, from, to }, { auth }) => {
+          this.access.assertProjectMember(auth.user, projectId);
+          const slug = await this.agentTypeSlug(agentTypeId);
+          return {
+            ...(await this.agents.getStageDataPoints(
+              projectId,
+              slug,
+              stageName,
+              from ? new Date(from) : new Date(Date.now() - 30 * 86400000),
+              to ? new Date(to) : new Date(),
+            )),
+          };
+        },
+      }),
+      defineTool({
+        name: 'agent_metrics_plan_completion_list',
+        title: 'List plan completion per session',
+        description:
+          "How far each session of an agent type in a project got through its plan over a date range, as the " +
+          "metrics page's plan-completion drill-down: { sessions }.",
+        scope: 'mcp:read',
+        input: { projectId, agentTypeId, ...dateRangeFields },
+        annotations: READ_ONLY,
+        handler: async ({ projectId, agentTypeId, from, to }, { auth }) => {
+          this.access.assertProjectMember(auth.user, projectId);
+          const slug = await this.agentTypeSlug(agentTypeId);
+          return {
+            ...(await this.agents.getPlanCompletionSessions(
+              projectId,
+              slug,
+              from ? new Date(from) : new Date(Date.now() - 30 * 86400000),
+              to ? new Date(to) : new Date(),
             )),
           };
         },

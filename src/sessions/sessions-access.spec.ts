@@ -28,6 +28,7 @@ const PARTICIPANT = 'part-a';
 const USERS: Record<string, unknown> = {
   member: { userId: 'u-member', projectIds: [PROJECT] },
   outsider: { userId: 'u-outsider', projectIds: ['proj-b'] },
+  systemAdmin: { userId: 'u-admin', isSystemAdmin: true, projectIds: [] },
   // The phone app reads its own session's messages with a participant token.
   ownParticipant: {
     type: 'participant',
@@ -75,6 +76,12 @@ const sessionsService = {
   getBatchListenerStatus: jest.fn(async (ids: string[]) => ids),
   getSessionEventStream: jest.fn(() => of({ data: '{}' })),
   getProjectEventStream: jest.fn(() => of({ data: '{}' })),
+  getMonitoringLogs: jest.fn(async (sessionId: string) => ({
+    logs: [],
+    total: 0,
+    sessionId,
+  })),
+  getMonitoringStatus: ok(),
 };
 
 const prisma = {
@@ -237,5 +244,46 @@ describe('session routes check project membership (HTTP)', () => {
     expect(sessionsService.getBatchListenerStatus).toHaveBeenLastCalledWith([
       SESSION,
     ]);
+  });
+
+  // #268: the recorder logs and status are not for every signed-in user.
+  describe('monitoring routes', () => {
+    const logs = `/monitoring/logs?sessionId=${SESSION}`;
+    const get = (user: string, path: string) =>
+      fetch(`${url}${path}`, { headers: { 'x-test-user': user } });
+
+    it("gives a member their session's logs", async () => {
+      const res = await get('member', logs);
+      expect(res.status).toBe(200);
+      expect(sessionsService.getMonitoringLogs).toHaveBeenCalledWith(SESSION);
+    });
+
+    it.each(['outsider', 'ownParticipant', 'systemAdmin'])(
+      'refuses %s on a session outside their projects, reading nothing',
+      async (user) => {
+        const res = await get(user, logs);
+        expect(res.status).toBe(404);
+        expect(sessionsService.getMonitoringLogs).not.toHaveBeenCalled();
+      },
+    );
+
+    it('requires a sessionId, so no one reads the whole buffer', async () => {
+      for (const user of ['member', 'systemAdmin']) {
+        const res = await get(user, '/monitoring/logs');
+        expect(res.status).toBe(400);
+      }
+      expect(sessionsService.getMonitoringLogs).not.toHaveBeenCalled();
+    });
+
+    it('gives the status to system admins only', async () => {
+      for (const user of ['member', 'outsider', 'ownParticipant']) {
+        const res = await get(user, '/monitoring/status');
+        expect(res.status).toBe(403);
+      }
+      expect(sessionsService.getMonitoringStatus).not.toHaveBeenCalled();
+      const res = await get('systemAdmin', '/monitoring/status');
+      expect(res.status).toBe(200);
+      expect(sessionsService.getMonitoringStatus).toHaveBeenCalledTimes(1);
+    });
   });
 });

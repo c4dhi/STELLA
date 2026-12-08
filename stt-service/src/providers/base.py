@@ -40,6 +40,29 @@ class STTSession(ABC):
         """
         return None
 
+    def finalize(self) -> List[stt_pb2.TranscriptEvent]:
+        """Resolve the utterance in progress because the audio stream ended.
+
+        Called once, after the request iterator completes and before
+        :meth:`close`. The agent ends the iterator when its audio source stops
+        (a hang-up, or the agent shutting down), so whatever the session still
+        holds for an open utterance has to be emitted here or it is lost.
+
+        Runs off the event loop, like :meth:`process_audio`. The default
+        returns nothing: a session that keeps an utterance open across chunks
+        overrides this.
+        """
+        return []
+
+    def close(self) -> None:
+        """Release resources held by the session (no-op by default).
+
+        Called once, when the stream is over, whether it ended cleanly, failed
+        or was cancelled. Sessions that hold a connection or a thread override
+        this.
+        """
+        return None
+
 
 class STTProvider(ABC):
     """Abstract base class for STT providers.
@@ -47,6 +70,14 @@ class STTProvider(ABC):
     All STT providers must implement this interface to ensure consistent
     behavior across different engines (Sherpa-ONNX, faster-whisper, etc.).
     """
+
+    #: Whether the server keeps this provider warm. Only when True does the
+    #: server start the provider's keep-alive and pass a Warmup RPC on to it;
+    #: otherwise the Warmup RPC succeeds without touching the provider. The
+    #: local engines lose their warm caches when idle and keep the default.
+    #: A cloud provider sets False: it has nothing local to warm, and every
+    #: warm-up would be a request its operator pays for.
+    keep_warm: bool = True
 
     @property
     @abstractmethod

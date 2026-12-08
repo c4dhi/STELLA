@@ -5,6 +5,7 @@ import { Globe, Users, Settings } from 'lucide-react'
 import { apiClient } from '../services/ApiClient'
 import { useThemeStore } from '../store/themeStore'
 import { useToastStore } from '../store/toastStore'
+import { useAuthStore } from '../store/authStore'
 import ProjectModal from '../components/modals/ProjectModal'
 import ShareProjectModal from '../components/modals/ShareProjectModal'
 import DeleteProjectModal from '../components/modals/DeleteProjectModal'
@@ -15,7 +16,11 @@ export default function ProjectsDashboard() {
   const navigate = useNavigate()
   const { resolvedTheme, initializeTheme } = useThemeStore()
   const { addToast } = useToastStore()
+  const { user } = useAuthStore()
   const isDark = resolvedTheme === 'dark'
+  // Only the owner or a system admin can delete a project (#267); the server refuses anyone else.
+  const canDelete = (project: ProjectWithCounts) =>
+    (project.isOwner ?? false) || (user?.isSystemAdmin ?? false)
 
   const [projects, setProjects] = useState<ProjectWithCounts[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -280,6 +285,7 @@ export default function ProjectsDashboard() {
                   >
                     <Settings className="w-4 h-4" />
                   </button>
+                  {canDelete(project) && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation()
@@ -296,6 +302,7 @@ export default function ProjectsDashboard() {
                       <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
                     </svg>
                   </button>
+                  )}
                 </div>
               </motion.div>
             ))}

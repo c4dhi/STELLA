@@ -4,6 +4,7 @@ import { UserMessagesService } from '../../user-messages/user-messages.service.j
 import { QueryMessagesDto } from '../../user-messages/dto/user-message.dto.js';
 import {
   McpToolProvider,
+  DELETES,
   READ_ONLY,
   UPDATES,
   defineTool,
@@ -12,7 +13,7 @@ import {
 
 const messageId = idArg('message', 'user_messages_list');
 
-/** The user's own inbox: project invitations and similar notifications. Nothing here deletes. */
+/** The user's own inbox: project invitations and similar notifications. */
 @Injectable()
 export class UserMessagesTools implements McpToolProvider {
   constructor(private readonly userMessages: UserMessagesService) {}
@@ -64,6 +65,20 @@ export class UserMessagesTools implements McpToolProvider {
               messageId,
             )),
           };
+        },
+      }),
+      defineTool({
+        name: 'user_messages_delete',
+        title: 'Delete an inbox message',
+        description:
+          "Delete one of the caller's own inbox messages. Deleting a project invitation's message does not " +
+          'answer the invitation: use project_invitations_accept or project_invitations_decline for that.',
+        scope: 'mcp:delete',
+        input: { messageId },
+        annotations: DELETES,
+        handler: async ({ messageId }, ctx) => {
+          await this.userMessages.deleteMessage(ctx.auth.user.userId, messageId);
+          return { deleted: true, id: messageId };
         },
       }),
     ];

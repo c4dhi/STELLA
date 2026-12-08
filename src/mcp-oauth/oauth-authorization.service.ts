@@ -19,7 +19,9 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PlatformSettingsService } from '../platform-settings/platform-settings.service.js';
 import {
+  type AccessLevel,
   generateSecret,
+  scopesForAccess,
   hashSecret,
 } from '../access-tokens/access-token.util.js';
 import {
@@ -31,7 +33,7 @@ import {
 import { McpOAuthUrls } from './mcp-oauth.urls.js';
 import { OAuthTokensService } from './oauth-tokens.service.js';
 
-export type ConsentAccess = 'read' | 'read_write';
+export type ConsentAccess = AccessLevel;
 
 /** What the consent page shows about a pending sign-in. */
 export interface AuthorizationRequestView {
@@ -49,9 +51,6 @@ export interface AuthorizationRequestView {
   requestedScopes: string[];
   expiresAt: string;
 }
-
-const scopesFor = (access: ConsentAccess): string[] =>
-  access === 'read' ? ['mcp:read'] : ['mcp:read', 'mcp:write'];
 
 /**
  * The authorization-code half of MCP sign-in: /authorize parks a request,
@@ -126,7 +125,7 @@ export class OAuthAuthorizationService {
     access: ConsentAccess,
   ): Promise<{ redirectUrl: string }> {
     const request = await this.pendingRequest(requestId);
-    const approvedScopes = scopesFor(access).filter((s) =>
+    const approvedScopes = scopesForAccess(access).filter((s) =>
       request.scopes.includes(s),
     );
     if (approvedScopes.length === 0)

@@ -34,6 +34,7 @@ model User {
   personalAccessTokens       PersonalAccessToken[] // Tokens AI clients use to reach /mcp as this user
   oauthGrants                OAuthGrant[] // Apps (Claude, ChatGPT…) connected to this account over MCP sign-in
   connectors                 Connector[] // Outside MCP servers this user's agents may call (STELLA as client)
+  secretRequests             SecretRequest[] // Links for entering secrets outside an MCP chat (#1078)
 }
 
 enum MemberRole {
@@ -82,7 +83,7 @@ model Project {
   publicVisualizerType            String?
   publicVisualizerLocked          Boolean    @default(false)
   publicMaxSessionDurationSeconds Int? // null = no limit (default). Max 7200 (2h).
-  publicWelcomeMessage            String? @db.Text // Shown to every public-link participant before the session (#213). Max 500.
+  publicWelcomeMessage            String?    @db.Text // Shown to every public-link participant before the session (#213). Max 500.
   publicExpiresAt                 DateTime?
   publicEnabled                   Boolean    @default(true)
 
@@ -131,7 +132,7 @@ model Session {
   recorderShouldJoin  Boolean   @default(false) // True when recorder should be in room
 
   // Agent pausing: on-demand spawning for resource optimization
-  agentSpawnMode                String @default("immediate") // 'immediate' | 'on_demand'
+  agentSpawnMode                String    @default("immediate") // 'immediate' | 'on_demand'
   lastAgentConfig               Json? // Stored config for respawning paused agents
   agentInactivityTimeoutMinutes Int? // Inherited from project at creation
   closeWhenEmpty                Boolean? // null = as the project's closeSessionWhenEmpty (#162)
@@ -296,6 +297,7 @@ model AgentType {
   agents              AgentInstance[]
   buildLogs           AgentBuildLog[]
   envVarTemplates     EnvVarTemplate[] // Env var templates scoped to this agent type
+  secretRequests      SecretRequest[] // Deploy overrides requested for this agent type (#1078)
   publicProjects      Project[]            @relation(name: "publicProjects")
   agentConfigurations AgentConfiguration[] // Pipeline configurations for this agent type
 
@@ -395,14 +397,14 @@ model Invitation {
   maxSessionDurationSeconds Int?
 
   // Status tracking
-  status     InvitationStatus @default(PENDING)
+  status                 InvitationStatus  @default(PENDING)
   // Set when an automatic session close revoked this invitation: the status
   // it had, given back when the session reopens (#170). Null for invitations
   // revoked by hand or by a manual close, which stay revoked.
   statusBeforeAutoRevoke InvitationStatus?
-  createdAt  DateTime         @default(now())
-  expiresAt  DateTime? // Organizer-configured expiration (null = indefinite)
-  acceptedAt DateTime? // When participant accepted and joined
+  createdAt              DateTime          @default(now())
+  expiresAt              DateTime? // Organizer-configured expiration (null = indefinite)
+  acceptedAt             DateTime? // When participant accepted and joined
 
   // Link to created participant (set when invitation is accepted)
   participantId String?      @unique
@@ -513,6 +515,8 @@ model EnvVarTemplate {
   // Agents using this template
   agents AgentInstance[]
 
+  secretRequests SecretRequest[]
+
   // When the template was last saved through the typed settings form (#585).
   // Null for templates written before it: the UI asks for them to be checked,
   // since a key/value pair saved then may not fit its setting's type.
@@ -533,6 +537,7 @@ model EnvVarTemplate {
 enum UserMessageType {
   PROJECT_INVITATION // Invitation to collaborate on a project
   AGENT_BUILD_FAILED // An uploaded agent's Docker build failed
+  SECRETS_SET // Secrets were entered through a secret request link (#1078)
   // Future: SYSTEM_ANNOUNCEMENT, PROJECT_UPDATE, etc.
 }
 
@@ -991,8 +996,9 @@ model Connector {
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
 
-  auditLogs ConnectorAuditLog[]
-  shares    ConnectorProjectShare[]
+  auditLogs      ConnectorAuditLog[]
+  shares         ConnectorProjectShare[]
+  secretRequests SecretRequest[]
 
   @@unique([userId, handle])
   @@index([userId])
@@ -1049,4 +1055,62 @@ model ConnectorAuditLog {
   @@index([connectorId, createdAt])
   @@index([userId, createdAt])
   @@index([createdAt])
+}
+
+// ============================================================================
+// Secret requests (#1078)
+// ============================================================================
+
+// What a secret request fills.
+enum SecretRequestKind {
+  TEMPLATE_KEYS // Keys of an env var template
+  CONNECTOR_TOKEN // A connector's bearer token
+  DEPLOY_OVERRIDE // Env var overrides for one agents_deploy, held until it uses them
+}
+
+// A one-time link through which the owner enters secrets in STELLA instead of
+// an MCP chat: in the browser (logged in, owner only) or by uploading a .env
+// file to the link. Only the hash of the link's token is stored. The row is
+// also the audit record: when it was opened and filled, how, from where, and
+// which keys were set. Values are never stored here except a deploy
+// override's, encrypted, until the deploy takes them.
+model SecretRequest {
+  id        String            @id @default(uuid())
+  userId    String
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String            @unique
+  kind      SecretRequestKind
+
+  envVarTemplateId String?
+  envVarTemplate   EnvVarTemplate? @relation(fields: [envVarTemplateId], references: [id], onDelete: Cascade)
+  connectorId      String?
+  connector        Connector?      @relation(fields: [connectorId], references: [id], onDelete: Cascade)
+  agentTypeId      String?
+  agentType        AgentType?      @relation(fields: [agentTypeId], references: [id], onDelete: Cascade)
+
+  // The keys the link may fill (a connector's single token is "token").
+  keys        String[]
+  expiresAt   DateTime
+  // Set when a newer link for the same target replaced this one.
+  cancelledAt DateTime?
+
+  openedAt        DateTime?
+  filledAt        DateTime?
+  // "browser" or "upload"
+  filledVia       String?
+  filledIp        String?
+  filledUserAgent String?
+  keysSet         String[]  @default([])
+
+  // DEPLOY_OVERRIDE only: AES-256-GCM via EncryptionService, cleared once used.
+  valuesEncrypted   String?   @db.Text
+  consumedAt        DateTime?
+  consumedByAgentId String?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([envVarTemplateId])
+  @@index([connectorId])
+  @@index([agentTypeId])
 }

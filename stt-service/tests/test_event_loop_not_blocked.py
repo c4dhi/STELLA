@@ -53,6 +53,12 @@ class _FakeSession:
     def set_language_hint(self, _lang):
         pass
 
+    def finalize(self):
+        return []
+
+    def close(self):
+        pass
+
     def process_audio(self, audio, sample_rate=16000):
         self.calls.append(threading.current_thread() is threading.main_thread())
         return [stt_pb2.TranscriptEvent()]

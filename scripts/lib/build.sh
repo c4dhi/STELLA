@@ -81,13 +81,13 @@ setup_buildkit() {
 # Env vars that actually reach a service's build as --build-arg. Only these
 # belong in that service's rebuild checksum. See calculate_service_checksum.
 #
-# Derived from build_images(): stt/tts take ENABLE_GPU (and tts also
-# TTS_PROVIDER). Everything else takes no env-derived build arg at all --
+# Derived from build_images(): stt/tts take ENABLE_GPU and their own provider
+# (STT_PROVIDER, TTS_PROVIDER). Everything else takes no env-derived build arg at all --
 # session-management-server's only arg is PRISMA_SCHEMA_CHECKSUM (hashed from
 # the schema file) and frontend-ui's APP_VERSION comes from package.json.
 service_build_env_keys() {
     case "$1" in
-        stt-service)               echo "ENABLE_GPU" ;;
+        stt-service)               echo "ENABLE_GPU STT_PROVIDER" ;;
         tts-service)               echo "ENABLE_GPU TTS_PROVIDER" ;;
         *)                         echo "" ;;
     esac
@@ -1402,7 +1402,10 @@ build_images() {
 
     # Core services
     start_parallel_build "session-management-server" "session-management-server:${IMAGE_TAG}" "." "$session_args"
-    start_parallel_build "stt-service" "stt-service:${IMAGE_TAG}" "./stt-service" "$gpu_args"
+    # STT_PROVIDER=azure adds the Azure Speech SDK to the image; every other
+    # value builds the image as before.
+    local stt_args="$gpu_args --build-arg STT_PROVIDER=${STT_PROVIDER:-sherpa}"
+    start_parallel_build "stt-service" "stt-service:${IMAGE_TAG}" "./stt-service" "$stt_args"
     # The tts-service image is single-provider. TTS_PROVIDER picks which
     # provider's deps the build installs; every other provider's import
     # guard then reports is_available=False at runtime. Keeps the image
