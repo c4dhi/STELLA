@@ -108,6 +108,11 @@ get_var_metadata() {
         # Must stay in step with stt_server.py's KNOWN_PROVIDERS: an
         # STT_PROVIDER outside that set is fatal at pod start, not a fallback.
         STT_PROVIDER)          echo "stt|select|optional|sherpa|whisper|Speech-to-text engine|sherpa,whisper,azure|" ;;
+        # Azure recognises one locale at a time and cannot detect the language,
+        # so a session deployed with "Auto" (no declared language) needs this.
+        # Asked and required only when STT_PROVIDER=azure; see
+        # should_skip_wizard_var and is_var_required_by_selection.
+        AZURE_STT_LOCALE)      echo "stt|text|optional|de-CH|de-CH|Azure locale for sessions deployed with language Auto, e.g. de-CH. A language chosen in the deploy dialog or declared by the plan always wins||" ;;
         WHISPER_MODEL)         echo "stt|select|optional|base.en|large-v3|Whisper model size|tiny.en,base.en,small.en,medium.en,tiny,base,small,medium,large-v3|" ;;
         WHISPER_DEVICE)        echo "stt|select|optional|cpu|cuda|Whisper compute device|cpu,cuda|" ;;
         WHISPER_COMPUTE_TYPE)  echo "stt|select|optional|int8|float16|Whisper precision|int8,float16,float32|" ;;
@@ -196,6 +201,7 @@ ALL_VARIABLES=(
     "OPENAI_PLAN_GENERATOR_API_KEY"
     "ELEVENLABS_API_KEY"
     "STT_PROVIDER"
+    "AZURE_STT_LOCALE"
     "WHISPER_MODEL"
     "WHISPER_DEVICE"
     "WHISPER_COMPUTE_TYPE"
@@ -365,6 +371,10 @@ should_skip_wizard_var() {
         AZURE_SPEECH_KEY|AZURE_SPEECH_REGION)
             [[ "$tts_provider" != "azure" && "$stt_provider" != "azure" ]] && return 0
             ;;
+        # Recognition only: synthesis takes its language from each request.
+        AZURE_STT_LOCALE)
+            [[ "$stt_provider" != "azure" ]] && return 0
+            ;;
     esac
     return 1
 }
@@ -382,6 +392,11 @@ is_var_required_by_selection() {
     case "$var_name" in
         AZURE_SPEECH_KEY|AZURE_SPEECH_REGION)
             [[ "$tts_provider" == "azure" || "$stt_provider" == "azure" ]] && return 0
+            ;;
+        # Without it every session deployed with "Auto", the deploy dialog's
+        # default, fails at its first utterance.
+        AZURE_STT_LOCALE)
+            [[ "$stt_provider" == "azure" ]] && return 0
             ;;
     esac
     return 1

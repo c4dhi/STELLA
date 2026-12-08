@@ -64,6 +64,12 @@ validate_configuration() {
         [[ -z "${AZURE_SPEECH_KEY:-}" ]] && errors+=("AZURE_SPEECH_KEY (required when STT_PROVIDER or TTS_PROVIDER is azure)")
         [[ -z "${AZURE_SPEECH_REGION:-}" ]] && errors+=("AZURE_SPEECH_REGION (required when STT_PROVIDER or TTS_PROVIDER is azure)")
     fi
+    # Azure recognises one locale at a time and cannot detect the language. A
+    # session deployed with "Auto", the deploy dialog's default, declares none,
+    # and without a fallback locale its stream fails at the first utterance.
+    if [[ "$stt_provider" == "azure" && -z "${AZURE_STT_LOCALE:-}" ]]; then
+        errors+=("AZURE_STT_LOCALE (required when STT_PROVIDER is azure: the locale for sessions deployed with language Auto, e.g. de-CH)")
+    fi
 
     # Encryption key validation (required in production, recommended in local)
     if [[ -z "${ENV_VAR_ENCRYPTION_KEY:-}" ]]; then

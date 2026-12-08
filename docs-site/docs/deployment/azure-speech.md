@@ -26,9 +26,10 @@ There is no shared key and no default region. Azure runs on **your own** Speech 
    TTS_PROVIDER=azure
    AZURE_SPEECH_KEY=<the key of your Speech resource>
    AZURE_SPEECH_REGION=westeurope
+   AZURE_STT_LOCALE=de-CH
    ```
 
-   The setup wizard asks for both fields as soon as either provider is `azure`, and does not accept an empty answer.
+   The setup wizard asks for both credentials as soon as either provider is `azure`, and does not accept an empty answer. With `STT_PROVIDER=azure` it also asks for `AZURE_STT_LOCALE`, the locale of sessions deployed with language "Auto" (see [Language](#language)).
 3. Deploy as usual with `./scripts/start-k8s.sh`. The images are rebuilt for the new providers.
 
 Both credentials are required and have no default. If one is missing, the deployment is refused before anything is applied, and the message names the missing variable. The key is stored in the `stella-ai-secrets` Secret (`azure-speech-key`), the region in the ConfigMap.
@@ -73,8 +74,10 @@ Azure recognises **one locale at a time**, and the STT service is shared by agen
   ```
 
   A declared language the map does not list fails that session's stream, with a message that names the language.
-- **A session without a declared language** ("Auto" in the deploy dialog and a plan without `language`) is recognised in `AZURE_STT_LOCALE`, which takes exactly one locale, for example `en-US`. It never overrides a declared language.
-- **With neither**, the stream fails at the participant's first utterance, and the message names both ways out.
+- **A session without a declared language** ("Auto" in the deploy dialog, which is its default, and a plan without `language`) is recognised in `AZURE_STT_LOCALE`, which takes exactly one locale, for example `de-CH`. It never overrides a declared language. Because "Auto" is the default, `AZURE_STT_LOCALE` is **required** with `STT_PROVIDER=azure`: the setup wizard asks for it (suggesting `de-CH`), and the deployment is refused without it.
+- **With neither**, which only happens when the service runs outside `start-k8s.sh`, the stream fails at the participant's first utterance, and the message names both ways out.
+
+With "Auto", everyone in that session is recognised in the one fallback locale: a participant who speaks another language is transcribed as if they spoke the fallback language. To serve several languages, choose the language in the deploy dialog or in the plan.
 
 Every final transcript reports the language it was recognised in.
 
@@ -87,7 +90,7 @@ Azure can identify the language among up to four candidates, and STELLA does not
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AZURE_SPEECH_LOCALE_MAP` | `de=de-DE,en=en-US,fr=fr-FR,it=it-IT` | Recognition locale per declared language |
-| `AZURE_STT_LOCALE` | (empty) | The one locale for sessions that declare no language. Empty: such a session's stream fails |
+| `AZURE_STT_LOCALE` | (none; the wizard suggests `de-CH`) | **Required with `STT_PROVIDER=azure`.** The one locale for sessions that declare no language ("Auto") |
 | `AZURE_STT_FLUSH_BUDGET_MS` | `300` | How long the end of a turn waits for Azure's final transcript before it settles for the latest interim one |
 | `AZURE_STT_CONFIDENCE_FLOOR` | `0.30` | A final transcript below this confidence, of which nothing was shown yet, is dropped as noise |
 | `AZURE_STT_PROFANITY` | `raw` | `raw`, `masked` or `removed` |

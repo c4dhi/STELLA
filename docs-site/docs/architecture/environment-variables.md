@@ -147,7 +147,7 @@ These settings only apply when `STT_PROVIDER=azure`. See [Azure AI Speech](../de
 | `AZURE_SPEECH_KEY` | **Yes** | - | Key of your own Azure AI Speech resource. Shared with `TTS_PROVIDER=azure` |
 | `AZURE_SPEECH_REGION` | **Yes** | - | Azure region of that resource, e.g. `westeurope`. Shared with `TTS_PROVIDER=azure` |
 | `AZURE_SPEECH_LOCALE_MAP` | No | `de=de-DE,en=en-US,fr=fr-FR,it=it-IT` | Recognition locale per language an agent declares for its session |
-| `AZURE_STT_LOCALE` | No | (empty) | The one locale for sessions that declare no language. Empty: such a session's stream fails |
+| `AZURE_STT_LOCALE` | **Yes** | (none; the wizard suggests `de-CH`) | The one locale for sessions that declare no language ("Auto" in the deploy dialog). Azure cannot detect the language, so the deployment is refused without it |
 | `AZURE_STT_FLUSH_BUDGET_MS` | No | `300` | How long the end of a turn waits for Azure's final transcript (ms) |
 | `AZURE_STT_CONFIDENCE_FLOOR` | No | `0.30` | A final transcript below this, of which nothing was shown yet, is dropped as noise |
 | `AZURE_STT_PROFANITY` | No | `raw` | `raw`, `masked` or `removed` |
