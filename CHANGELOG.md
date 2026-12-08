@@ -7,13 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-09
+
+Our first outside contribution: Valico AG contributed Azure AI Speech, so STELLA
+can now recognise and speak through Azure instead of a local engine, which needs
+no graphics card. A speech setting STELLA can't serve now stops the deploy
+instead of quietly falling back. MCP clients can now do nearly everything the
+app does: deploy with a voice and language, set up a public agent, tidy up,
+try a connector's tools, read monitoring and admin figures, and set the default playback. Secrets no
+longer pass through an AI chat, and deleting needs its own permission. Only a
+project's owner can delete it, and production comes back by itself after a
+reboot. The Agent SDK is unchanged (0.12.0).
+
 ### Upgrade notes
 
+- **Back up the database before you upgrade.** The deploy applies one migration on its own: a new `SecretRequest` table and a new inbox message type (#1078)
+- **MCP clients can no longer send secrets in a call.** `env_var_templates_create`/`_update`, `connectors_create`/`_update` and a deploy override refuse secret values and hand back a one-time secret request link instead. An assistant or script that sent API keys or connector tokens in the call has to use the link (#1078)
+- **Existing MCP tokens and connected apps can no longer delete.** Deleting needs the new `mcp:delete` scope. To let a client delete, create a new personal access token with **Read, write and delete**, or reconnect the app and pick it ([#1048](https://github.com/c4dhi/STELLA/issues/1048))
+- **A server deploy installs the port-forwards as system services.** They start on boot and restart themselves. Set `STELLA_ALERT_WEBHOOK_URL` to get an alert in a chat channel when the site stays down (#1147)
 - **A speech provider setting STELLA can't serve now stops the deploy.** An unknown `STT_PROVIDER` or `TTS_PROVIDER` (including `elevenlabs`, which was never implemented) used to run sherpa or Piper and report healthy; now `validation.sh` refuses it and the service exits with the reason. A deployment with valid providers sees no change (#1101)
 
 ### Added
 
-- **An AI client can now set up the whole public agent over MCP.** `projects_public_update` takes the single plan (`planTemplateId`), the public agent's own env vars (`envVars`, `removeEnvVarKeys`) and when the link expires (`expiresAt`), and `agentConfigurationId` now also stores that configuration's pipeline settings, as the web setup does. Env var values are write-only: no tool returns them and the MCP audit log redacts them. Values still pass through the chat, as with `env_var_templates_update`, until #1078 settles another way in.
+- **An AI client can now set up the whole public agent over MCP.** `projects_public_update` takes the single plan (`planTemplateId`), the public agent's own env vars (`envVars`, `removeEnvVarKeys`) and when the link expires (`expiresAt`), and `agentConfigurationId` now also stores that configuration's pipeline settings, as the web setup does. Env var values are write-only: no tool returns them and the MCP audit log redacts them. It is the one MCP tool that still takes env var values in the call; every other way in uses a secret request link (see Changed).
 - **An AI client can pick an agent's voice and language for one deploy.** `agents_deploy` takes `envVars` with the everyday settings the agent type declares, such as `TTS_VOICE` and `STELLA_LANGUAGE`, and refuses secrets, required variables and undeclared names, which still go in an env var template. The new `tts_voices_list` lists the voices and languages the TTS provider offers.
 - **An AI client can now tidy up over MCP what the app lets the user tidy up.**
   It can delete the user's own connectors and inbox messages, delete
@@ -34,12 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `platform_settings_update` now also takes `ttsPlayback` (`auto`, `stream`,
   `sentence`, or `null` to clear it), as the Platform Defaults page does. The
   MCP switch itself stays in the app.
-- **MCP: `sessions_update` can set `closeWhenEmpty`, and `session_transcript_get` gets the same filters as the session page.** `includeMetadata`, `includeDeliverables`, `mode` and `types` now match the REST transcript route's filters and defaults (`includeDebug` stays as a legacy alias for `mode=full`). New `session_transcript_types_get` tool lists a session's transcript message types with counts, to pass to `types` ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
-- **Azure AI Speech for speech recognition and synthesis**, proposed by Valico AG. Set `STT_PROVIDER=azure` and/or `TTS_PROVIDER=azure` and give your own Speech resource's `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`; nothing falls back to a local engine. Turn-taking stays local (Silero VAD), Azure only transcribes. Synthesis streams 24 kHz audio with a voice per language and gender; the German female default is Seraphina. The Speech SDK is proprietary and is only installed into images built with `--build-arg STT_PROVIDER=azure` / `TTS_PROVIDER=azure`; the default images don't contain it. See [Azure AI Speech](https://c4dhi.github.io/STELLA/docs/deployment/azure-speech) (#1101)
 - **An AI client can try a connector's tool and read its call log.** Over
   MCP, `connector_tools_call` runs one tool of the user's own connector, as
   the connector page's "Try it" does, and `connector_calls_list` shows the
-  connector's recent calls. Neither returns the stored token.
+  connector's recent calls. Neither returns the stored token ([#1082](https://github.com/c4dhi/STELLA/issues/1082))
+- **MCP: `sessions_update` can set `closeWhenEmpty`, and `session_transcript_get` gets the same filters as the session page.** `includeMetadata`, `includeDeliverables`, `mode` and `types` now match the REST transcript route's filters and defaults (`includeDebug` stays as a legacy alias for `mode=full`). New `session_transcript_types_get` tool lists a session's transcript message types with counts, to pass to `types` ([#1080](https://github.com/c4dhi/STELLA/issues/1080))
+- **Azure AI Speech for speech recognition and synthesis**, contributed by Valico AG. Set `STT_PROVIDER=azure` and/or `TTS_PROVIDER=azure` and give your own Speech resource's `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`; nothing falls back to a local engine. Turn-taking stays local (Silero VAD), Azure only transcribes. Synthesis streams 24 kHz audio with a voice per language and gender; the German female default is Seraphina. The Speech SDK is proprietary and is only installed into images built with `--build-arg STT_PROVIDER=azure` / `TTS_PROVIDER=azure`; the default images don't contain it. See [Azure AI Speech](https://c4dhi.github.io/STELLA/docs/deployment/azure-speech) (#1101)
 
 ### Changed
 
