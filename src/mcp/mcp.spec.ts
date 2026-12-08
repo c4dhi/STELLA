@@ -685,6 +685,27 @@ function setup() {
     test: jest.fn(async () => ({ ok: true, connector: connectorRow })),
     setShares: jest.fn(async () => connectorRow),
     remove: jest.fn(async () => ({ deleted: true as const })),
+    callTool: jest.fn(async (id: string) => {
+      if (id === 'c-other') throw new NotFoundException('Connector not found');
+      return {
+        ok: true,
+        isError: false,
+        content: [{ type: 'text', text: 'hello' }],
+        durationMs: 12,
+      };
+    }),
+    recentCalls: jest.fn(async () => [
+      {
+        id: 'call1',
+        operation: 'tools/call',
+        tool: 'echo',
+        success: true,
+        errorCode: null,
+        durationMs: 12,
+        createdAt: new Date('2026-12-03T00:00:00Z'),
+        agentName: null,
+      },
+    ]),
   };
   // Settings the fake agent type declares with a non-secret type; every other
   // key is a secret, as secretKeys in env-var-settings.ts decides.
@@ -2178,6 +2199,17 @@ describe('summarizeToolArgs', () => {
     });
     expect(summary.name).toBe('Keys');
     expect(summary.variables).toBe('[redacted]');
+  });
+
+  it("redacts connector_tools_call's arguments whole, whatever their keys (#234)", () => {
+    const summary = summarizeToolArgs({
+      connectorId: 'c1',
+      tool: 'search',
+      arguments: { query: 'patient Jane Doe, born 1950', url: 'https://x.test/?k=v' },
+    });
+    expect(summary.connectorId).toBe('c1');
+    expect(summary.tool).toBe('search');
+    expect(summary.arguments).toBe('[redacted]');
   });
 
   it('redacts an envVars object whole, as projects_public_update sends it (#229)', () => {
@@ -4164,6 +4196,62 @@ describe('MCP admin tools (system admins only)', () => {
       id: 'cap2',
       maxSessions: 42,
     });
+  });
+});
+
+describe('MCP connector call tools (#234)', () => {
+  it('lists the call with write only and the call log with read', () => {
+    const { factory, tool } = setup();
+    expect(factory.toolNamesFor(READ)).not.toContain('connector_tools_call');
+    expect(factory.toolNamesFor(READ_WRITE)).toContain('connector_tools_call');
+    expect(factory.toolNamesFor(READ)).toContain('connector_calls_list');
+    expect(tool('connector_tools_call').annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: true,
+    });
+  });
+
+  it("calls a tool as the caller, through the REST DTO, and audits the call", async () => {
+    const { factory, tool, connectors, audit } = setup();
+    const result: any = await factory.run(
+      tool('connector_tools_call'),
+      { connectorId: 'c1', tool: 'echo', arguments: { text: 'hello' } },
+      READ_WRITE,
+    );
+    expect(result.isError).toBeFalsy();
+    expect(connectors.callTool).toHaveBeenCalledWith('c1', 'u1', 'echo', {
+      text: 'hello',
+    });
+    expect(result.structuredContent).toMatchObject({ ok: true, durationMs: 12 });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: 'connector_tools_call', success: true }),
+    );
+  });
+
+  it("refuses another user's connector the way the service does", async () => {
+    const { factory, tool } = setup();
+    const result: any = await factory.run(
+      tool('connector_tools_call'),
+      { connectorId: 'c-other', tool: 'echo' },
+      READ_WRITE,
+    );
+    expect(parse(result).error.status).toBe(404);
+  });
+
+  it('lists recent calls as { items }, passing the limit, with no arguments in them', async () => {
+    const { factory, tool, connectors } = setup();
+    const result: any = await factory.run(
+      tool('connector_calls_list'),
+      { connectorId: 'c1', limit: 5 },
+      READ,
+    );
+    expect(connectors.recentCalls).toHaveBeenCalledWith('c1', 'u1', 5);
+    expect(result.structuredContent.items[0]).toMatchObject({
+      tool: 'echo',
+      success: true,
+    });
+    expect(result.structuredContent.items[0]).not.toHaveProperty('args');
   });
 });
 

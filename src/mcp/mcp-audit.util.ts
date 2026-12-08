@@ -1,10 +1,11 @@
 const SECRET_KEY =
   /pass(word)?|secret|token|api[-_]?key|authorization|credential/i;
-// Holds arbitrary secret values keyed by variable name (env var template
-// create/update, projects_public_update's envVars), so a key like DATABASE_URL
-// wouldn't itself match SECRET_KEY above even though its value is one.
-// Redacted whole, not key by key.
-const SECRET_BLOB_KEY = /^(variables|envVars)$/i;
+// Objects whose keys say nothing about their values, redacted whole rather
+// than key by key: env var template variables and projects_public_update's
+// envVars (a key like DATABASE_URL wouldn't match SECRET_KEY above), and
+// connector_tools_call's arguments for an outside tool, which can carry
+// personal data or credentials under ordinary names like query or body (#234).
+const SECRET_BLOB_KEY = /^(variables|envVars|arguments)$/i;
 // Ids that only look secret by name: a secret request's id points at a link
 // and holds no value, and the audit needs it to tie a deploy to its override.
 const NOT_SECRET_KEY = /^secretRequestId$/;
