@@ -13,7 +13,7 @@ import re
 
 import pytest
 
-FEMALE = {"de": "de-DE-KatjaNeural", "en": "en-US-JennyNeural",
+FEMALE = {"de": "de-DE-SeraphinaMultilingualNeural", "en": "en-US-JennyNeural",
           "fr": "fr-FR-DeniseNeural", "it": "it-IT-ElsaNeural"}
 MALE = {"de": "de-DE-ConradNeural", "en": "en-US-GuyNeural",
         "fr": "fr-FR-HenriNeural", "it": "it-IT-DiegoNeural"}
@@ -374,11 +374,11 @@ def test_capabilities_report_four_languages_and_eight_voices(make_provider):
 
 def test_capabilities_format_display_names(make_provider):
     by_id = {v.id: v for v in make_provider().get_capabilities().voices}
-    assert by_id["de-DE-KatjaNeural"].display_name == "Katja (de-DE, female)"
+    assert by_id["de-DE-SeraphinaMultilingualNeural"].display_name == "SeraphinaMultilingual (de-DE, female)"
     assert by_id["de-DE-ConradNeural"].display_name == "Conrad (de-DE, male)"
     assert by_id["it-IT-DiegoNeural"].display_name == "Diego (it-IT, male)"
-    assert by_id["de-DE-KatjaNeural"].languages == ["de"]
-    assert by_id["de-DE-KatjaNeural"].default_language == "de"
+    assert by_id["de-DE-SeraphinaMultilingualNeural"].languages == ["de"]
+    assert by_id["de-DE-SeraphinaMultilingualNeural"].default_language == "de"
 
 
 def test_capabilities_dedupe_a_voice_listed_in_both_gender_maps(make_provider):

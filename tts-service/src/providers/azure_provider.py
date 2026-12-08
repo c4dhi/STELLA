@@ -169,7 +169,7 @@ class AzureTTSProvider(TTSProvider):
 
     # Defaults mirror .env.example, so a missing variable behaves like the
     # documented configuration and not like an empty map.
-    DEFAULT_VOICES_FEMALE = ('de=de-DE-KatjaNeural,en=en-US-JennyNeural,'
+    DEFAULT_VOICES_FEMALE = ('de=de-DE-SeraphinaMultilingualNeural,en=en-US-JennyNeural,'
                              'fr=fr-FR-DeniseNeural,it=it-IT-ElsaNeural')
     DEFAULT_VOICES_MALE = ('de=de-DE-ConradNeural,en=en-US-GuyNeural,'
                            'fr=fr-FR-HenriNeural,it=it-IT-DiegoNeural')

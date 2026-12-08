@@ -225,7 +225,7 @@ These settings only apply when `TTS_PROVIDER=azure`. See [Azure AI Speech](../de
 | `AZURE_SPEECH_REGION` | **Yes** | - | Azure region of that resource, e.g. `westeurope`. Shared with `STT_PROVIDER=azure` |
 | `AZURE_TTS_LANGUAGE` | No | `en` | Language of a sentence that names none. Needs a voice in the default map |
 | `AZURE_TTS_VOICE_GENDER` | No | `female` | `female` or `male`: which voice map is the default |
-| `AZURE_TTS_VOICE_FEMALE` | No | `de=de-DE-KatjaNeural,en=en-US-JennyNeural,fr=fr-FR-DeniseNeural,it=it-IT-ElsaNeural` | Female voice per language |
+| `AZURE_TTS_VOICE_FEMALE` | No | `de=de-DE-SeraphinaMultilingualNeural,en=en-US-JennyNeural,fr=fr-FR-DeniseNeural,it=it-IT-ElsaNeural` | Female voice per language |
 | `AZURE_TTS_VOICE_MALE` | No | `de=de-DE-ConradNeural,en=en-US-GuyNeural,fr=fr-FR-HenriNeural,it=it-IT-DiegoNeural` | Male voice per language |
 | `AZURE_TTS_MAX_CONCURRENCY` | No | `4` | Sentences that may be synthesised at once |
 

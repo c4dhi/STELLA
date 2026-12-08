@@ -153,7 +153,7 @@ generate_configmap() {
         -e "s|\${AZURE_STT_PROFANITY}|${AZURE_STT_PROFANITY:-raw}|g" \
         -e "s|\${AZURE_TTS_LANGUAGE}|${AZURE_TTS_LANGUAGE:-en}|g" \
         -e "s|\${AZURE_TTS_VOICE_GENDER}|${AZURE_TTS_VOICE_GENDER:-female}|g" \
-        -e "s|\${AZURE_TTS_VOICE_FEMALE}|${AZURE_TTS_VOICE_FEMALE:-de=de-DE-KatjaNeural,en=en-US-JennyNeural,fr=fr-FR-DeniseNeural,it=it-IT-ElsaNeural}|g" \
+        -e "s|\${AZURE_TTS_VOICE_FEMALE}|${AZURE_TTS_VOICE_FEMALE:-de=de-DE-SeraphinaMultilingualNeural,en=en-US-JennyNeural,fr=fr-FR-DeniseNeural,it=it-IT-ElsaNeural}|g" \
         -e "s|\${AZURE_TTS_VOICE_MALE}|${AZURE_TTS_VOICE_MALE:-de=de-DE-ConradNeural,en=en-US-GuyNeural,fr=fr-FR-HenriNeural,it=it-IT-DiegoNeural}|g" \
         -e "s|\${AZURE_TTS_MAX_CONCURRENCY}|${AZURE_TTS_MAX_CONCURRENCY:-4}|g" \
         -e "s|\${WHISPER_MODEL}|${WHISPER_MODEL:-base.en}|g" \

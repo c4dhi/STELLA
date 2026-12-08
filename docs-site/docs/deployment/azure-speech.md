@@ -124,7 +124,7 @@ Voice availability differs by region. The [voice gallery](https://speech.microso
 |----------|---------|-------------|
 | `AZURE_TTS_LANGUAGE` | `en` | Language of a sentence that names none. Needs a voice in the default map |
 | `AZURE_TTS_VOICE_GENDER` | `female` | `female` or `male`: the default voice map |
-| `AZURE_TTS_VOICE_FEMALE` | `de=de-DE-KatjaNeural,en=en-US-JennyNeural,fr=fr-FR-DeniseNeural,it=it-IT-ElsaNeural` | Female voice per language |
+| `AZURE_TTS_VOICE_FEMALE` | `de=de-DE-SeraphinaMultilingualNeural,en=en-US-JennyNeural,fr=fr-FR-DeniseNeural,it=it-IT-ElsaNeural` | Female voice per language |
 | `AZURE_TTS_VOICE_MALE` | `de=de-DE-ConradNeural,en=en-US-GuyNeural,fr=fr-FR-HenriNeural,it=it-IT-DiegoNeural` | Male voice per language |
 | `AZURE_TTS_MAX_CONCURRENCY` | `4` | Sentences that may be synthesised at once. Further ones wait their turn |
 
