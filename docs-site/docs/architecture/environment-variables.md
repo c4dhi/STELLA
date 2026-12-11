@@ -388,7 +388,7 @@ STELLA only changes the participant's screen; what the agent does is up to its o
 
 For a public project, the screen reads the value from the public agent's env var template and env vars before the agent has started, the same way the agent's start will.
 
-For stella-v2 on public links, set `agent` only once the join greeting fires for participants already in the room. Today a plan's join greeting is spoken only to participants who join after the agent. On a public link the agent starts after the participant is already there, so it never greets, and with `agent` the participant waits behind a closed input.
+For stella-v2 on public links, set `agent` only once the join greeting fires for participants already in the room. Today a plan's join greeting is spoken only to participants who join after the agent. On a public link the agent starts after the participant is already there, so it never greets, and with `agent` the participant waits behind a closed input ([#1164](https://github.com/c4dhi/STELLA/issues/1164)).
 
 ### Turn Management
 
