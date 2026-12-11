@@ -29,6 +29,7 @@ reboot. The Agent SDK is unchanged (0.12.0).
 
 ### Added
 
+- **An agent can say that it opens the conversation.** With `conversation.starts: agent` in its `agent.yaml`, the participant's chat asks them to wait and keeps the message box closed until the agent's first message, so nothing typed while the agent loads is lost. An agent that doesn't declare it works as before. MCP `agent_types_get` shows it as `requirements.conversationStarts` ([#1162](https://github.com/c4dhi/STELLA/issues/1162))
 - **An AI client can now set up the whole public agent over MCP.** `projects_public_update` takes the single plan (`planTemplateId`), the public agent's own env vars (`envVars`, `removeEnvVarKeys`) and when the link expires (`expiresAt`), and `agentConfigurationId` now also stores that configuration's pipeline settings, as the web setup does. Env var values are write-only: no tool returns them and the MCP audit log redacts them. It is the one MCP tool that still takes env var values in the call; every other way in uses a secret request link (see Changed).
 - **An AI client can pick an agent's voice and language for one deploy.** `agents_deploy` takes `envVars` with the everyday settings the agent type declares, such as `TTS_VOICE` and `STELLA_LANGUAGE`, and refuses secrets, required variables and undeclared names, which still go in an env var template. The new `tts_voices_list` lists the voices and languages the TTS provider offers.
 - **An AI client can now tidy up over MCP what the app lets the user tidy up.**
