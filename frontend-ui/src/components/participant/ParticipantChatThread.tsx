@@ -34,7 +34,7 @@ export interface ParticipantChatThreadProps {
   /** Shown under the input. */
   hint?: string
   /**
-   * Who speaks first, as the agent's manifest declares it (#277). `agent`: the
+   * Who speaks first: the deployment's STELLA_CONVERSATION_STARTS (#277). `agent`: the
    * input stays closed, with a note to wait, until the agent's first message,
    * so nothing typed while it loads is lost. Left out: as `participant`.
    */

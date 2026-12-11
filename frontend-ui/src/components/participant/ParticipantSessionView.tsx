@@ -75,7 +75,7 @@ interface SessionData {
   visualizerType: string | null
   visualizerLocked: boolean
   maxSessionDurationSeconds: number | null  // null = no timeout
-  conversationStarts?: 'agent' | 'participant'  // who speaks first, from the agent's manifest (#277)
+  conversationStarts?: 'agent' | 'participant'  // who speaks first: the deployment's STELLA_CONVERSATION_STARTS (#277)
 }
 
 interface ParticipantSessionViewProps {
