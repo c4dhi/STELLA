@@ -5,12 +5,7 @@ import * as yaml from 'js-yaml'
 import { loadAgentDirectory } from '../agent-package/agent-directory.js'
 import { manifestToAgentTypeData } from '../agent-package/manifest-mapper.js'
 import { parseAgentManifest } from '../agent-package/schemas/agent-manifest.schema.js'
-import {
-  conversationStartsOf,
-  manifestOfAgentType,
-  resolveAgentRequirements,
-  type AgentTypeManifestSource,
-} from './agent-requirements.js'
+import { manifestOfAgentType, resolveAgentRequirements, type AgentTypeManifestSource } from './agent-requirements.js'
 
 // What a deployment needs comes from the manifest alone, and a row stored
 // before the manifest column existed reads the same as one stored after.
@@ -96,27 +91,6 @@ describe('agent requirements', () => {
     expect(refused.errors.join('\n')).toContain('features.connectorTools.modes includes "companion" only when the agent runs as a companion')
     expect(parseAgentManifest({ ...base, features: { connectorTools: { modes: [] } } }).manifest).toBeFalsy()
     expect(resolveAgentRequirements(manifest({ features: { connectorTools: { modes: ['plan'] } } })).connectorToolModes).toEqual(['plan'])
-  })
-
-  it('takes who starts the conversation, and an undeclared agent waits for the participant (#277)', () => {
-    expect(resolveAgentRequirements(manifest()).conversationStarts).toBe('participant')
-    expect(resolveAgentRequirements(manifest({ conversation: { starts: 'agent' } })).conversationStarts).toBe('agent')
-    expect(resolveAgentRequirements(manifest({ conversation: { starts: 'participant' } })).conversationStarts).toBe(
-      'participant',
-    )
-    expect(parseAgentManifest({ ...base, conversation: { starts: 'nobody' } }).manifest).toBeFalsy()
-    expect(parseAgentManifest({ ...base, conversation: { starts: 'agent', greeting: 'hi' } }).manifest).toBeFalsy()
-  })
-
-  it('reads who starts from a stored row, old or new, and defaults when there is none (#277)', () => {
-    const starts = manifest({ conversation: { starts: 'agent' } })
-    expect(conversationStartsOf(storedRow(starts, true))).toBe('agent')
-    expect(conversationStartsOf(storedRow(manifest(), true))).toBe('participant')
-    // A row from before the manifest column cannot have declared it.
-    expect(conversationStartsOf(storedRow(starts, false))).toBe('participant')
-    expect(conversationStartsOf(null)).toBe('participant')
-    // An unreadable row does not take the participant's screen down.
-    expect(conversationStartsOf({ ...storedRow(starts, true), manifest: { version: '9' } as any })).toBe('participant')
   })
 
   it('takes requests and limits from the manifest, lowering a default request to a smaller limit', () => {

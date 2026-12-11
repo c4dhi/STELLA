@@ -376,6 +376,18 @@ The SDK also reads two timing settings that neither built-in agent declares in `
 
 The SDK also reads `BARGE_IN_DUCK_GAIN` (default `0.25`): the volume the agent drops to the moment the user makes a sound, where `1.0` disables ducking. All three built-in agents declare it in `agent.yaml` ("Voice level while interrupted"), so it can be set from the deploy form.
 
+### Who starts the conversation
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `STELLA_CONVERSATION_STARTS` | No | `participant` | Who opens the conversation in this deployment: `agent` or `participant`. Set it in the deployment's env var template or its own env vars, like any other; no `agent.yaml` has to declare it. Any other value is refused at deploy, restart and wake |
+
+With `agent`, the participant's chat reads "The conversation will start in a moment. Please wait." and takes no typing until the agent's first message arrives, so nothing a participant types while the agent is still loading is lost. With `participant`, or when it is unset, the chat reads "No messages yet. Type a message below." and takes typing straight away.
+
+STELLA only changes the participant's screen; what the agent does is up to its own code. Set `agent` for an agent that really opens the conversation, such as one that greets the participant from `wait_for_participant()`, or the input stays closed. The agent receives the variable in its pod and may read it to decide whether to open.
+
+For a public project, the screen reads the value from the public agent's env var template and env vars before the agent has started, the same way the agent's start will.
+
 ### Turn Management
 
 When `TTS_ENABLED=true` (the default), the SDK enforces strict turn-based flow:

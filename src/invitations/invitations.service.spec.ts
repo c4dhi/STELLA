@@ -134,46 +134,89 @@ describe('InvitationsService.getByToken — public-link participants (#213)', ()
 });
 
 describe('InvitationsService — who starts the conversation (#277)', () => {
-  const manifestOf = (starts?: 'agent' | 'participant') => ({
-    version: '2.0',
-    metadata: { name: 'A', slug: 'a-agent', version: '1.0.0', description: 'a' },
-    image: { dockerfile: 'Dockerfile' },
-    ...(starts ? { conversation: { starts } } : {}),
-  });
-  const typeRow = (starts?: 'agent' | 'participant') => ({ slug: 'a-agent', manifest: manifestOf(starts) });
+  // Templates hold the variable encrypted; here a template is just its plain vars.
+  const TEMPLATES: Record<string, Record<string, string>> = {
+    starts: { OPENAI_API_KEY: 'k', STELLA_CONVERSATION_STARTS: 'agent' },
+    plain: { OPENAI_API_KEY: 'k' },
+  };
 
-  function resolver(opts: { agent?: any; lastAgentConfig?: unknown; typeBySlug?: any }) {
+  function resolver(opts: { agent?: any; lastAgentConfig?: unknown; owner?: string }) {
     const prisma: any = {
       agentInstance: { findFirst: jest.fn(async () => opts.agent ?? null) },
-      session: { findUnique: jest.fn(async () => ({ lastAgentConfig: opts.lastAgentConfig ?? null })) },
-      agentType: { findUnique: jest.fn(async () => opts.typeBySlug ?? null) },
+      session: {
+        findUnique: jest.fn(async () => ({ lastAgentConfig: opts.lastAgentConfig ?? null, projectId: 'p1' })),
+      },
+      projectMembership: { findFirst: jest.fn(async () => (opts.owner ? { userId: opts.owner } : null)) },
     };
-    const service = new InvitationsService(prisma, {} as any, {} as any, {} as any, {} as any);
-    return { prisma, startsFor: (id: string) => (service as any).conversationStartsFor(id) as Promise<string> };
+    const envVarTemplates: any = {
+      resolveEnvVars: jest.fn(async (templateId: string | null, userId: string | null, manual?: Record<string, string>) => {
+        if (templateId && !userId) throw new Error('no user');
+        if (templateId && !TEMPLATES[templateId]) throw new Error('gone');
+        return { merged: { ...(templateId ? TEMPLATES[templateId] : {}), ...(manual ?? {}) } };
+      }),
+    };
+    const encryption: any = { decrypt: jest.fn((cipher: string) => JSON.parse(cipher)) };
+    const service = new InvitationsService(prisma, {} as any, {} as any, {} as any, {} as any, envVarTemplates, encryption);
+    return {
+      envVarTemplates,
+      startsFor: (id: string) => (service as any).conversationStartsFor(id) as Promise<string>,
+    };
   }
 
-  it("follows the newest agent's type", async () => {
-    const { startsFor, prisma } = resolver({ agent: { agentType: 'a-agent', agentTypeRef: typeRow('agent') } });
+  it("reads the newest agent's template, as its deployer", async () => {
+    const { startsFor, envVarTemplates } = resolver({
+      agent: { envVarTemplateId: 'starts', manualEnvVarsEncrypted: null, deployedByUserId: 'u1' },
+    });
     await expect(startsFor('s1')).resolves.toBe('agent');
-    expect(prisma.agentInstance.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { sessionId: 's1' }, orderBy: { createdAt: 'desc' } }),
-    );
+    expect(envVarTemplates.resolveEnvVars).toHaveBeenCalledWith('starts', 'u1', undefined);
   });
 
-  it('an agent type that declares nothing waits for the participant', async () => {
-    const { startsFor } = resolver({ agent: { agentType: 'a-agent', agentTypeRef: typeRow() } });
+  it("the deploy's own env vars win over the template, as on the pod", async () => {
+    const { startsFor } = resolver({
+      agent: {
+        envVarTemplateId: 'starts',
+        manualEnvVarsEncrypted: JSON.stringify({ STELLA_CONVERSATION_STARTS: 'participant' }),
+        deployedByUserId: 'u1',
+      },
+    });
     await expect(startsFor('s1')).resolves.toBe('participant');
   });
 
-  it('before any agent is deployed, reads the type an on-demand session will spawn', async () => {
-    const { startsFor, prisma } = resolver({ lastAgentConfig: { agentType: 'a-agent' }, typeBySlug: typeRow('agent') });
-    await expect(startsFor('s1')).resolves.toBe('agent');
-    expect(prisma.agentType.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: 'a-agent' } }));
+  it('unset keeps the old screen', async () => {
+    const { startsFor } = resolver({ agent: { envVarTemplateId: 'plain', manualEnvVarsEncrypted: null, deployedByUserId: 'u1' } });
+    await expect(startsFor('s1')).resolves.toBe('participant');
   });
 
-  it('with no agent and nothing saved, keeps today\'s behaviour', async () => {
-    const { startsFor, prisma } = resolver({});
-    await expect(startsFor('s1')).resolves.toBe('participant');
-    expect(prisma.agentType.findUnique).not.toHaveBeenCalled();
+  it('an older agent without a recorded deployer reads the template as the project owner', async () => {
+    const { startsFor, envVarTemplates } = resolver({
+      agent: { envVarTemplateId: 'starts', manualEnvVarsEncrypted: null, deployedByUserId: null },
+      owner: 'owner-1',
+    });
+    await expect(startsFor('s1')).resolves.toBe('agent');
+    expect(envVarTemplates.resolveEnvVars).toHaveBeenCalledWith('starts', 'owner-1', undefined);
+  });
+
+  it("before any agent is deployed, reads what a public session's spawn will get", async () => {
+    const fromTemplate = resolver({ lastAgentConfig: { envVarTemplateId: 'starts', deployedByUserId: 'owner-1', envVars: {} } });
+    await expect(fromTemplate.startsFor('s1')).resolves.toBe('agent');
+    const fromEnvVars = resolver({
+      lastAgentConfig: { envVarTemplateId: 'plain', deployedByUserId: 'owner-1', envVars: { STELLA_CONVERSATION_STARTS: 'agent' } },
+    });
+    await expect(fromEnvVars.startsFor('s1')).resolves.toBe('agent');
+    // After a pause the saved config holds the deploy's own vars encrypted.
+    const paused = resolver({
+      lastAgentConfig: {
+        envVarTemplateId: 'plain',
+        deployedByUserId: 'owner-1',
+        manualEnvVarsEncrypted: JSON.stringify({ STELLA_CONVERSATION_STARTS: 'agent' }),
+      },
+    });
+    await expect(paused.startsFor('s1')).resolves.toBe('agent');
+  });
+
+  it('with nothing to read, or a template that is gone, keeps the old screen and does not fail the join', async () => {
+    await expect(resolver({}).startsFor('s1')).resolves.toBe('participant');
+    const gone = resolver({ agent: { envVarTemplateId: 'deleted', manualEnvVarsEncrypted: null, deployedByUserId: 'u1' } });
+    await expect(gone.startsFor('s1')).resolves.toBe('participant');
   });
 });

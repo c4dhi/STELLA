@@ -5,8 +5,6 @@ import {
   CAPABILITIES,
   CONNECTOR_KINDS,
   CONNECTOR_SLOT_REGEX,
-  CONVERSATION_STARTERS,
-  DEFAULT_CONVERSATION_STARTER,
   ENV_VAR_NAME_REGEX,
   KUBERNETES_CPU_REGEX,
   KUBERNETES_MEMORY_REGEX,
@@ -266,17 +264,6 @@ const clientSchema = z
   .object({
     events: z.array(clientMessageSchema).default([]).superRefine(uniqueNames('event')),
     commands: z.array(clientMessageSchema).default([]).superRefine(uniqueNames('command')),
-  })
-  .strict()
-
-/**
- * How a conversation with the agent goes. `starts`: who speaks first. An agent
- * that starts it keeps the participant's chat input closed until its first
- * message, so nothing typed while it loads is lost (#277).
- */
-const conversationSchema = z
-  .object({
-    starts: z.enum(CONVERSATION_STARTERS).default(DEFAULT_CONVERSATION_STARTER),
   })
   .strict()
 
@@ -606,7 +593,6 @@ export const agentManifestSchema = z
     env: envSchema.default({ required: [], optional: [] }),
     connectors: connectorsSchema.default([]),
     client: clientSchema.default({ events: [], commands: [] }),
-    conversation: conversationSchema.default({ starts: DEFAULT_CONVERSATION_STARTER }),
     image: z
       .object({
         dockerfile: z.string().min(1).optional(),

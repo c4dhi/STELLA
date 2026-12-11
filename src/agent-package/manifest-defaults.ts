@@ -31,15 +31,6 @@ export type PlanMode = (typeof PLAN_MODES)[number]
 
 export const CONNECTOR_KINDS = ['mcp'] as const
 
-/**
- * Who opens a conversation (#277). `agent`: the agent speaks first, so the
- * participant's screen waits for its first message before it takes input.
- * `participant`: the agent waits to be spoken to. Undeclared means `participant`.
- */
-export const CONVERSATION_STARTERS = ['agent', 'participant'] as const
-export type ConversationStarter = (typeof CONVERSATION_STARTERS)[number]
-export const DEFAULT_CONVERSATION_STARTER: ConversationStarter = 'participant'
-
 export const DEFAULT_DOCKERFILE = 'Dockerfile'
 
 /**

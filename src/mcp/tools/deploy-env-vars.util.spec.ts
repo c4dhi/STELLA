@@ -14,6 +14,10 @@ describe('deployEnvVarProblems', () => {
     expect(deployEnvVarProblems(env, { TTS_VOICE: 'alba', STELLA_LANGUAGE: 'de' })).toEqual([]);
   });
 
+  it("accepts the platform's STELLA_CONVERSATION_STARTS without a declaration (#277)", () => {
+    expect(deployEnvVarProblems(env, { STELLA_CONVERSATION_STARTS: 'agent' })).toEqual([]);
+  });
+
   it('accepts nothing at all', () => {
     expect(deployEnvVarProblems(env, {})).toEqual([]);
   });

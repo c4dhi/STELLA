@@ -184,7 +184,7 @@ One agent type with what a configuration for it can change.
 
 **Inputs:** `agentTypeId`.
 
-**Returns:** the agent type, including its pipeline schema (`configSchema`), its defaults and `requirements`: what its `agent.yaml` declares, such as `conversationStarts` (`agent` when the agent speaks first, otherwise `participant`).
+**Returns:** the agent type, including its pipeline schema (`configSchema`) and defaults.
 
 ### `tts_voices_list` · `mcp:read`
 
@@ -769,7 +769,7 @@ Start an agent in an active session. Starting takes a while: poll `agents_get` u
 | `agentConfigurationId` | id, *optional* | Required by the STELLA V2 agent type |
 | `envVarTemplateId` | id, *optional* | The template holding the API keys the agent type needs |
 | `connectorBindings` | up to 20 of `{ connectorId, slot?, handle? }`, *optional* | Outside MCP servers the agent may call, from `connectors_list` with the session's `projectId`. Every required connector slot of the agent type needs one, and each must have its token. The agent never receives their tokens |
-| `envVars` | object of name → string, *optional* | Everyday settings for this deploy, on top of `envVarTemplateId`: only the optional, non-secret env vars the agent type declares (`agent_types_get`: `requirements.env.optional`), such as `TTS_VOICE` from `tts_voices_list` or `STELLA_LANGUAGE`. A required variable, a `secret`-typed one or an undeclared name is refused with a 400 that names it; those go in an env var template |
+| `envVars` | object of name → string, *optional* | Everyday settings for this deploy, on top of `envVarTemplateId`: only the optional, non-secret env vars the agent type declares (`agent_types_get`: `requirements.env.optional`), such as `TTS_VOICE` from `tts_voices_list` or `STELLA_LANGUAGE`, plus `STELLA_CONVERSATION_STARTS` (`agent` or `participant`: who opens the conversation), which every agent takes. A required variable, a `secret`-typed one or an undeclared name is refused with a 400 that names it; those go in an env var template |
 | `secretRequestId` | id, *optional* | A deploy override from `secret_requests_create` with this `agentTypeId`, filled by the user. Its values override the template's for this deploy; a key it sets can't also be in `envVars`. One deploy uses it up; a refused deploy gives it back. Refused if it isn't filled in, or was filled more than an hour ago |
 
 It takes no raw configuration and no secret env var values: secrets come from the env var template.
@@ -906,7 +906,7 @@ Uploaded agents in one review state. Pending ones come oldest first, as a queue;
 - `authorName`, `authorEmail`, `resourceGpu` and `packageSize`.
 - `validationStatus`, `validationNotes` and `validatedAt`.
 - `createdAt`, `sdkVersion` and `capabilities`.
-- `requirements`: what `agent.yaml` declares: `persona`, `plans`, `configurator`, `env` (`required`, `optional`), `connectors`, `connectorToolModes`, `client`, `conversationStarts` (`agent` or `participant`: who speaks first), `configSchema`, `defaultConfig`, `resources` and `sdkMinVersion`. It is `null` when STELLA can't read the manifest, and `manifestError` then says why.
+- `requirements`: what `agent.yaml` declares: `persona`, `plans`, `configurator`, `env` (`required`, `optional`), `connectors`, `client`, `configSchema`, `defaultConfig`, `resources` and `sdkMinVersion`. It is `null` when STELLA can't read the manifest, and `manifestError` then says why.
 - `owner`: `id`, `email` and `name`.
 
 ### `agent_reviews_get` · `mcp:read`

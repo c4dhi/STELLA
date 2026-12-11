@@ -25,6 +25,16 @@ describe('assertDeployRequest', () => {
     expect(check(requirements())).not.toThrow()
   })
 
+  it('takes STELLA_CONVERSATION_STARTS on any agent, and only agent or participant (#277)', () => {
+    const plain = requirements()
+    expect(check(plain, {}, { STELLA_CONVERSATION_STARTS: 'agent' })).not.toThrow()
+    expect(check(plain, {}, { STELLA_CONVERSATION_STARTS: 'participant' })).not.toThrow()
+    expect(check(plain, {}, { STELLA_CONVERSATION_STARTS: '' })).not.toThrow()
+    expect(check(plain, {}, { STELLA_CONVERSATION_STARTS: 'Agent ' })).toThrow(
+      'STELLA_CONVERSATION_STARTS must be "agent" or "participant", not "Agent"',
+    )
+  })
+
   describe('plans', () => {
     const plain = requirements()
     const planned = requirements({ capabilities: ['plans'], features: { plans: { required: true } } })

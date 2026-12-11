@@ -2,9 +2,7 @@ import { BadRequestException } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import {
   DEFAULT_DOCKERFILE,
-  DEFAULT_CONVERSATION_STARTER,
   RESOURCE_DEFAULTS,
-  type ConversationStarter,
   parseCpuMillicores,
   parseMemoryBytes,
   type PlanMode,
@@ -35,8 +33,6 @@ export interface AgentRequirements {
   connectorToolModes: PlanMode[]
   /** What the user's screen and the agent may send each other (the client channel). */
   client: ManifestClientChannel
-  /** Who speaks first: `agent` keeps the participant's input closed until its first message. */
-  conversationStarts: ConversationStarter
   /** The settings a user may give the agent (JSON Schema), or null for none. */
   configSchema: Record<string, unknown> | null
   defaultConfig: Record<string, unknown>
@@ -59,7 +55,6 @@ export function resolveAgentRequirements(manifest: AgentManifest): AgentRequirem
     connectors: manifest.connectors.map((slot) => ({ ...slot })),
     connectorToolModes: [...(features.connectorTools?.modes ?? [])],
     client: structuredClone(manifest.client),
-    conversationStarts: manifest.conversation.starts,
     configSchema: manifest.configSchema ? structuredClone(manifest.configSchema) : null,
     defaultConfig: structuredClone((manifest.defaultConfig as Record<string, unknown>) ?? {}),
     resources: {
@@ -139,16 +134,6 @@ export function requirementsForListing(
   } catch (error) {
     return { requirements: null, error: (error as Error).message }
   }
-}
-
-/**
- * Who speaks first in a session running this agent type (#277). No type, or one
- * whose manifest STELLA cannot read, gives the default: the participant's screen
- * then behaves as it always has, and deploying it fails with the reason anyway.
- */
-export function conversationStartsOf(row: AgentTypeManifestSource | null): ConversationStarter {
-  if (!row) return DEFAULT_CONVERSATION_STARTER
-  return requirementsForListing(row).requirements?.conversationStarts ?? DEFAULT_CONVERSATION_STARTER
 }
 
 function legacyManifest(row: AgentTypeManifestSource): Record<string, unknown> {
