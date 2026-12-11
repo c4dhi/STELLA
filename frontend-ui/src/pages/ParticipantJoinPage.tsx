@@ -47,6 +47,7 @@ interface SessionData {
   visualizerType: string | null;
   visualizerLocked: boolean;
   maxSessionDurationSeconds: number | null;
+  conversationStarts?: 'agent' | 'participant';
 }
 
 export default function ParticipantJoinPage() {
@@ -153,6 +154,7 @@ export default function ParticipantJoinPage() {
               visualizerType: response.visualizerType ?? null,
               visualizerLocked: response.visualizerLocked,
               maxSessionDurationSeconds: response.maxSessionDurationSeconds ?? null,
+              conversationStarts: response.conversationStarts,
             });
             setPageState('SESSION_VIEW');
           } catch (rejoinErr: any) {
@@ -200,6 +202,7 @@ export default function ParticipantJoinPage() {
         visualizerType: response.visualizerType ?? null,
         visualizerLocked: response.visualizerLocked,
         maxSessionDurationSeconds: response.maxSessionDurationSeconds ?? null,
+        conversationStarts: response.conversationStarts,
       });
 
       setPageState('SESSION_VIEW');
@@ -271,6 +274,7 @@ export default function ParticipantJoinPage() {
         visualizerType: response.visualizerType ?? null,
         visualizerLocked: response.visualizerLocked,
         maxSessionDurationSeconds: response.maxSessionDurationSeconds ?? null,
+        conversationStarts: response.conversationStarts,
       });
 
       setPageState('SESSION_VIEW');

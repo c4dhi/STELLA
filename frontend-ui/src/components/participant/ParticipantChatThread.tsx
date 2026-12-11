@@ -33,7 +33,16 @@ export interface ParticipantChatThreadProps {
   frozenSpoken?: Record<string, number>
   /** Shown under the input. */
   hint?: string
+  /**
+   * Who speaks first, as the agent's manifest declares it (#277). `agent`: the
+   * input stays closed, with a note to wait, until the agent's first message,
+   * so nothing typed while it loads is lost. Left out: as `participant`.
+   */
+  conversationStarts?: 'agent' | 'participant'
 }
+
+/** Shown while an agent that speaks first has not said anything yet. */
+export const WAIT_FOR_AGENT_TEXT = 'The conversation will start in a moment. Please wait.'
 
 export interface ParticipantChatThreadHandle {
   /** Jump to the newest message and put the cursor in the input. */
@@ -59,10 +68,14 @@ const ParticipantChatThread = forwardRef<ParticipantChatThreadHandle, Participan
       spokenChar = 0,
       frozenSpoken,
       hint,
+      conversationStarts = 'participant',
     },
     ref,
   ) {
     const isPage = variant === 'page'
+    // An agent that opens the conversation has not done so yet.
+    const waitingForAgent =
+      conversationStarts === 'agent' && !messages.some(message => message.role === 'assistant')
     const [inputText, setInputText] = useState('')
     const [isSending, setIsSending] = useState(false)
     const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -86,7 +99,7 @@ const ParticipantChatThread = forwardRef<ParticipantChatThreadHandle, Participan
 
     // Send via the data channel, showing the message straight away.
     const sendMessage = useCallback(async () => {
-      if (!inputText.trim() || !room || isSending) return
+      if (!inputText.trim() || !room || isSending || waitingForAgent) return
 
       const correlationId = generateUUID()
       const trimmedText = inputText.trim()
@@ -119,7 +132,7 @@ const ParticipantChatThread = forwardRef<ParticipantChatThreadHandle, Participan
         setIsSending(false)
         if (isPage) inputRef.current?.focus()
       }
-    }, [inputText, room, isSending, onSendOptimisticMessage, participantName, isPage])
+    }, [inputText, room, isSending, waitingForAgent, onSendOptimisticMessage, participantName, isPage])
 
     const handleSubmit = (e: React.FormEvent) => {
       e.preventDefault()
@@ -176,7 +189,7 @@ const ParticipantChatThread = forwardRef<ParticipantChatThreadHandle, Participan
                 </button>
               </div>
             )}
-            {messages.length === 0 && !isLoadingHistory ? (
+            {messages.length === 0 && !isLoadingHistory && !waitingForAgent ? (
               <div className="text-center py-12">
                 <p className="text-white/50 text-sm">No messages yet. Type a message below.</p>
               </div>
@@ -278,6 +291,12 @@ const ParticipantChatThread = forwardRef<ParticipantChatThreadHandle, Participan
                 })(),
               )
             )}
+            {waitingForAgent && !isLoadingHistory && (
+              // After any join pills, so it stays in view until the agent speaks.
+              <div className="text-center py-12" role="status">
+                <p className="text-white/50 text-sm">{WAIT_FOR_AGENT_TEXT}</p>
+              </div>
+            )}
             <div ref={messagesEndRef} />
           </div>
         </div>
@@ -304,7 +323,7 @@ const ParticipantChatThread = forwardRef<ParticipantChatThreadHandle, Participan
                   onKeyDown={handleKeyDown}
                   placeholder="Type your answer…"
                   aria-label="Your answer"
-                  disabled={!room}
+                  disabled={!room || waitingForAgent}
                   className="flex-1 min-w-0 resize-none bg-transparent px-2 py-2 text-white text-base leading-relaxed placeholder-white/40 focus:outline-none disabled:opacity-50"
                 />
               ) : (
@@ -315,14 +334,14 @@ const ParticipantChatThread = forwardRef<ParticipantChatThreadHandle, Participan
                   onChange={e => setInputText(e.target.value)}
                   placeholder="Type a message..."
                   aria-label="Your message"
-                  disabled={!room || isSending}
+                  disabled={!room || isSending || waitingForAgent}
                   className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm placeholder-white/40 focus:outline-none focus:border-violet-500/50 focus:bg-white/[0.07] transition-colors disabled:opacity-50"
                 />
               )}
               <button
                 type="submit"
                 aria-label="Send"
-                disabled={!inputText.trim() || !room || isSending}
+                disabled={!inputText.trim() || !room || isSending || waitingForAgent}
                 className={`${
                   isPage ? 'h-11 px-4 flex items-center gap-2 text-sm font-medium' : 'p-3'
                 } bg-violet-600 hover:bg-violet-500 disabled:bg-white/10 disabled:text-white/40 text-white rounded-xl transition-colors disabled:cursor-not-allowed`}

@@ -184,7 +184,7 @@ One agent type with what a configuration for it can change.
 
 **Inputs:** `agentTypeId`.
 
-**Returns:** the agent type, including its pipeline schema (`configSchema`) and defaults.
+**Returns:** the agent type, including its pipeline schema (`configSchema`), its defaults and `requirements`: what its `agent.yaml` declares, such as `conversationStarts` (`agent` when the agent speaks first, otherwise `participant`).
 
 ### `tts_voices_list` · `mcp:read`
 
@@ -906,7 +906,7 @@ Uploaded agents in one review state. Pending ones come oldest first, as a queue;
 - `authorName`, `authorEmail`, `resourceGpu` and `packageSize`.
 - `validationStatus`, `validationNotes` and `validatedAt`.
 - `createdAt`, `sdkVersion` and `capabilities`.
-- `requirements`: what `agent.yaml` declares: `persona`, `plans`, `configurator`, `env` (`required`, `optional`), `connectors`, `client`, `configSchema`, `defaultConfig`, `resources` and `sdkMinVersion`. It is `null` when STELLA can't read the manifest, and `manifestError` then says why.
+- `requirements`: what `agent.yaml` declares: `persona`, `plans`, `configurator`, `env` (`required`, `optional`), `connectors`, `connectorToolModes`, `client`, `conversationStarts` (`agent` or `participant`: who speaks first), `configSchema`, `defaultConfig`, `resources` and `sdkMinVersion`. It is `null` when STELLA can't read the manifest, and `manifestError` then says why.
 - `owner`: `id`, `email` and `name`.
 
 ### `agent_reviews_get` · `mcp:read`

@@ -441,6 +441,23 @@
       },
       "additionalProperties": false
     },
+    "conversation": {
+      "default": {
+        "starts": "participant"
+      },
+      "type": "object",
+      "properties": {
+        "starts": {
+          "default": "participant",
+          "type": "string",
+          "enum": [
+            "agent",
+            "participant"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "image": {
       "type": "object",
       "properties": {

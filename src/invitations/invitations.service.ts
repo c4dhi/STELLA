@@ -12,6 +12,11 @@ import { AuthService } from '../auth/auth.service.js';
 import { CreateInvitationDto } from './dto/create-invitation.dto.js';
 import { AcceptInvitationDto } from './dto/accept-invitation.dto.js';
 import { InvitationStatus } from '@prisma/client';
+import {
+  AGENT_TYPE_MANIFEST_SELECT,
+  conversationStartsOf,
+} from '../agents/agent-requirements.js';
+import type { ConversationStarter } from '../agent-package/manifest-defaults.js';
 
 @Injectable()
 export class InvitationsService {
@@ -398,6 +403,7 @@ export class InvitationsService {
       visualizerType: invitation.visualizerType,
       visualizerLocked: invitation.visualizerLocked,
       maxSessionDurationSeconds: invitation.maxSessionDurationSeconds,
+      conversationStarts: await this.conversationStartsFor(invitation.sessionId),
     };
   }
 
@@ -498,7 +504,39 @@ export class InvitationsService {
       visualizerType: invitation.visualizerType,
       visualizerLocked: invitation.visualizerLocked,
       maxSessionDurationSeconds: invitation.maxSessionDurationSeconds,
+      conversationStarts: await this.conversationStartsFor(invitation.sessionId),
     };
+  }
+
+  /**
+   * Who speaks first in this session, from the agent type it runs (#277): the
+   * newest agent deployed into it, or, before any is (a public project's
+   * on-demand session), the type its saved spawn config names. No agent at all
+   * gives the default, so the screen behaves as it always has.
+   */
+  private async conversationStartsFor(sessionId: string): Promise<ConversationStarter> {
+    const agent = await this.prisma.agentInstance.findFirst({
+      where: { sessionId },
+      orderBy: { createdAt: 'desc' },
+      select: { agentType: true, agentTypeRef: { select: AGENT_TYPE_MANIFEST_SELECT } },
+    });
+    if (agent?.agentTypeRef) return conversationStartsOf(agent.agentTypeRef);
+
+    let slug = agent?.agentType ?? null;
+    if (!agent) {
+      const session = await this.prisma.session.findUnique({
+        where: { id: sessionId },
+        select: { lastAgentConfig: true },
+      });
+      const saved = session?.lastAgentConfig as { agentType?: unknown } | null;
+      slug = typeof saved?.agentType === 'string' ? saved.agentType : null;
+    }
+    if (!slug) return conversationStartsOf(null);
+    const type = await this.prisma.agentType.findUnique({
+      where: { slug },
+      select: AGENT_TYPE_MANIFEST_SELECT,
+    });
+    return conversationStartsOf(type);
   }
 
   /**

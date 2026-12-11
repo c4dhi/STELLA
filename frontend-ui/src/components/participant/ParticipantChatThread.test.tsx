@@ -53,3 +53,58 @@ describe('ParticipantChatThread message groups', () => {
     expect([...rows].map((r) => r.getAttribute('data-group-first'))).toEqual(['true', 'false', 'false', 'true'])
   })
 })
+
+describe('ParticipantChatThread: who starts the conversation (#277)', () => {
+  const room = {} as any
+  const agentSays = {
+    id: 'a1',
+    role: 'assistant' as const,
+    text: 'Hello, I am ready.',
+    timestamp: new Date(Date.UTC(2026, 11, 11, 13, 0, 0)),
+  }
+  const joined = {
+    id: 'e1',
+    role: 'system' as const,
+    text: '',
+    timestamp: new Date(Date.UTC(2026, 11, 11, 12, 59, 0)),
+    messageType: 'participant_event' as const,
+    eventType: 'joined' as const,
+    participantName: 'participant-1',
+  }
+
+  it('an agent that speaks first: asks to wait and keeps the input closed until it does', () => {
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }))
+    render(<ParticipantChatThread {...baseProps} room={room} conversationStarts="agent" />)
+    expect(screen.getByText('The conversation will start in a moment. Please wait.')).not.toBeNull()
+    expect(screen.queryByText('No messages yet. Type a message below.')).toBeNull()
+    expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).disabled).toBe(true)
+  })
+
+  it('keeps waiting while only a join notice is shown', () => {
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }))
+    render(<ParticipantChatThread {...baseProps} room={room} messages={[joined]} conversationStarts="agent" />)
+    expect(screen.getByText('The conversation will start in a moment. Please wait.')).not.toBeNull()
+    expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).disabled).toBe(true)
+  })
+
+  it("opens the input once the agent's first message arrives", () => {
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }))
+    render(<ParticipantChatThread {...baseProps} room={room} messages={[agentSays]} conversationStarts="agent" />)
+    expect(screen.queryByText('The conversation will start in a moment. Please wait.')).toBeNull()
+    expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).disabled).toBe(false)
+  })
+
+  it('the chat drawer waits the same way', () => {
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }))
+    render(<ParticipantChatThread {...baseProps} variant="panel" room={room} conversationStarts="agent" />)
+    expect((screen.getByLabelText('Your message') as HTMLInputElement).disabled).toBe(true)
+  })
+
+  it.each([undefined, 'participant' as const])('an agent that waits (%s) is unchanged', (starts) => {
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }))
+    render(<ParticipantChatThread {...baseProps} room={room} conversationStarts={starts} />)
+    expect(screen.getByText('No messages yet. Type a message below.')).not.toBeNull()
+    expect(screen.queryByText('The conversation will start in a moment. Please wait.')).toBeNull()
+    expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).disabled).toBe(false)
+  })
+})

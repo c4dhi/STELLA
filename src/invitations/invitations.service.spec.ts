@@ -132,3 +132,48 @@ describe('InvitationsService.getByToken — public-link participants (#213)', ()
     await expect(withInvitation(false).getByToken('tok')).resolves.toMatchObject({ fromPublicLink: false });
   });
 });
+
+describe('InvitationsService — who starts the conversation (#277)', () => {
+  const manifestOf = (starts?: 'agent' | 'participant') => ({
+    version: '2.0',
+    metadata: { name: 'A', slug: 'a-agent', version: '1.0.0', description: 'a' },
+    image: { dockerfile: 'Dockerfile' },
+    ...(starts ? { conversation: { starts } } : {}),
+  });
+  const typeRow = (starts?: 'agent' | 'participant') => ({ slug: 'a-agent', manifest: manifestOf(starts) });
+
+  function resolver(opts: { agent?: any; lastAgentConfig?: unknown; typeBySlug?: any }) {
+    const prisma: any = {
+      agentInstance: { findFirst: jest.fn(async () => opts.agent ?? null) },
+      session: { findUnique: jest.fn(async () => ({ lastAgentConfig: opts.lastAgentConfig ?? null })) },
+      agentType: { findUnique: jest.fn(async () => opts.typeBySlug ?? null) },
+    };
+    const service = new InvitationsService(prisma, {} as any, {} as any, {} as any, {} as any);
+    return { prisma, startsFor: (id: string) => (service as any).conversationStartsFor(id) as Promise<string> };
+  }
+
+  it("follows the newest agent's type", async () => {
+    const { startsFor, prisma } = resolver({ agent: { agentType: 'a-agent', agentTypeRef: typeRow('agent') } });
+    await expect(startsFor('s1')).resolves.toBe('agent');
+    expect(prisma.agentInstance.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { sessionId: 's1' }, orderBy: { createdAt: 'desc' } }),
+    );
+  });
+
+  it('an agent type that declares nothing waits for the participant', async () => {
+    const { startsFor } = resolver({ agent: { agentType: 'a-agent', agentTypeRef: typeRow() } });
+    await expect(startsFor('s1')).resolves.toBe('participant');
+  });
+
+  it('before any agent is deployed, reads the type an on-demand session will spawn', async () => {
+    const { startsFor, prisma } = resolver({ lastAgentConfig: { agentType: 'a-agent' }, typeBySlug: typeRow('agent') });
+    await expect(startsFor('s1')).resolves.toBe('agent');
+    expect(prisma.agentType.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: 'a-agent' } }));
+  });
+
+  it('with no agent and nothing saved, keeps today\'s behaviour', async () => {
+    const { startsFor, prisma } = resolver({});
+    await expect(startsFor('s1')).resolves.toBe('participant');
+    expect(prisma.agentType.findUnique).not.toHaveBeenCalled();
+  });
+});

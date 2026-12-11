@@ -87,6 +87,7 @@ sdk:
 | `env` | Environment variables the deploying user provides: `required` names, and `optional` entries with a `name`, a `description` and a `default`, plus optional display and checking fields (`type`, `label`, `group` for the tab, `advanced`, `min`/`max`/`step`/`unit`, `options`, `format`, `agentDefault`, `unsetLabel`). See [Environment variables](../architecture/environment-variables.md#manifest-declaration). |
 | `connectors` | Outside MCP servers (Connectors) the agent reaches through the SDK by slot name. Users can always offer extra ones on top. |
 | `client` | What the user's screen and the agent may send each other beyond speech and chat text: `events` (screen → agent) and `commands` (agent → screen), each with a `name`, a `description` and an optional JSON Schema for its `data`. See [The client channel](#the-client-channel). |
+| `conversation` | How a conversation with the agent goes. `starts`: who speaks first, `agent` or `participant` (default). See [Who starts the conversation](#who-starts-the-conversation). |
 | `image` | `dockerfile` (default `Dockerfile`). Uploaded agents are always built by STELLA from it. `command` (optional, exec form, e.g. `[python, -m, my_agent]`) is the pod's start command. Leave it out and the image's own `CMD` runs. |
 | `resources` | Kubernetes `request` and `limit` for `memory` and `cpu`. Defaults: 512Mi and 250m. Maximum limits: 4Gi and 2000m. |
 | `configSchema` | Describes the agent's `defaultConfig`, as a JSON Schema object. A user never sets these at deploy: anything a deployer chooses is an `env` variable. |
@@ -196,6 +197,19 @@ client:
 ```
 
 An undeclared event or command is refused, and so is one whose data does not fit its schema: the SDK checks both in the pod. Names are lowercase letters, digits and underscores. Dotted names such as `stella.interaction_mode` belong to the platform: every agent gets them without declaring them (see [the platform contract](./platform-contract.md#the-screen-and-the-agent)).
+
+### Who starts the conversation
+
+```yaml
+conversation:
+  starts: agent    # the agent speaks first; leave it out, or write participant, if it waits
+```
+
+Declare `starts: agent` when the agent opens the conversation itself, for example by greeting the participant or asking its first question as soon as they join (see `wait_for_participant()`). The participant's chat then reads "The conversation will start in a moment. Please wait." and does not take typed text until the agent's first message arrives. This stops a participant from typing while the agent is still loading, which would otherwise be lost when the agent then opens anyway.
+
+Leave it out, or write `starts: participant`, when the agent waits to be spoken to. The chat then reads "No messages yet. Type a message below." and takes input straight away, as before.
+
+The setting only changes the participant's screen. What the agent does is still up to its own code, so declare what the agent actually does.
 
 ## Rules
 
