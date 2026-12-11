@@ -12,6 +12,13 @@ import { AuthService } from '../auth/auth.service.js';
 import { CreateInvitationDto } from './dto/create-invitation.dto.js';
 import { AcceptInvitationDto } from './dto/accept-invitation.dto.js';
 import { InvitationStatus } from '@prisma/client';
+import {
+  DEFAULT_CONVERSATION_STARTER,
+  conversationStartsFrom,
+  type ConversationStarter,
+} from '../agents/conversation-starts.js';
+import { EnvVarTemplatesService } from '../env-var-templates/env-var-templates.service.js';
+import { EncryptionService } from '../env-var-templates/encryption.service.js';
 
 @Injectable()
 export class InvitationsService {
@@ -23,6 +30,8 @@ export class InvitationsService {
     private authService: AuthService,
     private configService: ConfigService,
     private eventEmitter: EventEmitter2,
+    private envVarTemplates: EnvVarTemplatesService,
+    private encryption: EncryptionService,
   ) {}
 
   /**
@@ -398,6 +407,7 @@ export class InvitationsService {
       visualizerType: invitation.visualizerType,
       visualizerLocked: invitation.visualizerLocked,
       maxSessionDurationSeconds: invitation.maxSessionDurationSeconds,
+      conversationStarts: await this.conversationStartsFor(invitation.sessionId),
     };
   }
 
@@ -498,7 +508,85 @@ export class InvitationsService {
       visualizerType: invitation.visualizerType,
       visualizerLocked: invitation.visualizerLocked,
       maxSessionDurationSeconds: invitation.maxSessionDurationSeconds,
+      conversationStarts: await this.conversationStartsFor(invitation.sessionId),
     };
+  }
+
+  /**
+   * Who opens the conversation in this session (#277): STELLA_CONVERSATION_STARTS
+   * as the newest agent deployed into it gets it, from its env var template with
+   * its own env vars on top. Before any agent exists (a public project's
+   * on-demand session), the same from the saved spawn config, read the way the
+   * spawn will read it. Unset, or nothing to read, gives today's screen.
+   *
+   * Only the one value leaves here; the decrypted env never does.
+   */
+  private async conversationStartsFor(sessionId: string): Promise<ConversationStarter> {
+    const agent = await this.prisma.agentInstance.findFirst({
+      where: { sessionId },
+      orderBy: { createdAt: 'desc' },
+      select: { envVarTemplateId: true, manualEnvVarsEncrypted: true, deployedByUserId: true },
+    });
+    let source: {
+      templateId: string | null;
+      userId: string | null;
+      manualEncrypted: string | null;
+      manualPlain?: Record<string, string>;
+    };
+    if (agent) {
+      source = {
+        templateId: agent.envVarTemplateId,
+        userId: agent.deployedByUserId,
+        manualEncrypted: agent.manualEnvVarsEncrypted,
+      };
+    } else {
+      const session = await this.prisma.session.findUnique({
+        where: { id: sessionId },
+        select: { lastAgentConfig: true },
+      });
+      const saved = (session?.lastAgentConfig ?? null) as Record<string, unknown> | null;
+      if (!saved) return DEFAULT_CONVERSATION_STARTER;
+      const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
+      source = {
+        templateId: text(saved.envVarTemplateId),
+        userId: text(saved.deployedByUserId),
+        manualEncrypted: text(saved.manualEnvVarsEncrypted),
+        manualPlain:
+          saved.envVars && typeof saved.envVars === 'object'
+            ? (saved.envVars as Record<string, string>)
+            : undefined,
+      };
+    }
+
+    try {
+      const manual = source.manualEncrypted
+        ? (this.encryption.decrypt(source.manualEncrypted) as Record<string, string>)
+        : source.manualPlain;
+      const userId = source.templateId ? (source.userId ?? (await this.projectOwnerOf(sessionId))) : null;
+      const { merged } = await this.envVarTemplates.resolveEnvVars(source.templateId, userId, manual);
+      return conversationStartsFrom(merged);
+    } catch (error) {
+      // A template since deleted, or one this deployer no longer owns: the
+      // screen falls back to today's behaviour rather than failing the join.
+      this.logger.warn(
+        `Could not read ${sessionId}'s conversation start setting: ${(error as Error).message}`,
+      );
+      return DEFAULT_CONVERSATION_STARTER;
+    }
+  }
+
+  /** Whom an older agent without a recorded deployer runs as, as restart does. */
+  private async projectOwnerOf(sessionId: string): Promise<string | null> {
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      select: { projectId: true },
+    });
+    if (!session) return null;
+    const membership = await this.prisma.projectMembership.findFirst({
+      where: { projectId: session.projectId, role: { in: ['OWNER', 'ADMIN'] } },
+      select: { userId: true },
+    });
+    return membership?.userId ?? null;
   }
 
   /**

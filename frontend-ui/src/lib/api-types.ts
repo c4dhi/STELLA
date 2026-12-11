@@ -606,6 +606,8 @@ export interface AcceptInvitationResponse {
   visualizerType?: string | null
   visualizerLocked: boolean
   maxSessionDurationSeconds?: number | null
+  /** Who speaks first: the deployment's STELLA_CONVERSATION_STARTS (#277). */
+  conversationStarts?: 'agent' | 'participant'
 }
 
 // ============================================================================

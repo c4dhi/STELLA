@@ -75,6 +75,7 @@ interface SessionData {
   visualizerType: string | null
   visualizerLocked: boolean
   maxSessionDurationSeconds: number | null  // null = no timeout
+  conversationStarts?: 'agent' | 'participant'  // who speaks first: the deployment's STELLA_CONVERSATION_STARTS (#277)
 }
 
 interface ParticipantSessionViewProps {
@@ -1515,6 +1516,7 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
           isLoadingMore={isLoadingMore}
           onLoadMore={loadMoreMessages}
           onSendOptimisticMessage={addOptimisticMessage}
+          conversationStarts={sessionData.conversationStarts}
           onOpenGallery={sessionData.visualizerLocked ? undefined : () => setIsGalleryOpen(true)}
           onOpenSupport={() => setIsSupportOpen(true)}
           isFullscreen={isFullscreen}
@@ -1709,6 +1711,7 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
         isLoadingMore={isLoadingMore}
         onLoadMore={loadMoreMessages}
         onSendOptimisticMessage={addOptimisticMessage}
+        conversationStarts={sessionData.conversationStarts}
       />
 
       {/* Teleprompter Overlay (#241): agent speech, word-by-word highlight.
