@@ -17,7 +17,7 @@ app does: deploy with a voice and language, set up a public agent, tidy up,
 try a connector's tools, read monitoring and admin figures, and set the default playback. Secrets no
 longer pass through an AI chat, and deleting needs its own permission. Only a
 project's owner can delete it, and production comes back by itself after a
-reboot. The Agent SDK is unchanged (0.12.0).
+reboot. An agent that opens the conversation itself now writes its opening in a text session instead of saying it aloud; this comes with Agent SDK 0.12.1.
 
 ### Upgrade notes
 
@@ -76,6 +76,7 @@ reboot. The Agent SDK is unchanged (0.12.0).
 
 ### Fixed
 
+- **An agent that opens the conversation no longer says its first line aloud in a text session.** Before, only a session where every invitation was locked to the Text face started in writing. In any other session the agent heard which interface was on about a second after the participant joined, and an interviewer that greets first had already started speaking. The participant now brings their interface into the room: the join token carries it and the page updates it on every switch, so the agent knows it before its opening. This covers a text-only invitation, an open invitation where the participant picks Text, a public link and a wake. Needs Agent SDK 0.12.1, so rebuild uploaded agents once it is on PyPI ([#1168](https://github.com/c4dhi/STELLA/issues/1168))
 - **Only a project's owner can delete it.** Before, anyone added to a project
   as a collaborator could delete the whole project, with all its sessions and
   transcripts, and the dashboard showed them the delete button. Now only the

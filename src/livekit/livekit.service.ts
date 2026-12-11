@@ -56,12 +56,15 @@ export class LiveKitService {
     roomName: string,
     identity: string,
     name?: string,
-    ttl?: string | number
+    ttl?: string | number,
+    attributes?: Record<string, string>,
   ): Promise<string> {
     const at = new AccessToken(this.apiKey, this.apiSecret, {
       identity,
       name: name || identity,
       ttl: ttl || '24h', // Default to 24 hours for participant tokens
+      // Present from the moment the participant appears in the room (#281).
+      ...(attributes ? { attributes } : {}),
     });
 
     at.addGrant({
@@ -70,6 +73,9 @@ export class LiveKitService {
       canPublish: true,
       canSubscribe: true,
       canPublishData: true,
+      // The participant page updates its own stella.interaction_mode
+      // attribute when the face is switched (#281).
+      canUpdateOwnMetadata: true,
     });
 
     return at.toJwt();

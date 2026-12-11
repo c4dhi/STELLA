@@ -19,6 +19,7 @@ import {
 } from '../agents/conversation-starts.js';
 import { EnvVarTemplatesService } from '../env-var-templates/env-var-templates.service.js';
 import { EncryptionService } from '../env-var-templates/encryption.service.js';
+import { interactionModeAttributes } from '../livekit/interaction-mode-attribute.js';
 
 @Injectable()
 export class InvitationsService {
@@ -378,6 +379,8 @@ export class InvitationsService {
       invitation.session.room.livekitRoomName,
       identity,
       invitation.participantName,
+      undefined,
+      interactionModeAttributes(invitation.visualizerType),
     );
 
     // Generate participant JWT for API authentication
@@ -479,6 +482,8 @@ export class InvitationsService {
       invitation.session.room.livekitRoomName,
       invitation.participant.identity,
       invitation.participant.name,
+      undefined,
+      interactionModeAttributes(invitation.visualizerType),
     );
 
     // Generate new participant JWT for API authentication
