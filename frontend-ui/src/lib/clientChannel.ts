@@ -111,3 +111,27 @@ export async function announceInteractionMode(
   }
   return false
 }
+
+/**
+ * The participant's own LiveKit attribute carrying the same mode (#281). An
+ * announcement is a message: it can arrive after an agent that speaks first
+ * has started aloud, or be lost before the agent listens. The attribute is part
+ * of the participant, so an agent sees it whenever it looks. The join token
+ * sets it; this keeps it current when the face is switched.
+ */
+export const INTERACTION_MODE_ATTRIBUTE = 'stella.interaction_mode'
+
+export interface AttributeSetter {
+  attributes: Readonly<Record<string, string>>
+  setAttributes: (attributes: Record<string, string>) => Promise<void>
+}
+
+/** Set the participant's mode attribute; a token without the grant to change it is logged, not fatal. */
+export async function setInteractionModeAttribute(participant: AttributeSetter, mode: InteractionMode): Promise<void> {
+  if (participant.attributes[INTERACTION_MODE_ATTRIBUTE] === mode) return
+  try {
+    await participant.setAttributes({ [INTERACTION_MODE_ATTRIBUTE]: mode })
+  } catch (error) {
+    console.warn('Could not set the interaction mode attribute:', error)
+  }
+}

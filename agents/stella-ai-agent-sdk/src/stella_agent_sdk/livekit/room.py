@@ -118,6 +118,8 @@ class RoomManager:
         # Callbacks
         self._on_participant_joined: Optional[Callable[[str], None]] = None
         self._on_participant_left: Optional[Callable[[str], None]] = None
+        # A participant's attributes, on joining and on every change (#281).
+        self._on_participant_attributes: Optional[Callable[[str, Dict[str, str]], None]] = None
         self._on_data_received: Optional[Callable[[str, bytes], None]] = None
 
 
@@ -207,6 +209,7 @@ class RoomManager:
         self._room.on("track_unsubscribed", self._on_track_unsubscribed)
         self._room.on("participant_connected", self._on_participant_connected)
         self._room.on("participant_disconnected", self._on_participant_disconnected)
+        self._room.on("participant_attributes_changed", self._on_participant_attributes_changed)
         self._room.on("data_received", self._on_data_received_handler)
 
         # Connect to room
@@ -493,8 +496,24 @@ class RoomManager:
         # Store participant name for speaker attribution
         if participant.name:
             self._participant_names[participant.identity] = participant.name
+        # Before the joined callback: whatever that starts (an opening line)
+        # already knows the participant's interaction mode (#281).
+        self._emit_participant_attributes(participant)
         if self._on_participant_joined:
             self._on_participant_joined(participant.identity)
+
+    def _on_participant_attributes_changed(self, changed: Dict[str, str], participant: rtc.Participant) -> None:
+        """A participant changed their attributes (e.g. switched to the Text face)."""
+        self._emit_participant_attributes(participant)
+
+    def _emit_participant_attributes(self, participant: Any) -> None:
+        if not self._on_participant_attributes:
+            return
+        attributes = dict(getattr(participant, "attributes", None) or {})
+        try:
+            self._on_participant_attributes(participant.identity, attributes)
+        except Exception:
+            logger.exception("[ROOM] participant attributes handler failed for %s", participant.identity)
 
     def _on_participant_disconnected(self, participant: rtc.RemoteParticipant) -> None:
         """Handle participant leaving."""
@@ -753,6 +772,11 @@ class RoomManager:
             except Exception as e:
                 # One bad envelope must not strand the ones behind it.
                 logger.error(f"Error publishing queued data: {e}")
+
+    def on_participant_attributes(self, callback: Callable[[str, Dict[str, str]], None]) -> None:
+        """Register the callback for a participant's attributes, called when they
+        join and whenever they change (one slot, like the others)."""
+        self._on_participant_attributes = callback
 
     def on_participant_joined(self, callback: Callable[[str], None]) -> None:
         """Register callback for participant join events."""

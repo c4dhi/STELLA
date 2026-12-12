@@ -17,7 +17,7 @@ app does: deploy with a voice and language, set up a public agent, tidy up,
 try a connector's tools, read monitoring and admin figures, and set the default playback. Secrets no
 longer pass through an AI chat, and deleting needs its own permission. Only a
 project's owner can delete it, and production comes back by itself after a
-reboot. The Agent SDK is unchanged (0.12.0).
+reboot. An agent that opens the conversation itself now writes its opening in a text session instead of saying it aloud; this comes with Agent SDK 0.12.1.
 
 ### Upgrade notes
 
@@ -26,6 +26,7 @@ reboot. The Agent SDK is unchanged (0.12.0).
 - **Existing MCP tokens and connected apps can no longer delete.** Deleting needs the new `mcp:delete` scope. To let a client delete, create a new personal access token with **Read, write and delete**, or reconnect the app and pick it ([#1048](https://github.com/c4dhi/STELLA/issues/1048))
 - **A server deploy installs the port-forwards as system services.** They start on boot and restart themselves. Set `STELLA_ALERT_WEBHOOK_URL` to get an alert in a chat channel when the site stays down (#1147)
 - **A speech provider setting STELLA can't serve now stops the deploy.** An unknown `STT_PROVIDER` or `TTS_PROVIDER` (including `elevenlabs`, which was never implemented) used to run sherpa or Piper and report healthy; now `validation.sh` refuses it and the service exits with the reason. A deployment with valid providers sees no change (#1101)
+- **Rebuild uploaded agents once Agent SDK 0.12.1 is on PyPI**, so an agent that opens the conversation writes its opening in a text session instead of saying it aloud. Agents built from this repository get it with the deploy ([#1168](https://github.com/c4dhi/STELLA/issues/1168))
 
 ### Added
 
@@ -76,6 +77,7 @@ reboot. The Agent SDK is unchanged (0.12.0).
 
 ### Fixed
 
+- **An agent that opens the conversation no longer says its first line aloud in a text session.** Before, only a session where every invitation was locked to the Text face started in writing. In any other session the agent heard which interface was on about a second after the participant joined, and an interviewer that greets first had already started speaking. The participant now brings their interface into the room: the join token carries it and the page updates it on every switch, so the agent knows it before its opening. This covers a text-only invitation, an open invitation where the participant picks Text, a public link and a wake. Needs Agent SDK 0.12.1, so rebuild uploaded agents once it is on PyPI ([#1168](https://github.com/c4dhi/STELLA/issues/1168))
 - **Only a project's owner can delete it.** Before, anyone added to a project
   as a collaborator could delete the whole project, with all its sessions and
   transcripts, and the dashboard showed them the delete button. Now only the

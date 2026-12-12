@@ -105,7 +105,7 @@ After the upgrade:
 - **MCP clients can no longer send secrets in a call.** An assistant or script that sent API keys or connector tokens to `env_var_templates_create`, `env_var_templates_update`, `connectors_create`, `connectors_update` or as a deploy override now gets a one-time secret request link back instead, and the user enters the values there (see [MCP](../mcp/index.md#secrets)).
 - **Refresh the STELLA tool list in claude.ai** to see this release's new MCP tools: open **Settings → Connectors** and refresh STELLA's tool list, then start a new chat (see [After an update](../mcp/index.md#after-an-update-refresh-the-tool-list)).
 
-No agent needs a restart or a rebuild: the Agent SDK is unchanged at 0.12.0.
+- **To get the text-session opening fix, rebuild uploaded agents with Agent SDK 0.12.1.** With 0.12.1, an agent that opens the conversation writes its first line in a text session and doesn't say it aloud. Agents keep working without a rebuild, but they keep the old behaviour. Agent SDK 0.12.1 is on PyPI before this release reaches production.
 
 ### 2.2.0
 

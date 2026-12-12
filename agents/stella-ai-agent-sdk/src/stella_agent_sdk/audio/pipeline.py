@@ -54,7 +54,8 @@ from stella_agent_sdk.livekit.room import RoomManager
 from stella_agent_sdk.services.stt_client import STTClient, TranscriptEvent
 from stella_agent_sdk.services.tts_client import TTSClient
 from stella_agent_sdk.messages.types import BargeInDecision
-from stella_agent_sdk.client_channel import tts_enabled
+from stella_agent_sdk.client_channel import INTERACTION_MODE_ATTRIBUTE, tts_enabled
+from stella_agent_sdk.participants import is_session_participant, session_participants
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +127,12 @@ _BRIDGE_FIRST_BYTE_TARGET_MS = _env_int("STELLA_BRIDGE_FIRST_BYTE_TARGET_MS", 90
 _RESPONSE_FIRST_BYTE_TARGET_MS = _env_int("STELLA_RESPONSE_FIRST_BYTE_TARGET_MS", 1000)
 _FIRST_BYTE_WARN_MS = _env_int("STELLA_FIRST_BYTE_WARN_MS", 2000)
 _FIRST_BYTE_ALARM_MS = _env_int("STELLA_FIRST_BYTE_ALARM_MS", 4000)
+
+# How long the first spoken line waits for a session participant's interface
+# when nothing has reported it yet (#281): only for a page that sets no
+# stella.interaction_mode attribute. The announcement is sent about 1 s after
+# the agent joins.
+MODE_SETTLE_TIMEOUT_S = 2.0
 
 
 def _first_byte_target_ms(source: str) -> int:
@@ -618,6 +625,12 @@ class AudioPipeline:
         # speech from the microphone is not a turn; the TTS and STT connections
         # stay open, so switching back is instant.
         self._interaction_mode = "voice"
+        # Set once something has said which interface is on (#281): the
+        # deployment at spawn, the screen's announcement, or a session
+        # participant's stella.interaction_mode attribute. Until then the
+        # first spoken line waits briefly (see _settle_interaction_mode), so
+        # an agent that speaks first does not open aloud in a text session.
+        self._mode_settled = asyncio.Event()
 
         # Deployment language PIN (STELLA_LANGUAGE). When set, this deployment
         # is fixed to one language: STT transcription is pinned to it below
@@ -975,6 +988,14 @@ class AudioPipeline:
 
         # Register data message handler for text input from frontend
         self._room.on_data_received(self._handle_data_message)
+
+        # A session participant's interaction-mode attribute (#281): applied
+        # when they join or change it, and now for anyone already here (a
+        # wake, or a participant who joined while speech services connected).
+        on_attributes = getattr(self._room, "on_participant_attributes", None)
+        if callable(on_attributes):
+            on_attributes(self._on_participant_attributes)
+        self.apply_participant_interaction_mode()
 
     @property
     def is_speaking(self) -> bool:
@@ -2647,6 +2668,7 @@ class AudioPipeline:
             logger.debug("TTS disabled (TTS_ENABLED=false), skipping speak()")
             return
 
+        await self._settle_interaction_mode()
         if self._interaction_mode == "text":
             logger.debug("Text interface, skipping speak()")
             return
@@ -2700,12 +2722,86 @@ class AudioPipeline:
         """
         if mode not in ("voice", "text"):
             raise ValueError(f"unknown interaction mode {mode!r}")
+        self._mode_settled.set()
         if mode == self._interaction_mode:
             return
         self._interaction_mode = mode
         logger.info(f"[MODE] interaction mode: {mode}")
         if mode == "text" and self._is_speaking:
             asyncio.create_task(self.stop_speaking())
+
+    def _participant_interaction_mode(self) -> Optional[str]:
+        """The mode session participants in the room carry as their
+        ``stella.interaction_mode`` attribute (#281), or None when none does.
+
+        Only session participants count, never an organiser watching from the
+        session page (#205). If any of them is on text, it is text: a line
+        spoken into a text session is the failure this guards against.
+        """
+        modes = set()
+        for identity in session_participants(self.participant_identities()):
+            mode = self._room_participant_attribute(identity, INTERACTION_MODE_ATTRIBUTE)
+            if mode in ("voice", "text"):
+                modes.add(mode)
+        if not modes:
+            return None
+        return "text" if "text" in modes else "voice"
+
+    def _room_participant_attribute(self, identity: str, key: str) -> Optional[str]:
+        room = getattr(self._room, "room", None)
+        participants = getattr(room, "remote_participants", None) or {}
+        participant = participants.get(identity)
+        attributes = getattr(participant, "attributes", None) or {}
+        value = attributes.get(key)
+        return value if isinstance(value, str) else None
+
+    def apply_participant_interaction_mode(self) -> bool:
+        """Take the mode from the session participants' attributes, if any
+        carries one; returns whether one did."""
+        mode = self._participant_interaction_mode()
+        if mode is None:
+            return False
+        self.set_interaction_mode(mode)
+        return True
+
+    def _on_participant_attributes(self, identity: str, attributes: Dict[str, str]) -> None:
+        """A participant joined or changed their attributes (RoomManager)."""
+        if not is_session_participant(identity):
+            return
+        if INTERACTION_MODE_ATTRIBUTE not in (attributes or {}):
+            return
+        self.apply_participant_interaction_mode()
+
+    async def _settle_interaction_mode(self) -> None:
+        """Before the first spoken line: make sure the mode is known (#281).
+
+        Settled already (spawn, announcement or attribute): returns at once.
+        Otherwise it reads the session participants' attributes. With no session
+        participant in the room (an organiser testing from the session page,
+        which has no text interface) it does not wait. With a session
+        participant whose page sets no attribute (an older page), it waits up
+        to ``MODE_SETTLE_TIMEOUT_S`` for the screen's announcement, then
+        carries on in the mode it has.
+        """
+        if self._mode_settled.is_set():
+            return
+        if self.apply_participant_interaction_mode():
+            return
+        if not session_participants(self.participant_identities()):
+            return
+        logger.info(
+            "[MODE] waiting up to %.1fs for the participant's interface before speaking",
+            MODE_SETTLE_TIMEOUT_S,
+        )
+        try:
+            await asyncio.wait_for(self._mode_settled.wait(), MODE_SETTLE_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            logger.warning(
+                "[MODE] no interface reported within %.1fs; speaking in %s",
+                MODE_SETTLE_TIMEOUT_S,
+                self._interaction_mode,
+            )
+            self._mode_settled.set()
 
     async def _speak_sentence(
         self,
@@ -4370,6 +4466,12 @@ class AudioPipeline:
                     if item is None:
                         break
                     sentence, source, meta = item
+                    # The first line may be queued before the participant's
+                    # interface is known (#281); in text it is not spoken.
+                    await self._settle_interaction_mode()
+                    if self._interaction_mode == "text":
+                        logger.info("[TTS] Text interface: not speaking queued %s sentence", source)
+                        continue
                     # Nothing armed (first sentence of a turn, or the peek below
                     # lost the race). Start synthesis now — this returns at once
                     # and playback begins on the first chunk, so the cost of
