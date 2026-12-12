@@ -26,6 +26,7 @@ reboot. An agent that opens the conversation itself now writes its opening in a 
 - **Existing MCP tokens and connected apps can no longer delete.** Deleting needs the new `mcp:delete` scope. To let a client delete, create a new personal access token with **Read, write and delete**, or reconnect the app and pick it ([#1048](https://github.com/c4dhi/STELLA/issues/1048))
 - **A server deploy installs the port-forwards as system services.** They start on boot and restart themselves. Set `STELLA_ALERT_WEBHOOK_URL` to get an alert in a chat channel when the site stays down (#1147)
 - **A speech provider setting STELLA can't serve now stops the deploy.** An unknown `STT_PROVIDER` or `TTS_PROVIDER` (including `elevenlabs`, which was never implemented) used to run sherpa or Piper and report healthy; now `validation.sh` refuses it and the service exits with the reason. A deployment with valid providers sees no change (#1101)
+- **Rebuild uploaded agents once Agent SDK 0.12.1 is on PyPI**, so an agent that opens the conversation writes its opening in a text session instead of saying it aloud. Agents built from this repository get it with the deploy ([#1168](https://github.com/c4dhi/STELLA/issues/1168))
 
 ### Added
 

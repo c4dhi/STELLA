@@ -250,3 +250,20 @@ def test_room_manager_reports_an_attribute_change():
     manager._on_participant_attributes = lambda identity, attrs: seen.append((identity, attrs))
     manager._on_participant_attributes_changed({ATTR: "text"}, FakeParticipant("participant-1", {ATTR: "text"}))
     assert seen == [("participant-1", {ATTR: "text"})]
+
+
+@pytest.mark.asyncio
+async def test_a_held_first_line_wakes_on_the_attribute_not_only_the_announcement(short_settle):
+    # The participant joined without the attribute (it lands a moment later,
+    # e.g. set by the page right after connecting): the hold ends on it.
+    pipe, room, spoken = make_pipeline([FakeParticipant("participant-1")])
+
+    async def attribute_lands():
+        await asyncio.sleep(0.1)
+        room.change("participant-1", **{ATTR: "text"})
+
+    asyncio.create_task(attribute_lands())
+    start = time.monotonic()
+    await pipe.speak("Hello.")
+    assert spoken == []
+    assert time.monotonic() - start < 0.25
