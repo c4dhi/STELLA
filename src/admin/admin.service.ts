@@ -2,7 +2,11 @@ import { Injectable, Logger, NotFoundException, BadRequestException } from '@nes
 import { Observable, interval, ReplaySubject, merge } from 'rxjs';
 import { map, switchMap, startWith, finalize } from 'rxjs/operators';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { ServerMetricsService, ServerMetrics } from './services/server-metrics.service.js';
+import {
+  ServerMetricsService,
+  SerializableServerMetrics,
+  serializableServerMetrics,
+} from './services/server-metrics.service.js';
 import { KubernetesService } from '../kubernetes/kubernetes.service.js';
 
 interface MessageEvent {
@@ -390,8 +394,8 @@ export class AdminService {
   /**
    * Get current server metrics
    */
-  async getServerMetrics(): Promise<ServerMetrics> {
-    return this.serverMetricsService.collectMetrics();
+  async getServerMetrics(): Promise<SerializableServerMetrics> {
+    return serializableServerMetrics(await this.serverMetricsService.collectMetrics());
   }
 
   /**
@@ -405,22 +409,7 @@ export class AdminService {
       startWith(0),
       switchMap(async () => {
         try {
-          const metrics = await this.serverMetricsService.collectMetrics();
-          // Convert BigInt to string for JSON serialization
-          const serializableMetrics = {
-            ...metrics,
-            memoryTotal: metrics.memoryTotal.toString(),
-            memoryUsed: metrics.memoryUsed.toString(),
-            memoryFree: metrics.memoryFree.toString(),
-            gpuMemoryUsed: metrics.gpuMemoryUsed?.toString() || null,
-            gpuMemoryTotal: metrics.gpuMemoryTotal?.toString() || null,
-            gpus: metrics.gpus.map((gpu) => ({
-              ...gpu,
-              memoryUsed: gpu.memoryUsed.toString(),
-              memoryTotal: gpu.memoryTotal.toString(),
-            })),
-            k8sMemoryUsed: metrics.k8sMemoryUsed?.toString() || null,
-          };
+          const serializableMetrics = await this.getServerMetrics();
           return {
             data: JSON.stringify(serializableMetrics),
             id: `${Date.now()}`,

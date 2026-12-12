@@ -13,7 +13,9 @@ import {
   displayPrefixOf,
   generatePatSecret,
   hashPatSecret,
+  isPatScope,
   looksLikePat,
+  scopesForAccess,
 } from './access-token.util.js';
 
 const DEFAULT_EXPIRY_DAYS = 90;
@@ -97,8 +99,7 @@ export class AccessTokensService {
       );
     }
     const secret = generatePatSecret();
-    const scopes: PatScope[] =
-      dto.access === 'read' ? ['mcp:read'] : ['mcp:read', 'mcp:write'];
+    const scopes: PatScope[] = scopesForAccess(dto.access ?? 'read_write');
     const days = dto.expiresInDays ?? DEFAULT_EXPIRY_DAYS;
     const row = await this.prisma.personalAccessToken.create({
       data: {
@@ -184,9 +185,7 @@ export class AccessTokensService {
     return {
       user,
       tokenId: row.id,
-      scopes: row.scopes.filter(
-        (s): s is PatScope => s === 'mcp:read' || s === 'mcp:write',
-      ),
+      scopes: row.scopes.filter(isPatScope),
     };
   }
 }

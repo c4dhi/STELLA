@@ -3,6 +3,7 @@ import { deepmergeCustom } from 'deepmerge-ts'
 import { invalidEnvVarValues } from '../agent-package/env-var-settings.js'
 import { requestedSdkProblem } from '../agent-package/sdk-support.js'
 import type { AgentRequirements } from './agent-requirements.js'
+import { conversationStartsProblem } from './conversation-starts.js'
 
 /**
  * Checks a deployment against what its agent type declares. Pure functions of
@@ -34,6 +35,7 @@ export function assertDeployRequest(
     ...configuratorProblems(requirements, config),
     ...envProblems(requirements, env),
     ...sdkProblems(requirements),
+    ...[conversationStartsProblem(env)].filter((p): p is string => p !== null),
   ]
   if (problems.length > 0) {
     throw new BadRequestException(`Cannot deploy ${slug}: ${problems.join('; ')}`)

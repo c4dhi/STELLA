@@ -259,7 +259,7 @@ class LoopAgent(BaseAgent):
 | `await complete_session(reason="completed")` | Waits for speech to finish, shows the completion overlay, stops the loop after the current turn |
 | `start_turn(**metadata)` | Opens a turn the agent starts itself |
 | `await send_client_command(command, **data)` | Sends a declared command to the device now |
-| `await wait_for_participant(timeout=None)` | For agents that speak first: waits until the session should start |
+| `await wait_for_participant(timeout=None)` | For agents that speak first: waits until the session should start. Deploy them with [`STELLA_CONVERSATION_STARTS=agent`](../architecture/environment-variables.md#who-starts-the-conversation), so the participant's chat waits for the opening |
 | `human_participants()`, `session_participants()` | Identities in the room now |
 | `defer_tool(name, coro)` | Runs a long tool call as a task that is cancelled if the session ends first |
 | `send_turn_language(input, original_text=..., resolved_language=..., redecoded=...)` | Stores the turn's resolved language with its message |

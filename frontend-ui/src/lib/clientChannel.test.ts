@@ -53,3 +53,31 @@ describe('client channel', () => {
     expect(sent[1].data).toMatchObject({ mode: 'text' })
   })
 })
+
+describe('interaction mode attribute (#281)', () => {
+  it('sets the mode on the participant, and only when it changes', async () => {
+    const { setInteractionModeAttribute, INTERACTION_MODE_ATTRIBUTE } = await import('./clientChannel')
+    const attributes: Record<string, string> = {}
+    const participant = {
+      attributes,
+      setAttributes: vi.fn<(next: Record<string, string>) => Promise<void>>(async (next) => {
+        Object.assign(attributes, next)
+      }),
+    }
+    await setInteractionModeAttribute(participant, 'text')
+    expect(participant.setAttributes).toHaveBeenCalledWith({ [INTERACTION_MODE_ATTRIBUTE]: 'text' })
+    await setInteractionModeAttribute(participant, 'text')
+    expect(participant.setAttributes).toHaveBeenCalledTimes(1)
+    await setInteractionModeAttribute(participant, 'voice')
+    expect(attributes[INTERACTION_MODE_ATTRIBUTE]).toBe('voice')
+  })
+
+  it('a token without the grant to change it does not break the session', async () => {
+    const { setInteractionModeAttribute } = await import('./clientChannel')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const participant = { attributes: {}, setAttributes: vi.fn<() => Promise<void>>(async () => { throw new Error('denied') }) }
+    await expect(setInteractionModeAttribute(participant, 'text')).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+})

@@ -35,6 +35,9 @@ const INSTRUCTIONS = [
   'Every write returns the resulting object as the matching _get shows it, so there is no need to fetch it again.',
   'A failed call returns { error: { status, message } }; 404 also means the user has no access to it.',
   'platform_settings_get and platform_settings_update are listed only to system admins.',
+  'whoami returns toolCount, how many tools this connection should list. If your own tool list has a different',
+  'number, it is out of date (STELLA was updated since you connected): tell the user to reconnect the STELLA',
+  'connector in their app, rather than saying a tool or feature does not exist.',
 ].join(' ');
 
 // The same settings as the global pipe in main.ts.
@@ -44,13 +47,34 @@ const validationPipe = new ValidationPipe({
   forbidNonWhitelisted: true,
 });
 
-function errorResult(status: number, message: string): CallToolResult {
+function errorResult(
+  status: number,
+  message: string,
+  details?: Record<string, unknown>,
+): CallToolResult {
   return {
     isError: true,
     content: [
-      { type: 'text', text: JSON.stringify({ error: { status, message } }) },
+      {
+        type: 'text',
+        text: JSON.stringify({ error: { status, message, ...details } }),
+      },
     ],
   };
+}
+
+/**
+ * Extra fields a refusal hands back next to its message, e.g. the secret
+ * request link a refused secret should go through instead (#1078). A tool
+ * puts them under `details` in the HttpException's response.
+ */
+function detailsOf(error: HttpException): Record<string, unknown> | undefined {
+  const response = error.getResponse();
+  if (typeof response !== 'object' || response === null) return undefined;
+  const details = (response as { details?: unknown }).details;
+  return details && typeof details === 'object'
+    ? (JSON.parse(JSON.stringify(details)) as Record<string, unknown>)
+    : undefined;
 }
 
 function messageOf(error: HttpException): string {
@@ -60,6 +84,9 @@ function messageOf(error: HttpException): string {
   if (Array.isArray(message)) return message.join('; ');
   return typeof message === 'string' ? message : error.message;
 }
+
+// Audit rows written for refused calls to hidden tools in one request (#1048).
+export const MAX_AUDITED_HIDDEN_CALLS = 20;
 
 /**
  * Builds one McpServer per request (stateless Streamable HTTP), exposing only
@@ -94,6 +121,41 @@ export class McpServerFactory {
     return auth.scopes.includes(tool.scope) && (!tool.systemAdminOnly || auth.user.isSystemAdmin === true);
   }
 
+  /**
+   * A tool this caller can't see is never registered, so the SDK answers a
+   * call to it by name with "Tool not found" before run() is reached. Record
+   * those refusals here, from the JSON-RPC body, so every call is audited (#1048).
+   */
+  async recordHiddenCalls(body: unknown, auth: McpAuthContext): Promise<void> {
+    const messages = Array.isArray(body) ? body : [body];
+    const hidden = messages.flatMap((message) => {
+      if (message?.method !== 'tools/call') return [];
+      const tool = this.tools.find((t) => t.name === message.params?.name);
+      return tool && !this.visibleTo(tool, auth) ? [{ tool, message }] : [];
+    });
+    // A batch could carry any number of these: cap the audit rows one request writes.
+    const skipped = hidden.length - MAX_AUDITED_HIDDEN_CALLS;
+    if (skipped > 0) {
+      this.logger.warn(
+        `User ${auth.user.userId} sent ${hidden.length} calls to tools they can't see in one request; ${skipped} not audited`,
+      );
+    }
+    for (const { tool, message } of hidden.slice(0, MAX_AUDITED_HIDDEN_CALLS)) {
+      await this.audit.record({
+        userId: auth.user.userId,
+        tokenId: auth.tokenId,
+        oauthGrantId: auth.oauthGrantId,
+        tool: tool.name,
+        args: message.params?.arguments,
+        success: false,
+        errorCode: auth.scopes.includes(tool.scope)
+          ? 'not_system_admin'
+          : 'insufficient_scope',
+        durationMs: 0,
+      });
+    }
+  }
+
   create(auth: McpAuthContext): McpServer {
     const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
     for (const tool of this.tools) {
@@ -126,6 +188,7 @@ export class McpServerFactory {
       auth,
       validate: (dto, value) =>
         validationPipe.transform(value ?? {}, { type: 'body', metatype: dto }),
+      visibleToolCount: this.toolNamesFor(auth).length,
     };
     try {
       // Tools a token cannot use are not listed, but a client may still call one by name.
@@ -154,7 +217,11 @@ export class McpServerFactory {
     } catch (error) {
       if (error instanceof HttpException) {
         errorCode = String(error.getStatus());
-        return errorResult(error.getStatus(), messageOf(error));
+        return errorResult(
+          error.getStatus(),
+          messageOf(error),
+          detailsOf(error),
+        );
       }
       errorCode = 'internal';
       this.logger.error(

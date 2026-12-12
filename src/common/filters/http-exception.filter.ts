@@ -23,9 +23,11 @@ export function statusForMulterError(error: MulterError): number {
     : HttpStatus.BAD_REQUEST;
 }
 
-const SECRET_PARAM = /token|secret|password|api[_-]?key/i;
-// Env var maps (template `variables`, agent `envVars`): every value is a key.
-const SECRET_MAP = /^(variables|envVars|manualEnvVars)$/;
+// `envFile`: the text of a .env file sent to a secret request link (#1078).
+const SECRET_PARAM = /token|secret|password|api[_-]?key|^envFile$/i;
+// Env var maps (template `variables`, agent `envVars`, a secret request
+// fill's `values`): every value is a key.
+const SECRET_MAP = /^(variables|envVars|manualEnvVars|values)$/;
 
 function decode(part: string): string {
   try {
@@ -66,8 +68,11 @@ export function redactUrl(url: string, params: Record<string, unknown> = {}): st
 }
 
 /** A copy of a request body, params or query with secret values masked, at any depth. */
-export function redactSecrets(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redactSecrets);
+export function redactSecrets(value: unknown, whole = true): unknown {
+  // A raw text body (a .env file uploaded to a secret request link, #1078,
+  // or a webhook's JWT) is logged by its size only.
+  if (whole && typeof value === 'string' && value !== '') return `REDACTED (${value.length} chars)`;
+  if (Array.isArray(value)) return value.map((v) => redactSecrets(v, false));
   if (value === null || typeof value !== 'object') return value;
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).map(([k, v]) => {
@@ -75,7 +80,7 @@ export function redactSecrets(value: unknown): unknown {
       if (SECRET_MAP.test(k) && v !== null && typeof v === 'object' && !Array.isArray(v)) {
         return [k, Object.fromEntries(Object.keys(v).map((name) => [name, 'REDACTED']))];
       }
-      return [k, redactSecrets(v)];
+      return [k, redactSecrets(v, false)];
     }),
   );
 }

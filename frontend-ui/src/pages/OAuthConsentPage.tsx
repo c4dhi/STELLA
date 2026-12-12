@@ -6,19 +6,7 @@ import { apiClient } from '../services/ApiClient'
 import { useAuthStore } from '../store/authStore'
 import { OnboardingLayout, OnboardingCard, StellaBranding, GradientButton } from '../components/onboarding'
 import type { AccessTokenAccess, OAuthAuthorizationRequestView } from '../lib/api-types'
-
-const accessOptions: { value: AccessTokenAccess; label: string; description: string }[] = [
-  {
-    value: 'read_write',
-    label: 'Read and write',
-    description: 'Everything read only allows, and also create or change your personas, plans and agent configs, and start and end sessions, agents and invitation links.',
-  },
-  {
-    value: 'read',
-    label: 'Read only',
-    description: 'Read your personas, plans and agent configs, and the sessions, transcripts and agent logs in your projects.',
-  },
-]
+import { accessOptionsFor } from '../lib/mcpAccess'
 
 /**
  * MCP sign-in consent (#772). An app such as Claude or ChatGPT sent the user
@@ -62,8 +50,7 @@ export default function OAuthConsentPage() {
     }
   }
 
-  const canWrite = request?.requestedScopes.includes('mcp:write') ?? false
-  const options = accessOptions.filter(o => o.value === 'read' || canWrite)
+  const options = accessOptionsFor(request?.requestedScopes ?? [])
 
   return (
     <OnboardingLayout>

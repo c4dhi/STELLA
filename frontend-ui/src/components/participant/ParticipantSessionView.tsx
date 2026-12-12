@@ -39,7 +39,7 @@ import { useTeleprompter } from '../../hooks/useTeleprompter'
 import { usePersistedState } from '../../hooks/usePersistedState'
 import { applyAgentAudioSilencing } from '../../lib/agentAudio'
 import { applyAgentReply } from './agentMessages'
-import { announceInteractionMode, createClientChannel, type InteractionMode } from '../../lib/clientChannel'
+import { announceInteractionMode, createClientChannel, setInteractionModeAttribute, type InteractionMode } from '../../lib/clientChannel'
 import type { DeliveryStatus } from '../../lib/types'
 
 // Message type for participant chat - extends basic message with delivery tracking
@@ -75,6 +75,7 @@ interface SessionData {
   visualizerType: string | null
   visualizerLocked: boolean
   maxSessionDurationSeconds: number | null  // null = no timeout
+  conversationStarts?: 'agent' | 'participant'  // who speaks first: the deployment's STELLA_CONVERSATION_STARTS (#277)
 }
 
 interface ParticipantSessionViewProps {
@@ -313,6 +314,10 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
           sessionData.connectionInfo.serverUrl,
           sessionData.connectionInfo.token
         )
+
+        // The mode as this participant's own attribute (#281): the join token
+        // already carries the face it opens on; this covers an older token.
+        void setInteractionModeAttribute(newRoom.localParticipant, interactionModeRef.current)
 
         // An agent deployed before this invitation was created (#205) can
         // already be in the room by the time we connect, so ParticipantConnected
@@ -918,10 +923,9 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
 
   // Handle participant joined (for real-time notifications)
   const handleParticipantConnected = useCallback((participant: RemoteParticipant) => {
-    // An agent that joins (or restarts) always starts in voice unless a
-    // text-locked invitation told it otherwise at spawn (#205): tell it the
-    // room's actual mode either way, once it has had a moment to start
-    // listening, so a participant who never switches faces still corrects it.
+    // An agent that joins (or restarts) reads this participant's mode
+    // attribute before it speaks (#281). Tell it over the channel too, once it
+    // has had a moment to start listening, for an agent on an older SDK.
     if (participant.identity.startsWith('agent-')) {
       setTimeout(() => void announceInteractionMode(clientChannel, interactionModeRef.current), 1000)
     }
@@ -1210,6 +1214,7 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
     if (!room || room.state !== 'connected') return
     if (interactionModeRef.current === interactionMode) return
     interactionModeRef.current = interactionMode
+    void setInteractionModeAttribute(room.localParticipant, interactionMode)
     void announceInteractionMode(clientChannel, interactionMode)
     if (interactionMode === 'text' && !isMuted) {
       mutedForTextRef.current = true
@@ -1515,6 +1520,7 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
           isLoadingMore={isLoadingMore}
           onLoadMore={loadMoreMessages}
           onSendOptimisticMessage={addOptimisticMessage}
+          conversationStarts={sessionData.conversationStarts}
           onOpenGallery={sessionData.visualizerLocked ? undefined : () => setIsGalleryOpen(true)}
           onOpenSupport={() => setIsSupportOpen(true)}
           isFullscreen={isFullscreen}
@@ -1709,6 +1715,7 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
         isLoadingMore={isLoadingMore}
         onLoadMore={loadMoreMessages}
         onSendOptimisticMessage={addOptimisticMessage}
+        conversationStarts={sessionData.conversationStarts}
       />
 
       {/* Teleprompter Overlay (#241): agent speech, word-by-word highlight.

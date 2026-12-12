@@ -3,9 +3,10 @@ import { InvitationsService } from './invitations.service.js';
 import { InvitationsController } from './invitations.controller.js';
 import { LiveKitModule } from '../livekit/livekit.module.js';
 import { AuthModule } from '../auth/auth.module.js';
+import { EnvVarTemplatesModule } from '../env-var-templates/env-var-templates.module.js';
 
 @Module({
-  imports: [LiveKitModule, AuthModule],
+  imports: [LiveKitModule, AuthModule, EnvVarTemplatesModule],
   controllers: [InvitationsController],
   providers: [InvitationsService],
   exports: [InvitationsService],

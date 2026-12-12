@@ -594,6 +594,37 @@ wizard_boolean_input() {
 # Select from Options
 # =============================================================================
 
+# Append the operator's current value to an option list that does not contain
+# it, so it can be pre-selected instead of silently swapped for options[0].
+# Both pickers default the cursor to the first entry when nothing matches, so
+# without this a value the list does not know about (an option that was
+# removed, a hand-edited entry) is rewritten to the first option the moment
+# the operator presses Enter, with no prompt and no warning.
+# Takes the array by NAME (bash 3.2 has no namerefs).
+# Usage: wizard_keep_unlisted_current options "$current"
+wizard_keep_unlisted_current() {
+    local array_name="$1"
+    local current="$2"
+
+    if [[ -z "$current" ]]; then
+        return 0
+    fi
+
+    local count
+    eval "count=\${#${array_name}[@]}"
+
+    local i item
+    for ((i=0; i<count; i++)); do
+        eval "item=\${${array_name}[\$i]}"
+        if [[ "$item" == "$current" ]]; then
+            return 0
+        fi
+    done
+
+    eval "${array_name}+=(\"\$current\")"
+    return 0
+}
+
 # Select from list of options
 # Usage: result=$(wizard_select_input "Provider" "Description" "current" "option1,option2,option3")
 # Note: All display output goes to stderr, only result goes to stdout
@@ -606,6 +637,7 @@ wizard_select_input() {
 
     # Parse options
     IFS=',' read -ra options <<< "$options_str"
+    wizard_keep_unlisted_current options "$current"
     local num_options=${#options[@]}
 
     # Find current selection index
@@ -1441,6 +1473,7 @@ wizard_select_compact() {
     local options_str="$3"
 
     IFS=',' read -ra options <<< "$options_str"
+    wizard_keep_unlisted_current options "$current"
     local num_options=${#options[@]}
 
     local selected=0

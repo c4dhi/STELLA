@@ -48,6 +48,8 @@ export type ConnectorResponse = {
   url: string;
   authType: ConnectorAuthTypeInput;
   hasCredential: boolean;
+  /** A bearer connector with no token yet: waiting for its secret request link (#1078). */
+  awaitingToken: boolean;
   status: 'untested' | 'ok' | 'error';
   lastError: string | null;
   lastCheckedAt: Date | null;
@@ -114,6 +116,7 @@ export function toConnectorResponse(c: ConnectorWithShares): ConnectorResponse {
     url: c.url,
     authType: c.authType === ConnectorAuthType.NONE ? 'none' : 'bearer',
     hasCredential: !!c.credentialEncrypted,
+    awaitingToken: c.authType === ConnectorAuthType.BEARER && !c.credentialEncrypted,
     status: c.status.toLowerCase() as ConnectorResponse['status'],
     lastError: c.lastError,
     lastCheckedAt: c.lastCheckedAt,
@@ -263,13 +266,20 @@ export class ConnectorsService {
     );
   }
 
+  /**
+   * `tokenLater`: a bearer connector may be created without its token, which
+   * then comes through a secret request link (#1078, MCP). It cannot be tested
+   * or bound until it has one.
+   */
   async create(
     userId: string,
     dto: CreateConnectorDto,
+    opts: { tokenLater?: boolean } = {},
   ): Promise<ConnectorResponse> {
     const url = this.cleanUrl(dto.url);
     const authType = dto.authType ?? 'bearer';
-    if (authType === 'bearer' && !dto.token?.trim()) {
+    const token = dto.token?.trim();
+    if (authType === 'bearer' && !token && !opts.tokenLater) {
       throw new BadRequestException('A bearer connector needs a token');
     }
     try {
@@ -283,7 +293,7 @@ export class ConnectorsService {
           url,
           authType: AUTH_TO_DB[authType],
           credentialEncrypted:
-            authType === 'bearer' ? this.encryptToken(dto.token!.trim()) : null,
+            authType === 'bearer' && token ? this.encryptToken(token) : null,
         },
       });
       return toConnectorResponse(row);
@@ -296,6 +306,7 @@ export class ConnectorsService {
     id: string,
     userId: string,
     dto: UpdateConnectorDto,
+    opts: { tokenLater?: boolean } = {},
   ): Promise<ConnectorResponse> {
     const existing = await this.owned(id, userId);
     const data: Prisma.ConnectorUpdateInput = {};
@@ -325,7 +336,13 @@ export class ConnectorsService {
     } else if (dto.token !== undefined) {
       data.credentialEncrypted = this.encryptToken(dto.token.trim());
       reachChanged = true;
-    } else if (!existing.credentialEncrypted) {
+    } else if (
+      !existing.credentialEncrypted &&
+      existing.authType === ConnectorAuthType.NONE &&
+      !opts.tokenLater
+    ) {
+      // Switching to bearer needs the token in the same save. A bearer
+      // connector still waiting for its token (#1078) can be renamed meanwhile.
       throw new BadRequestException('A bearer connector needs a token');
     }
     if (reachChanged) {
@@ -356,6 +373,7 @@ export class ConnectorsService {
   /** MCP initialize + tools/list; stores the result as the tool snapshot. */
   async test(id: string, userId: string): Promise<ConnectorTestResponse> {
     const connector = await this.owned(id, userId);
+    this.assertHasToken(connector);
     const started = Date.now();
     try {
       const { serverInfo, tools } = await this.mcp.probe(
@@ -527,9 +545,17 @@ export class ConnectorsService {
             id: { in: ids },
             OR: [{ userId }, { shares: { some: { projectId } } }],
           },
-          select: { id: true, handle: true, name: true, toolsSnapshot: true },
+          select: {
+            id: true,
+            handle: true,
+            name: true,
+            toolsSnapshot: true,
+            authType: true,
+            credentialEncrypted: true,
+          },
         })
       : [];
+    for (const connector of available) this.assertHasToken(connector);
     try {
       return resolveConnectorBindings(requests, slots, available);
     } catch (error) {
@@ -564,6 +590,17 @@ export class ConnectorsService {
       select: { id: true },
     });
     if (!membership) throw new NotFoundException('Project not found');
+  }
+
+  /** 400 for a bearer connector still waiting for its token (#1078). */
+  private assertHasToken(
+    connector: Pick<Connector, 'name' | 'authType' | 'credentialEncrypted'>,
+  ): void {
+    if (connector.authType === ConnectorAuthType.BEARER && !connector.credentialEncrypted) {
+      throw new BadRequestException(
+        `Connector ${connector.name} has no token yet; its owner enters it through a secret request link`,
+      );
+    }
   }
 
   /** Only the owner sees, edits, tests, shares or deletes a connector here. */

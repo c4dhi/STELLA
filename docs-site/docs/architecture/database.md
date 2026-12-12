@@ -386,6 +386,10 @@ Variables are encrypted at rest using AES-256-GCM with the format:
 {iv}:{authTag}:{encryptedData}
 ```
 
+### SecretRequest
+
+A one-time link through which a user enters secrets that an MCP client asked for, so they never pass through the chat (#1078). It targets one env var template, connector or agent type (`kind`: `TEMPLATE_KEYS`, `CONNECTOR_TOKEN`, `DEPLOY_OVERRIDE`). Only the sha-256 of its token is stored. A fill is written to its target at once, except a deploy override's values, which are kept encrypted in `valuesEncrypted` until one deploy takes them, for an hour at most. The row records when the link was opened and filled, how, from which IP address and user agent, and which keys were set.
+
 ## User Messaging
 
 ### UserMessage
@@ -396,7 +400,7 @@ Generic inbox for user notifications.
 model UserMessage {
   id                String          @id @default(uuid())
   userId            String
-  type              UserMessageType // PROJECT_INVITATION
+  type              UserMessageType // PROJECT_INVITATION, SECRETS_SET, …
   title             String
   body              String?
   read              Boolean         @default(false)
@@ -405,6 +409,8 @@ model UserMessage {
   createdAt         DateTime        @default(now())
 }
 ```
+
+`SECRETS_SET` tells a user that a secret request link of theirs was filled, naming the keys set, never a value (#1078).
 
 ### ProjectInvitation
 

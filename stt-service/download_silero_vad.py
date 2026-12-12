@@ -31,10 +31,14 @@ def download_silero_vad():
     print("[Silero VAD Download] Cloning silero-vad repository...")
 
     try:
-        # Pinned to v6.2.1 — upstream has been MIT since v4. Do not move to an
-        # unpinned ref without re-verifying the license.
+        # Pinned to v6.2.3 — upstream has been MIT since v4, confirmed again at
+        # this tag. v6.2.3 is also the first release whose hubconf.py drops
+        # torchaudio from its declared hub dependencies (#1118); the
+        # OnnxWrapper/VADIterator classes this service actually uses are
+        # byte-identical to v6.2.1. Do not move to an unpinned ref without
+        # re-verifying the license.
         result = subprocess.run(
-            ["git", "clone", "--depth", "1", "--branch", "v6.2.1",
+            ["git", "clone", "--depth", "1", "--branch", "v6.2.3",
              "https://github.com/snakers4/silero-vad.git", local_repo],
             capture_output=True,
             text=True,
@@ -57,9 +61,19 @@ def download_silero_vad():
 
     print(f"[Silero VAD Download] Found ONNX files: {onnx_files}")
 
-    # Test loading the model
+    # Test loading the model. torch itself is only present on a GPU build
+    # (requirements-gpu.txt); a sherpa-only CPU build has no torch at all, and
+    # that's a legitimate skip. Anything that fails after torch imports fine
+    # -- such as a transitive import inside torch.hub.load -- is a real
+    # failure and must not be swallowed the same way: that's exactly how the
+    # missing-torchaudio break at Silero v6.2.1 (#1118) went uncaught here.
     try:
         import torch
+    except ImportError:
+        print("[Silero VAD Download] torch not installed, skipping model test")
+        return True  # Still success - files are downloaded
+
+    try:
         print("[Silero VAD Download] Testing model load from local repo...")
 
         model, utils = torch.hub.load(
@@ -84,10 +98,6 @@ def download_silero_vad():
 
         print(f"[Silero VAD Download] Total size: {total_size/1024:.1f} MB")
         return True
-
-    except ImportError:
-        print("[Silero VAD Download] torch not installed, skipping model test")
-        return True  # Still success - files are downloaded
 
     except Exception as e:
         print(f"[Silero VAD Download] Model test failed: {e}")

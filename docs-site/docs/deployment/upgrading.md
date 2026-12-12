@@ -46,11 +46,11 @@ Choose **Export**. The wizard asks whether to include metrics and logs (not need
 
 ## The upgrade
 
-Fetch the release, check out its tag, for example `v2.2.0`, and install that release's Node packages:
+Fetch the release, check out its tag, for example `v2.3.0`, and install that release's Node packages:
 
 ```bash
 git fetch --tags
-git checkout v2.2.0
+git checkout v2.3.0
 npm ci
 ```
 
@@ -74,11 +74,38 @@ All pods should be `Running` and ready, and started just now (the `AGE` column):
 kubectl -n ai-agents get pods
 ```
 
-Then open the web interface and sign in. **Settings** shows the version at the bottom of its sidebar, for example `STELLA v2.2.0`. Start one short session with a voice. If the voice is silent, see [Troubleshooting](#troubleshooting).
+Then open the web interface and sign in. **Settings** shows the version at the bottom of its sidebar, for example `STELLA v2.3.0`. Start one short session with a voice. If the voice is silent, see [Troubleshooting](#troubleshooting).
 
 ## Manual steps per version
 
 Run the steps of every version you pass, oldest first. A version not listed here needs none.
+
+### 2.3.0
+
+The deploy applies one new database migration on its own, which adds the table behind secret request links and a new inbox message type. Back up first, as described above. The STT and TTS images are rebuilt once, as the deploy now checks the selected speech provider.
+
+Before the upgrade, check that your speech providers are ones STELLA serves. An unknown `STT_PROVIDER` or `TTS_PROVIDER`, including `TTS_PROVIDER=elevenlabs`, now stops the deploy instead of falling back to sherpa or Piper:
+
+```bash
+grep -E '^(STT|TTS)_PROVIDER=' .env.production
+```
+
+`STT_PROVIDER` must be `sherpa`, `whisper` or `azure`. `TTS_PROVIDER` must be `piper`, `kokoro`, `chatterbox`, `qwen3`, `azure` or `auto`. No line means the defaults, `sherpa` and `piper`. To use Azure AI Speech, see [Azure AI Speech](./azure-speech.md).
+
+After the upgrade:
+
+- **On a production server, check that the port-forwards are system services.** The deploy installs them as systemd units, which start on boot and restart themselves, and it needs passwordless `sudo` for that. Without it, the deploy falls back to the old loops and says so. Check with:
+
+  ```bash
+  systemctl is-active stella-ai-agents-port-forward-frontend stella-ai-agents-port-forward-backend stella-ai-agents-health.timer
+  ```
+
+  Each line should say `active`. To get an alert in a chat channel when the site stops answering, set `STELLA_ALERT_WEBHOOK_URL` in `.env.production` and deploy again (see [Production deployment](./production.md)).
+- **MCP tokens and connected apps can no longer delete.** Deleting now needs the `mcp:delete` scope. Existing tokens and apps keep read and write. To let one delete, create a new token, or disconnect the app and connect it again, and choose **Read, write and delete** (see [MCP](../mcp/index.md#scopes-read-write-and-delete)).
+- **MCP clients can no longer send secrets in a call.** An assistant or script that sent API keys or connector tokens to `env_var_templates_create`, `env_var_templates_update`, `connectors_create`, `connectors_update` or as a deploy override now gets a one-time secret request link back instead, and the user enters the values there (see [MCP](../mcp/index.md#secrets)).
+- **Refresh the STELLA tool list in claude.ai** to see this release's new MCP tools: open **Settings → Connectors** and refresh STELLA's tool list, then start a new chat (see [After an update](../mcp/index.md#after-an-update-refresh-the-tool-list)).
+
+- **To get the text-session opening fix, rebuild uploaded agents with Agent SDK 0.12.1.** With 0.12.1, an agent that opens the conversation writes its first line in a text session and doesn't say it aloud. Agents keep working without a rebuild, but they keep the old behaviour. Agent SDK 0.12.1 is on PyPI before this release reaches production.
 
 ### 2.2.0
 

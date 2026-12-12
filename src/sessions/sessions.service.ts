@@ -78,6 +78,19 @@ export const TRANSCRIPT_MESSAGE_TYPES = [
   'participant_joined', 'participant_left', 'participant_event',
 ];
 
+/** Agent-internal rows (expert decisions, plan updates) — exportTranscript's `mode=full`/`includeDebug`. */
+const DEBUG_MESSAGE_TYPES = [
+  'debug', 'decision_stream', 'expert_status', 'prompt_execution',
+  'safety_check', 'plan_progress_update', 'plan_deliverable_update',
+  'state_change_notification', 'complete_todo_list', 'llm_config',
+  'task_progress_update', 'progress_update', 'task_update',
+];
+
+/** Sub-agent verdict types — exportTranscript's `mode=verdicts`, surfaced alongside the chat. */
+const VERDICT_MESSAGE_TYPES = ['expert_status', 'safety_check'];
+
+export type TranscriptMode = 'transcript' | 'verdicts' | 'full' | 'custom';
+
 @Injectable()
 export class SessionsService {
   private readonly logger = new Logger(SessionsService.name);
@@ -939,6 +952,149 @@ export class SessionsService {
     return { success: true, lastSeenAt: new Date().toISOString() };
   }
 
+  /**
+   * Same message-type resolution exportTranscript and getMessages both use:
+   * explicit `types` wins, then `mode`, then the legacy `includeDebug`
+   * boolean, defaulting to transcript-only. `mode: 'custom'` with no `types`
+   * falls back to the default rather than silently returning an empty page.
+   */
+  private resolveTranscriptMessageTypes(options: {
+    mode?: TranscriptMode;
+    types?: string[];
+    includeDebug?: boolean;
+  }): { mode: TranscriptMode; messageTypes: string[] } {
+    const hasCustomTypes = !!options.types && options.types.length > 0;
+    const requestedMode: TranscriptMode = hasCustomTypes
+      ? 'custom'
+      : (options.mode ?? (options.includeDebug ? 'full' : 'transcript'));
+    const mode: TranscriptMode =
+      requestedMode === 'custom' && !hasCustomTypes
+        ? 'transcript'
+        : requestedMode;
+
+    const messageTypes =
+      mode === 'custom'
+        ? (options.types ?? [])
+        : mode === 'full'
+          ? [...TRANSCRIPT_MESSAGE_TYPES, ...DEBUG_MESSAGE_TYPES]
+          : mode === 'verdicts'
+            ? [...TRANSCRIPT_MESSAGE_TYPES, ...VERDICT_MESSAGE_TYPES]
+            : TRANSCRIPT_MESSAGE_TYPES;
+
+    return { mode, messageTypes };
+  }
+
+  /**
+   * Deliverables collected during the session, attributed to the nearest
+   * preceding user message in `messages`. Shared by exportTranscript (the
+   * whole session in one call, so `pageSpan` stays at its default of "this
+   * is the only page") and getMessages (one page of a paginated scroll).
+   *
+   * A deliverable only attaches here when `collectedAt` falls within this
+   * page's own timestamp span: after the page's last message it belongs to
+   * a page not yet fetched unless `pageSpan.isNewestPage` says there isn't
+   * one, and before the page's first message it belongs to an earlier page
+   * unless `pageSpan.isOldestPage` says there isn't one. Otherwise it would
+   * fabricate an attribution to this page's nearest message for a value that
+   * actually happened on a different page.
+   */
+  private async attachDeliverables(
+    sessionId: string,
+    messages: {
+      id: string;
+      role: string | null;
+      messageType: string;
+      timestamp: Date;
+    }[],
+    pageSpan: { isNewestPage: boolean; isOldestPage: boolean } = {
+      isNewestPage: true,
+      isOldestPage: true,
+    },
+  ): Promise<{
+    deliverablesSummary?: Record<string, TranscriptDeliverableSummaryEntry>;
+    messageDeliverables: Map<string, TranscriptMessageDeliverable[]>;
+  }> {
+    const messageDeliverables = new Map<
+      string,
+      TranscriptMessageDeliverable[]
+    >();
+
+    const sessionState = await this.prisma.sessionState.findUnique({
+      where: { sessionId },
+      select: { deliverables: true, planData: true },
+    });
+    const collected = this.parseJsonRecord<DeliverableValue>(
+      sessionState?.deliverables,
+    );
+    if (!collected) {
+      return { deliverablesSummary: undefined, messageDeliverables };
+    }
+
+    const planData = sessionState!.planData as PlanData | null;
+    const planLookup = new Map<
+      string,
+      { description: string; required?: boolean }
+    >();
+    for (const state of planData?.states ?? []) {
+      for (const task of state.tasks) {
+        for (const del of task.deliverables ?? []) {
+          planLookup.set(del.key, {
+            description: del.description,
+            required: del.required,
+          });
+        }
+      }
+    }
+
+    const deliverablesSummary: Record<
+      string,
+      TranscriptDeliverableSummaryEntry
+    > = {};
+    for (const [key, del] of Object.entries(collected)) {
+      const plan = planLookup.get(key);
+      deliverablesSummary[key] = {
+        value: del.value,
+        reasoning: del.reasoning,
+        collectedAt: del.collectedAt,
+        description: plan?.description,
+        required: plan?.required,
+      };
+    }
+
+    const userMessages = messages.filter(
+      (m) =>
+        m.role === 'user' &&
+        (m.messageType === 'transcript' ||
+          m.messageType === 'transcript_chunk' ||
+          m.messageType === 'user_text'),
+    );
+    const pageFirst = messages[0]?.timestamp;
+    const pageLast = messages[messages.length - 1]?.timestamp;
+    for (const [key, del] of Object.entries(collected)) {
+      if (!del.collectedAt || userMessages.length === 0) continue;
+      const collectedAt = new Date(del.collectedAt);
+
+      if (pageLast && collectedAt > pageLast && !pageSpan.isNewestPage)
+        continue;
+      if (pageFirst && collectedAt < pageFirst && !pageSpan.isOldestPage)
+        continue;
+
+      let targetId = userMessages[0].id;
+      for (let i = userMessages.length - 1; i >= 0; i--) {
+        if (userMessages[i].timestamp <= collectedAt) {
+          targetId = userMessages[i].id;
+          break;
+        }
+      }
+
+      const list = messageDeliverables.get(targetId) ?? [];
+      list.push({ key, value: del.value, reasoning: del.reasoning });
+      messageDeliverables.set(targetId, list);
+    }
+
+    return { deliverablesSummary, messageDeliverables };
+  }
+
   // Message retrieval methods
   async getMessages(
     sessionId: string,
@@ -947,6 +1103,10 @@ export class SessionsService {
       limit?: number;
       before?: string;
       includeDebug?: boolean;
+      /** Attach each collected deliverable to the page's nearest preceding user message. Off by default: an extra query, and no caller needed it before #232. */
+      includeDeliverables?: boolean;
+      mode?: TranscriptMode;
+      types?: string[];
     } = {},
   ) {
     const session = await this.prisma.session.findUnique({
@@ -958,19 +1118,7 @@ export class SessionsService {
     }
 
     const limit = options.limit || 50;
-
-    // Define message types to include (matching getChatHistory logic)
-    const chatMessageTypes = TRANSCRIPT_MESSAGE_TYPES;
-    const debugMessageTypes = [
-      'debug', 'decision_stream', 'expert_status', 'prompt_execution',
-      'safety_check', 'plan_progress_update', 'plan_deliverable_update',
-      'state_change_notification', 'complete_todo_list', 'llm_config',
-      'task_progress_update', 'progress_update', 'task_update'
-    ];
-
-    const messageTypes = options.includeDebug
-      ? [...chatMessageTypes, ...debugMessageTypes]
-      : chatMessageTypes;
+    const { messageTypes } = this.resolveTranscriptMessageTypes(options);
 
     // Cursor is now a timestamp (ISO string) instead of a UUID.
     // UUID-based cursoring (`id < cursor`) is broken for random UUIDs (non-sequential).
@@ -997,8 +1145,29 @@ export class SessionsService {
       ? oldestResult.timestamp.toISOString()
       : null;
 
+    const ordered = results.reverse(); // Return in ascending order (oldest first)
+
+    // Newest page: fetched from the live edge, no cursor or `before` anchor
+    // behind it. Oldest page: nothing older left to page into.
+    const isNewestPage = !options.cursor && !options.before;
+    const isOldestPage = !hasMore;
+    const messageDeliverables = options.includeDeliverables
+      ? (
+          await this.attachDeliverables(sessionId, ordered, {
+            isNewestPage,
+            isOldestPage,
+          })
+        ).messageDeliverables
+      : undefined;
+
     return {
-      messages: results.reverse(), // Return in ascending order (oldest first)
+      messages: messageDeliverables
+        ? ordered.map((m) =>
+            messageDeliverables.has(m.id)
+              ? { ...m, collectedDeliverables: messageDeliverables.get(m.id) }
+              : m,
+          )
+        : ordered,
       hasMore,
       nextCursor,
     };
@@ -1883,11 +2052,7 @@ export class SessionsService {
     } = {},
   ) {
     const includeDeliverables = options.includeDeliverables !== false;
-    // Resolution order: explicit `types` → `mode` → legacy `includeDebug` → default `transcript`.
-    const mode: 'transcript' | 'verdicts' | 'full' | 'custom' =
-      options.types && options.types.length > 0
-        ? 'custom'
-        : options.mode ?? (options.includeDebug ? 'full' : 'transcript');
+    const { mode, messageTypes } = this.resolveTranscriptMessageTypes(options);
 
     // Fetch session with project info
     const session = await this.prisma.session.findUnique({
@@ -1907,32 +2072,9 @@ export class SessionsService {
       throw new NotFoundException(`Session ${sessionId} not found`);
     }
 
-    // Define message types to include
-    const chatMessageTypes = [
-      'user_text', 'transcript', 'transcript_chunk', 'agent_text',
-      'participant_joined', 'participant_left', 'participant_event'
-    ];
-    const debugMessageTypes = [
-      'debug', 'decision_stream', 'expert_status', 'prompt_execution',
-      'safety_check', 'plan_progress_update', 'plan_deliverable_update',
-      'state_change_notification', 'complete_todo_list', 'llm_config',
-      'task_progress_update', 'progress_update', 'task_update'
-    ];
-    // Sub-agent verdict types — surfaced by `mode=verdicts` alongside the chat.
-    const verdictMessageTypes = ['expert_status', 'safety_check'];
-
-    const messageTypes =
-      mode === 'custom'
-        ? (options.types ?? [])
-        : mode === 'full'
-          ? [...chatMessageTypes, ...debugMessageTypes]
-          : mode === 'verdicts'
-            ? [...chatMessageTypes, ...verdictMessageTypes]
-            : chatMessageTypes;
-
     // Deliverable data comes from SessionState.deliverables (populated by gRPC setDeliverable calls),
     // NOT from Message rows — the set_deliverable tool only calls gRPC, not LiveKit data messages.
-    const [messages, participants, agents, sessionState] = await Promise.all([
+    const [messages, participants, agents] = await Promise.all([
       this.prisma.message.findMany({
         where: { sessionId, messageType: { in: messageTypes } },
         orderBy: { timestamp: 'asc' },
@@ -1945,70 +2087,23 @@ export class SessionsService {
         where: { sessionId },
         orderBy: { createdAt: 'asc' },
       }),
-      includeDeliverables
-        ? this.prisma.sessionState.findUnique({
-            where: { sessionId },
-            select: { deliverables: true, planData: true },
-          })
-        : Promise.resolve(null),
     ]);
 
-    // Build deliverables data from SessionState (the source of truth)
-    let deliverablesSummary: Record<string, TranscriptDeliverableSummaryEntry> | undefined;
-    const messageDeliverables = new Map<string, TranscriptMessageDeliverable[]>();
-
-    const collected = this.parseJsonRecord<DeliverableValue>(sessionState?.deliverables);
-
-    if (includeDeliverables && collected) {
-      const planData = sessionState!.planData as PlanData | null;
-
-      // Build description lookup: planData.states[].tasks[].deliverables[]
-      const planLookup = new Map<string, { description: string; required?: boolean }>();
-      for (const state of planData?.states ?? []) {
-        for (const task of state.tasks) {
-          for (const del of task.deliverables ?? []) {
-            planLookup.set(del.key, { description: del.description, required: del.required });
-          }
-        }
-      }
-
-      // Build top-level summary
-      deliverablesSummary = {};
-      for (const [key, del] of Object.entries(collected)) {
-        const plan = planLookup.get(key);
-        deliverablesSummary[key] = {
-          value: del.value,
-          reasoning: del.reasoning,
-          collectedAt: del.collectedAt,
-          description: plan?.description,
-          required: plan?.required,
+    // The whole session is fetched in one call (no paging), so attachDeliverables'
+    // default pageSpan — "this is the only page" — is exactly right here.
+    const { deliverablesSummary, messageDeliverables } = includeDeliverables
+      ? await this.attachDeliverables(sessionId, messages)
+      : {
+          deliverablesSummary: undefined,
+          messageDeliverables: new Map<
+            string,
+            TranscriptMessageDeliverable[]
+          >(),
         };
-      }
 
-      // Attach deliverables to user messages using collectedAt timestamps
-      const userMessages = messages.filter(
-        (m) => m.role === 'user' && (m.messageType === 'transcript' || m.messageType === 'transcript_chunk' || m.messageType === 'user_text'),
-      );
-      for (const [key, del] of Object.entries(collected)) {
-        if (!del.collectedAt || userMessages.length === 0) continue;
-        const collectedAt = new Date(del.collectedAt);
-
-        // Walk backwards to find nearest preceding user message
-        let targetId = userMessages[0].id;
-        for (let i = userMessages.length - 1; i >= 0; i--) {
-          if (userMessages[i].timestamp <= collectedAt) {
-            targetId = userMessages[i].id;
-            break;
-          }
-        }
-
-        const list = messageDeliverables.get(targetId) ?? [];
-        list.push({ key, value: del.value, reasoning: del.reasoning });
-        messageDeliverables.set(targetId, list);
-      }
-    }
-
-    const deliverableCount = deliverablesSummary ? Object.keys(deliverablesSummary).length : 0;
+    const deliverableCount = deliverablesSummary
+      ? Object.keys(deliverablesSummary).length
+      : 0;
 
     return {
       meta: {

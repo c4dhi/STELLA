@@ -1,0 +1,58 @@
+<!doctype html>
+<!--
+  Master for the STELLA favicon (#133): the sphere from the docs landing page
+  (docs-site/src/components/landing/SiriOrb.tsx) at 176 px, the size the hero
+  shows it at, with the component's default colours and its blur, contrast
+  and shadow for that size. Render it with a device scale factor for larger
+  files (README.md). Held still at --angle 60deg (Felix, 3 Dec: a stronger blue part than the
+  hero frame): purple with a cyan band along the lower third.
+  ?apple=1 puts it on the landing page's dark background as an opaque square
+  for apple-touch-icon.png. See README.md for how the files are rendered.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: transparent; }
+  body.apple { background: #08090a; }
+  .frame { width: 176px; height: 176px; display: grid; place-items: center; }
+  /* HeroSphereDemo brightens the sphere 1.0-1.5x while it speaks; 1.35 is the look of the hero. */
+  .orb { filter: brightness(1.35); }
+  .orb {
+    --angle: 60deg;
+    --bg: oklch(55% 0.25 295);
+    --c1: oklch(65% 0.28 295);
+    --c2: oklch(72% 0.22 230);
+    --c3: oklch(78% 0.18 200);
+    --blur-amount: 7px;
+    --contrast-amount: 1.5;
+    --shadow-spread: 2px;
+    width: 176px; height: 176px;
+    display: grid; grid-template-areas: "stack";
+    overflow: hidden; border-radius: 50%; position: relative;
+  }
+  body.apple .orb { width: 138px; height: 138px; --blur-amount: 7px; }
+  .orb > div {
+    grid-area: stack; width: 100%; height: 100%; border-radius: 50%;
+    background:
+      conic-gradient(from calc(var(--angle) * 2) at 25% 70%, var(--c3), var(--c1) 20% 80%, var(--c3)),
+      conic-gradient(from calc(var(--angle) * 2) at 45% 75%, var(--c2), var(--c3) 30% 60%, var(--c2)),
+      conic-gradient(from calc(var(--angle) * -3) at 80% 20%, var(--c1), var(--c2) 40% 60%, var(--c1)),
+      conic-gradient(from calc(var(--angle) * 2) at 15% 5%, var(--c2), var(--c1) 10% 90%, var(--c2)),
+      conic-gradient(from calc(var(--angle) * 1) at 20% 80%, var(--c1), var(--c3) 10% 90%, var(--c1)),
+      conic-gradient(from calc(var(--angle) * -2) at 85% 10%, var(--c3), var(--c2) 20% 80%, var(--c3)),
+      radial-gradient(circle at 50% 50%, var(--c1), var(--c2), var(--c3));
+    box-shadow: inset var(--bg) 0 0 var(--shadow-spread) calc(var(--shadow-spread) * 0.2);
+    filter: blur(var(--blur-amount)) contrast(var(--contrast-amount));
+  }
+</style>
+</head>
+<body>
+<div class="frame"><div class="orb"><div></div></div></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  if (q.get('apple') === '1') document.body.className = 'apple';
+  if (q.get('angle')) document.querySelector('.orb').style.setProperty('--angle', q.get('angle') + 'deg');
+</script>
+</body>
+</html>

@@ -144,6 +144,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'deployment/kubernetes',
         'deployment/production',
+        'deployment/azure-speech',
         'deployment/message-recording',
         'deployment/production-checklist',
         'deployment/monitoring',

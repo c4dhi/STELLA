@@ -1,10 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import { ResourceAccessService } from '../../auth/resource-access.service.js';
+import { assertCanDeleteProject } from '../../projects/project-delete-access.js';
 import { ProjectsService } from '../../projects/projects.service.js';
 import { ProjectInvitationsService } from '../../project-invitations/project-invitations.service.js';
 import { MetricsService } from '../../metrics/metrics.service.js';
+import { PlanTemplatesService } from '../../plan-templates/plan-templates.service.js';
+import { AgentConfigurationsService } from '../../agent-configurations/agent-configurations.service.js';
 import { CreateProjectDto } from '../../projects/dto/create-project.dto.js';
 import { UpdateProjectDto } from '../../projects/dto/update-project.dto.js';
 import { UpdatePublicConfigDto } from '../../projects/dto/update-public-config.dto.js';
@@ -19,9 +22,14 @@ import {
   defineTool,
   idArg,
 } from '../mcp.types.js';
+import { mergePublicAgentConfig } from './public-agent-config.util.js';
 
 const projectId = idArg('project', 'projects_list');
 const userId = idArg('user', 'project_collaborators_list');
+const projectInvitationId = idArg(
+  'project invitation',
+  'project_collaborators_list (pendingInvitations[].invitationId) or user_messages_list (metadata.invitationId)',
+);
 
 // Same shape as agents_deploy's connectorBindings: raw config and env var
 // values never come in over MCP, only ids.
@@ -61,6 +69,8 @@ export class ProjectsTools implements McpToolProvider {
     private readonly access: ResourceAccessService,
     private readonly config: ConfigService,
     private readonly metrics: MetricsService,
+    private readonly plans: PlanTemplatesService,
+    private readonly configurations: AgentConfigurationsService,
   ) {}
 
   private baseUrl(): string {
@@ -270,7 +280,10 @@ export class ProjectsTools implements McpToolProvider {
           'one plan or runs as a companion offering a set of plans as activities, the visualizer ' +
           '(e.g. sphere, face, galaxy, text) and whether it is locked, and the maximum session length (60 to ' +
           '7200 seconds). The public agent runs as the project owner, so only the owner may bind or move ' +
-          'connectors; enabled pauses the link without losing its configuration.',
+          'connectors; enabled pauses the link without losing its configuration. planTemplateId sets the single plan ' +
+          'the agent follows (stored as that template\'s content, as the web setup does); agentConfigurationId also ' +
+          'stores that configuration\'s pipeline settings; envVars and removeEnvVarKeys change the agent\'s own env ' +
+          'vars by name on top of its template, and are never returned; expiresAt ends the link at that time.',
         scope: 'mcp:write',
         input: {
           projectId,
@@ -306,6 +319,26 @@ export class ProjectsTools implements McpToolProvider {
             .max(20)
             .optional()
             .describe('Plans a companion may offer; requires mode "companion".'),
+          planTemplateId: idArg('plan template', 'plan_templates_list')
+            .nullable()
+            .optional()
+            .describe(
+              'Id of the plan template, from plan_templates_list: the single plan the agent follows, stored as a ' +
+                'copy of the template as it is now; null removes it. Not with mode "companion".',
+            ),
+          envVars: z
+            .record(z.string().max(255), z.string().max(10000))
+            .optional()
+            .describe(
+              "The public agent's own env vars, added or overwritten by name on top of its env var template. " +
+                'Values pass through this chat, are stored, and are never returned by any tool; projects_get lists ' +
+                'only the names.',
+            ),
+          removeEnvVarKeys: z
+            .array(z.string().max(255))
+            .max(100)
+            .optional()
+            .describe("Env var names to remove from the public agent's own env vars"),
           visualizerType: z.string().max(50).optional(),
           visualizerLocked: z.boolean().optional(),
           maxSessionDurationSeconds: z
@@ -322,6 +355,14 @@ export class ProjectsTools implements McpToolProvider {
             .optional()
             .describe(
               'Text every participant sees on screen before their session starts (the agent does not say it); null or empty removes it',
+            ),
+          expiresAt: z
+            .string()
+            .datetime({ offset: true })
+            .nullable()
+            .optional()
+            .describe(
+              'When the public link stops working, as an ISO 8601 time; null keeps it open indefinitely',
             ),
           enabled: z
             .boolean()
@@ -348,6 +389,10 @@ export class ProjectsTools implements McpToolProvider {
             visualizerLocked,
             maxSessionDurationSeconds,
             welcomeMessage,
+            planTemplateId,
+            envVars,
+            removeEnvVarKeys,
+            expiresAt,
             enabled,
           },
           ctx,
@@ -365,25 +410,41 @@ export class ProjectsTools implements McpToolProvider {
               availablePlanIds,
             }).filter(([, value]) => value !== undefined),
           );
-          // MCP can only ever send this subset of PublicAgentConfigDto's fields
-          // (plan, pipelineConfig and raw envVars never come in over MCP), but
-          // updatePublicConfig replaces the stored agentConfig whole. Merge onto
-          // what's already stored so a bare rename doesn't wipe the plan, pipeline
-          // overrides or typed env vars the web UI set (#200 review).
+          if (planTemplateId && mode === 'companion') {
+            throw new BadRequestException(
+              'planTemplateId sets the single plan a non-companion agent follows; a companion offers availablePlanIds instead',
+            );
+          }
+          const userId = ctx.auth.user.userId;
+          // Ids only over MCP: the plan and pipeline settings are resolved here,
+          // with the same access check as plan_templates_get and
+          // agent_configurations_get, and stored as the web setup stores them.
+          const plan =
+            planTemplateId === undefined
+              ? undefined
+              : planTemplateId === null
+                ? null
+                : ((await this.plans.findOne(planTemplateId, userId)).content as Record<string, unknown>);
+          const pipelineConfig =
+            agentConfigurationId === undefined
+              ? undefined
+              : ((await this.configurations.findOne(agentConfigurationId, userId))
+                  .configuration as Record<string, unknown>);
+          // The REST route replaces the stored config whole; MCP sends only what
+          // changes and never gets stored values back, so merge onto what is
+          // stored (#200 review, #229).
           let agentConfig: Record<string, unknown> | undefined;
-          if (Object.keys(suppliedAgentConfig).length > 0) {
+          const changesAgentConfig =
+            Object.keys(suppliedAgentConfig).length > 0 ||
+            plan !== undefined ||
+            envVars !== undefined ||
+            removeEnvVarKeys !== undefined;
+          if (changesAgentConfig) {
             const current = await this.projects.findOne(projectId);
-            const existing =
-              (current.publicAgentConfig as Record<string, unknown> | null) ??
-              {};
-            agentConfig = { ...existing, ...suppliedAgentConfig };
-            // Switching away from companion mode without resending the plan
-            // list would otherwise merge in the old availablePlanIds and trip
-            // the "needs companion mode" refusal on an update that never meant
-            // to touch them.
-            if (mode !== undefined && mode !== 'companion' && availablePlanIds === undefined) {
-              delete agentConfig.availablePlanIds;
-            }
+            agentConfig = mergePublicAgentConfig(
+              current.publicAgentConfig as Record<string, unknown> | null,
+              { fields: suppliedAgentConfig, plan, pipelineConfig, envVars, removeEnvVarKeys },
+            );
           }
           const dto = await ctx.validate(UpdatePublicConfigDto, {
             isPublic,
@@ -392,6 +453,7 @@ export class ProjectsTools implements McpToolProvider {
             visualizerLocked,
             maxSessionDurationSeconds,
             welcomeMessage,
+            expiresAt,
             enabled,
             ...(agentConfig !== undefined ? { agentConfig } : {}),
           });
@@ -476,18 +538,68 @@ export class ProjectsTools implements McpToolProvider {
         },
       }),
       defineTool({
+        name: 'project_invitations_cancel',
+        title: 'Cancel a project invitation',
+        description:
+          "Withdraw a pending invitation to collaborate on a project, and the invitee's inbox message about it. " +
+          'Only the project owner can cancel.',
+        scope: 'mcp:write',
+        input: { invitationId: projectInvitationId },
+        annotations: DELETES,
+        handler: async ({ invitationId }, ctx) => {
+          await this.collaborators.cancelInvitation(
+            invitationId,
+            ctx.auth.user.userId,
+          );
+          return { cancelled: true, id: invitationId };
+        },
+      }),
+      defineTool({
+        name: 'project_invitations_accept',
+        title: 'Accept a project invitation',
+        description:
+          'Accept a pending invitation sent to the caller and become a collaborator on the project; it shows ' +
+          'up in projects_list at once.',
+        scope: 'mcp:write',
+        input: { invitationId: projectInvitationId },
+        annotations: { ...UPDATES, destructiveHint: false, idempotentHint: false },
+        handler: async ({ invitationId }, ctx) => ({
+          ...(await this.collaborators.acceptInvitation(
+            invitationId,
+            ctx.auth.user.userId,
+          )),
+        }),
+      }),
+      defineTool({
+        name: 'project_invitations_decline',
+        title: 'Decline a project invitation',
+        description: 'Decline a pending invitation sent to the caller.',
+        scope: 'mcp:write',
+        input: { invitationId: projectInvitationId },
+        annotations: ENDS,
+        handler: async ({ invitationId }, ctx) => {
+          await this.collaborators.declineInvitation(
+            invitationId,
+            ctx.auth.user.userId,
+          );
+          return { declined: true, id: invitationId };
+        },
+      }),
+      defineTool({
         name: 'projects_delete',
         title: 'Delete a project',
         description:
-          'Delete any project, as a system admin — any member, not just the owner. Stops every running ' +
-          'agent in it first, then removes it and everything under it: sessions, invitations, collaborators.',
-        scope: 'mcp:write',
-        systemAdminOnly: true,
+          "Delete a project the user owns; a system admin can delete any. Other members can't, as in the app. " +
+          'Closes its live sessions and stops every running agent in it first, ' +
+          'then removes it and everything under it: sessions, invitations, collaborators.',
+        scope: 'mcp:delete',
         input: { projectId },
         annotations: DELETES,
-        handler: async ({ projectId }) => ({
-          ...(await this.projects.remove(projectId)),
-        }),
+        handler: async ({ projectId }, { auth }) => {
+          // The owner, or a system admin: the same rule as REST (#267).
+          assertCanDeleteProject(auth.user, projectId);
+          return { ...(await this.projects.remove(projectId)) };
+        },
       }),
     ];
   }

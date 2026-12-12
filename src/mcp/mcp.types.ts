@@ -20,6 +20,8 @@ export interface McpToolContext {
    * settings as main.ts, so MCP and REST accept and reject the same input.
    */
   validate<T extends object>(dto: new () => T, value: unknown): Promise<T>;
+  /** How many tools this token is listed, after scope and admin filtering. */
+  visibleToolCount: number;
 }
 
 /**
@@ -103,8 +105,10 @@ export const ENDS: ToolAnnotations = {
   idempotentHint: true,
   openWorldHint: false,
 };
-// Permanently removes a row, system-admin tools only (#202) — nothing else on
-// MCP deletes.
+// Permanently removes a row. Every delete follows its REST route's access rule
+// (#233, #236), with no more reach for a system admin than the app gives one.
+// The exception is agents_delete, which is for system admins only (#233).
+// Every tool with these annotations needs the mcp:delete scope (#1048).
 export const DELETES: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: true,

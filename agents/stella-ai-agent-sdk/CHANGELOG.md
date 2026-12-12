@@ -11,6 +11,14 @@ package uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-12
+
+Ships with STELLA 2.3.0. Fixed: an agent that speaks first no longer says its opening line aloud in a text session.
+
+### Fixed
+
+- **An agent that opens the conversation no longer speaks its first line aloud in a text session** ([#1168](https://github.com/c4dhi/STELLA/issues/1168)). Only a deployment where every invitation is locked to the Text face started in text (0.12.0). Every other session learned the mode from the screen's `stella.interaction_mode` announcement about 1–2 s after joining, and an opening line sent in that window went to TTS. The SDK now reads the session participant's `stella.interaction_mode` LiveKit attribute: when the participant joins, when they change it, and for anyone already in the room when the pipeline starts (a wake). `RoomManager` reports it before its joined callback runs. If nothing has reported the mode yet and a session participant is in the room, the first spoken line (`speak()` or the sentence queue) waits up to 2 s (`MODE_SETTLE_TIMEOUT_S`) for the announcement. With only an organiser in the room, it doesn't wait. An organiser's attribute is never read, and if any session participant is on text the agent is on text. New: `RoomManager.on_participant_attributes()`, `AudioPipeline.apply_participant_interaction_mode()`, `client_channel.INTERACTION_MODE_ATTRIBUTE`.
+
 ## [0.12.0] - 2026-11-30
 
 Ships with STELLA 2.2.0. New: verdict rules and the safety floor as configuration, and `interaction_mode` in `AGENT_CONFIG`. Fixed: text typed while speech services load is kept, and text from `on_ready()` is shown and spoken.

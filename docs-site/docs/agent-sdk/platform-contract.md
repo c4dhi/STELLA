@@ -76,7 +76,7 @@ caps = sm.capabilities   # {"mode": "companion", "capabilities": [{"id", "kind",
 
 | Call | What it does |
 |------|--------------|
-| `await self.wait_for_participant(timeout=None)` | For agents that speak first. Returns when the session should start, with the identity that started it. Two things start it: a session participant joins (`participant-*`: an invitation link, a public project or a manual registration), or anyone else in the room, such as an organiser testing from the session page, sends a chat message or says something. An organiser who only opens the session page does not start it. The message that starts it is the trigger: it is taken off the queue and not handed to `audio_in()` as a reply |
+| `await self.wait_for_participant(timeout=None)` | For agents that speak first; deploy them with [`STELLA_CONVERSATION_STARTS=agent`](../architecture/environment-variables.md#who-starts-the-conversation), so the participant's chat waits for the opening. Returns when the session should start, with the identity that started it. Two things start it: a session participant joins (`participant-*`: an invitation link, a public project or a manual registration), or anyone else in the room, such as an organiser testing from the session page, sends a chat message or says something. An organiser who only opens the session page does not start it. The message that starts it is the trigger: it is taken off the queue and not handed to `audio_in()` as a reply |
 | `self.session_participants()` | The session's participants in the room now (`is_session_participant`, prefix `SESSION_PARTICIPANT_PREFIX`) |
 | `self.human_participants()` | Everyone in the room now who is not an agent or service, organisers included (`is_human_participant`) |
 | `await self.publish_progress(progress)` | Sends the task panel state outside a turn. The SDK re-sends it to anyone who joins later |
@@ -101,6 +101,10 @@ The participant picks a face in the face gallery. The Text face is the text inte
 
 - **text:** replies are published as text only. Nothing is synthesised, nothing waits for playback, and anything still playing stops. Speech from the microphone is not a turn (the screen also turns the microphone off); typed messages are.
 - **voice:** the agent speaks and listens again. The text-to-speech and speech-to-text connections stay open the whole time, so the switch takes effect on the next line.
+
+The participant's screen also carries the mode as its own LiveKit participant attribute, `stella.interaction_mode` (`"voice"` or `"text"`). The join token sets it to the face the invitation opens on, and the screen updates it on every switch. Unlike the event, an attribute can't arrive late or get lost: it is part of the participant from the moment they join. The SDK applies it when a session participant (`participant-*`) joins, when one of them changes it, and to anyone already in the room when the pipeline starts, so an agent that speaks first (`wait_for_participant`, a plan's `on_participant_join` message, a wake) knows the mode before its opening line (#1168). An organiser's attribute is never read. If any session participant is on text, the agent is on text.
+
+Before the first spoken line, if nothing has reported the mode yet (no attribute, no announcement and no spawn-time `interaction_mode`) and a session participant is in the room, the line waits up to 2 s for the screen's announcement and then goes on in the mode it has. With only an organiser in the room it doesn't wait.
 
 No agent code is needed: `speak()`, `speak_line()` and the sentence queue all follow the mode. `self.audio.interaction_mode` tells an agent which one is on.
 

@@ -2,10 +2,13 @@
 # Supports multiple providers:
 # - Sherpa-ONNX: Lightweight streaming model (~180MB) - default
 # - faster-whisper: GPU-accelerated model (~3GB for large-v3) - requires ENABLE_GPU=true
+# - Azure AI Speech: cloud recognition, no model weights - requires STT_PROVIDER=azure
 #
 # Build args:
 #   ENABLE_GPU=true - Use NVIDIA CUDA base image with GPU dependencies
 #   ENABLE_GPU=false (default) - Use python:slim for CPU-only builds
+#   STT_PROVIDER=azure - Also install the Azure Speech SDK (proprietary, see
+#                        NOTICE.md). Any other value leaves the image as it was.
 
 ARG ENABLE_GPU=false
 
@@ -29,8 +32,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # GPU base image
 # ============================================================================
 # PINNED, AND NOT SAFELY BUMPABLE. The CUDA version here must be supported by
-# the GPU node's *driver*. The torch wheel installed below is unpinned and
-# bundles its own CUDA runtime, so the base only has to satisfy the driver.
+# the GPU node's *driver*. torch is pinned to a CPU-only build (see
+# requirements-gpu.txt, #1118) and bundles no CUDA runtime of its own, so
+# this base version is driven by onnxruntime-gpu and ctranslate2 instead.
+#
+# onnxruntime-gpu has the same trap torch had: unpinned, it follows PyPI to
+# whatever's latest, and from 1.27.0 that links against CUDA 13 libraries
+# (libcudart.so.13 etc.) this CUDA 12.4.1 base doesn't have. Pinned to 1.26.0,
+# the last release built against CUDA 12 / cuDNN 9 -- confirmed by checking
+# libonnxruntime_providers_cuda.so's own NEEDED entries (#1118).
 #
 # Dependabot bumped this to 13.3.1 on 2026-07-30. When it was first rebuilt on
 # 2026-08-25 every pod failed in the NVIDIA prestart hook before the container
@@ -119,14 +129,25 @@ RUN pip install --no-cache-dir -r requirements.txt
 ARG ENABLE_GPU
 COPY requirements-gpu.txt .
 RUN if [ "$ENABLE_GPU" = "true" ]; then \
-        echo "[STT] Installing GPU dependencies (faster-whisper, torch, ctranslate2)..." && \
+        echo "[STT] Installing GPU dependencies (faster-whisper, torch, ctranslate2, onnxruntime-gpu)..." && \
         pip install --no-cache-dir -r requirements-gpu.txt && \
-        pip install --no-cache-dir onnxruntime-gpu>=1.16.0 && \
-        python3 -c "import ctranslate2, faster_whisper; print('[STT] ctranslate2/faster_whisper import OK')" && \
+        python3 -c "import ctranslate2, faster_whisper, onnxruntime; print('[STT] ctranslate2/faster_whisper/onnxruntime import OK')" && \
         echo "[STT] GPU dependencies installed successfully"; \
     else \
         echo "[STT] Installing onnxruntime (CPU)..." && \
         pip install --no-cache-dir onnxruntime>=1.16.0; \
+    fi
+
+# ============================================================================
+# Azure AI Speech (only when STT_PROVIDER=azure)
+# ============================================================================
+# The Speech SDK is proprietary (see NOTICE.md), so only an image that was
+# built for Azure carries it. Without it, STT_PROVIDER=azure refuses to start.
+ARG STT_PROVIDER=sherpa
+COPY requirements-azure.txt .
+RUN if [ "$STT_PROVIDER" = "azure" ]; then \
+        echo "[STT] Installing the Azure Speech SDK..." && \
+        pip install --no-cache-dir -r requirements-azure.txt; \
     fi
 
 # ============================================================================
@@ -184,10 +205,13 @@ RUN python -m grpc_tools.protoc \
 ENV PYTHONUNBUFFERED=1
 ENV GRPC_PORT=50051
 
-# STT Provider selection
+# STT Provider selection. The default follows the build arg, so an image
+# built for a provider runs it. An unknown value is fatal at startup.
 # - 'sherpa' (default): Lightweight CPU model
 # - 'whisper': GPU-accelerated model (requires ENABLE_GPU=true build)
-ENV STT_PROVIDER=sherpa
+# - 'azure': Azure AI Speech (requires STT_PROVIDER=azure build, and
+#   AZURE_SPEECH_KEY / AZURE_SPEECH_REGION at runtime)
+ENV STT_PROVIDER=${STT_PROVIDER}
 
 # Sherpa-ONNX configuration
 ENV SHERPA_ONNX_CACHE_DIR=/root/.cache/sherpa-onnx

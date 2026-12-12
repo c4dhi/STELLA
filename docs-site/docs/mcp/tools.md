@@ -12,7 +12,7 @@ Conventions used on this page:
 
 - An input marked *optional* can be left out. On an `…_update` tool, every field except the id is optional, and a field left out stays as it is.
 - Ids are strings. Each id's description, as the assistant sees it, says which tool lists them.
-- Each heading names the scope the tool needs: `mcp:read` or `mcp:write`. A read-only connection doesn't see the `mcp:write` tools, and gets "tool not found" if it calls one by name — it was never registered for that connection.
+- Each heading names the scope the tool needs: `mcp:read`, `mcp:write` or `mcp:delete`. A connection doesn't see the tools outside its scopes, and gets "tool not found" if it calls one by name — it was never registered for that connection. The `…_delete` tools need `mcp:delete`; read/write alone doesn't include it.
 - On failure, every tool returns `{ "error": { "status", "message" } }` instead of the result shown here. `404` also means "not yours".
 - A call with an unknown field, at the top level or nested inside one (e.g. a `connectorBindings` entry), is refused with an "Invalid arguments" error rather than having that field quietly dropped.
 
@@ -24,7 +24,12 @@ Who this connection acts as.
 
 **Inputs:** none.
 
-**Returns:** `userId`, `email`, `name`, `isSystemAdmin`, `projectRoles`, `scopes`, and `connectedVia`. `connectedVia` is `{ app }` for a signed-in app, or `{ personalAccessToken }` with the token's id.
+**Returns:**
+- `serverVersion`: the running backend's version, the same as `GET /version`, or `dev` outside a scripted deploy;
+- `toolCount`: how many tools this connection is listed, after its scopes and the admin-only tools are taken into account;
+- `userId`, `email`, `name`, `isSystemAdmin`, `projectRoles`, `scopes` and `connectedVia`. `connectedVia` is `{ app }` for a signed-in app, or `{ personalAccessToken }` with the token's id.
+
+If the client's own tool list has a different length from `toolCount`, the list is stale. The server's instructions tell the assistant to ask the user to reconnect.
 
 ## Personas
 
@@ -80,9 +85,9 @@ Copy a persona the user can see — their own, or a system default — into a ne
 
 **Returns:** the new persona, as `personas_get` shows it.
 
-### `personas_delete` · `mcp:write` · system admins only
+### `personas_delete` · `mcp:delete`
 
-Delete a persona. System defaults cannot be deleted. The underlying ownership check has no admin override, so this only reaches the calling admin's own personas, not every user's. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete one of the user's own personas, as in the app. System defaults cannot be deleted, and nobody — a system admin included — can delete another user's persona.
 
 **Inputs:** `personaId`.
 
@@ -138,9 +143,9 @@ Copy a plan template the user owns into a new one, named "`<name>` (Copy)".
 
 **Returns:** the new plan template, as `plan_templates_get` shows it.
 
-### `plan_templates_delete` · `mcp:write` · system admins only
+### `plan_templates_delete` · `mcp:delete`
 
-Delete a plan template. The underlying ownership check has no admin override, so this only reaches the calling admin's own plan templates, not every user's. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete one of the user's own plan templates, as in the app. Nobody — a system admin included — can delete another user's.
 
 **Inputs:** `planId`.
 
@@ -180,6 +185,14 @@ One agent type with what a configuration for it can change.
 **Inputs:** `agentTypeId`.
 
 **Returns:** the agent type, including its pipeline schema (`configSchema`) and defaults.
+
+### `tts_voices_list` · `mcp:read`
+
+The voices and languages the active text-to-speech provider offers, as the deploy dialog shows them.
+
+**Inputs:** none.
+
+**Returns:** `{ provider, voices, languages, defaultVoice, supportsVoiceSelection }`. Each voice is `{ id, displayName, languages, defaultLanguage }`. Pass a voice's `id` as `TTS_VOICE` and a language as `STELLA_LANGUAGE` in `agents_deploy`'s `envVars`. `supportsVoiceSelection: false` means the provider has one voice and ignores `TTS_VOICE`. Empty lists mean the TTS service isn't reachable right now.
 
 ### `agent_configurations_list` · `mcp:read`
 
@@ -228,9 +241,9 @@ Copy a configuration the user owns into a new one, named "`<name>` (Copy)", for 
 
 **Returns:** the new configuration, as `agent_configurations_get` shows it.
 
-### `agent_configurations_delete` · `mcp:write` · system admins only
+### `agent_configurations_delete` · `mcp:delete`
 
-Delete an agent configuration. The underlying ownership check has no admin override, so this only reaches the calling admin's own configurations, not every user's. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete one of the user's own agent configurations, as in the app. Nobody — a system admin included — can delete another user's.
 
 **Inputs:** `agentConfigurationId`.
 
@@ -300,9 +313,9 @@ Share a custom agent with exactly these projects, replacing the current set. The
 
 **Returns:** `{ projectIds }`.
 
-### `agent_uploads_delete` · `mcp:write` · system admins only
+### `agent_uploads_delete` · `mcp:delete`
 
-Delete any uploaded agent type. Stops its running agents first, and removes its env var templates and agent configurations with it. Refused while a public project uses it or another user's agent of it still runs. Unlike the other delete tools in this section, this reaches every user's uploads, not only the calling admin's own — the underlying service has always let an admin bypass the ownership check here. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete an uploaded agent type the user owns; a system admin can delete anyone's, as in the app. Stops its running agents first, and removes its env var templates and agent configurations with it. Refused while a public project uses it or another user's agent of it still runs.
 
 **Inputs:** `agentTypeId`.
 
@@ -373,19 +386,23 @@ Turn a project public or private, and configure the agent a visitor gets on the 
 | `agentTypeId` | id, *optional* | Default: STELLA V2 |
 | `name` | string, ≤ 255, *optional* | The public agent's display name; required the first time any field below is set |
 | `icon` | string, ≤ 10, *optional* | One emoji |
-| `agentConfigurationId` | id, *optional* | |
+| `agentConfigurationId` | id, *optional* | Also stores that configuration's pipeline settings, as the web setup does |
 | `personaId` | id, *optional* | Default: the default persona |
 | `envVarTemplateId` | id, *optional* | |
 | `connectorBindings` | up to 20 of `{ connectorId, slot?, handle? }`, *optional* | As in `agents_deploy`, from the owner's own connectors or those shared with the project |
 | `mode` | `"plan"` or `"companion"`, *optional* | Absent = follow a single plan. `"companion"` talks freely and offers `availablePlanIds` as activities |
 | `availablePlanIds` | up to 20 ids, *optional* | Plans a companion may offer; refused unless `mode` is `"companion"` |
+| `planTemplateId` | id or `null`, *optional* | The single plan the agent follows, stored as a copy of the template as it is now; `null` removes it. Refused with `mode: "companion"` |
+| `envVars` | object of name → string, *optional* | The public agent's own env vars, added or overwritten by name on top of its env var template. Write-only: never returned, and redacted in the MCP audit log |
+| `removeEnvVarKeys` | up to 100 names, *optional* | Env vars to remove from the public agent's own env vars |
 | `visualizerType` | string, ≤ 50, *optional* | e.g. `sphere`, `face`, `galaxy`, `text` |
 | `visualizerLocked` | boolean, *optional* | |
 | `maxSessionDurationSeconds` | integer 60–7200 or `null`, *optional* | |
 | `welcomeMessage` | string, ≤ 500, or `null`, *optional* | Text every participant sees on screen before their session starts; the agent doesn't say it. `null` or empty removes it |
+| `expiresAt` | ISO 8601 time or `null`, *optional* | When the public link stops working; `null` keeps it open |
 | `enabled` | boolean, *optional* | Pauses or resumes the public link without reconfiguring it |
 
-It takes no raw plan content, pipeline config or env var values, the same as `agents_deploy`. The fields given are merged onto the project's existing public setup rather than replacing it, so a plan, pipeline overrides or env vars already set (from the web app, say) are kept across a call that only touches, for example, `name` or `enabled`.
+It takes no raw plan content or pipeline config: the plan comes from `planTemplateId` and the pipeline settings from `agentConfigurationId`, each checked as `plan_templates_get` and `agent_configurations_get` check them. The fields given are merged onto the project's existing public setup rather than replacing it, so a plan, pipeline overrides or env vars already set (from the web app, say) are kept across a call that only touches, for example, `name` or `enabled`. `envVars` merges the same way as `env_var_templates_update`'s `variables`: names not mentioned keep their stored value.
 
 **Returns:** the updated project, as `projects_get` shows it.
 
@@ -421,9 +438,33 @@ Remove a collaborator from a project, and any invitation still pending for them.
 
 **Returns:** the project's collaborators afterward, as `project_collaborators_list` shows it.
 
-### `projects_delete` · `mcp:write` · system admins only
+### `project_invitations_cancel` · `mcp:write`
 
-Delete any project — any member, not just the owner. Stops every running agent in it first, then removes it and everything under it: sessions, invitations, collaborators. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Withdraw a pending invitation to collaborate on a project, and the invitee's inbox message about it. Only the project owner can cancel, and only while it is pending.
+
+**Inputs:** `invitationId`, from `project_collaborators_list` (`pendingInvitations[].invitationId`).
+
+**Returns:** `{ cancelled: true, id }`.
+
+### `project_invitations_accept` · `mcp:write`
+
+Accept a pending invitation sent to the caller and become a collaborator on the project. It shows up in `projects_list` at once.
+
+**Inputs:** `invitationId`, from `user_messages_list` (`metadata.invitationId` of a project invitation message).
+
+**Returns:** the invitation, with `status: ACCEPTED` and its `projectId`.
+
+### `project_invitations_decline` · `mcp:write`
+
+Decline a pending invitation sent to the caller.
+
+**Inputs:** `invitationId`, from `user_messages_list` (`metadata.invitationId`).
+
+**Returns:** `{ declined: true, id }`.
+
+### `projects_delete` · `mcp:delete`
+
+Delete a project the user owns; a system admin can delete any project. Other members can't, the same as in the app. Closes its live sessions and stops every running agent in it first, then removes it and everything under it: sessions, invitations, collaborators.
 
 **Inputs:** `projectId`.
 
@@ -472,9 +513,15 @@ Create an empty session in a project. Next, deploy an agent with `agents_deploy`
 
 ### `sessions_update` · `mcp:write`
 
-Rename a session.
+Change a session's name, or whether it closes once everyone leaves.
 
-**Inputs:** `sessionId`, and `name` (string ≤ 255, *optional*).
+**Inputs:**
+
+| Input | Type | Notes |
+|---|---|---|
+| `sessionId` | id | |
+| `name` | string ≤ 255, *optional* | |
+| `closeWhenEmpty` | boolean or `null`, *optional* | `true` closes the session, `false` keeps it open, `null` follows the project default |
 
 **Returns:** the session, as `sessions_get` shows it.
 
@@ -488,7 +535,7 @@ End a session. Its agents stop and nobody can join any more. The transcript stay
 
 ### `session_transcript_get` · `mcp:read`
 
-A session's messages in time order, one page at a time.
+A session's messages in time order, one page at a time. Same filters as the session page.
 
 **Inputs:**
 
@@ -497,9 +544,21 @@ A session's messages in time order, one page at a time.
 | `sessionId` | id | |
 | `cursor` | string, *optional* | A previous page's `nextCursor`, to get the page before it |
 | `limit` | integer 1–100, *optional* | Default 50 |
-| `includeDebug` | boolean, *optional* | Adds the agent's internal messages (expert decisions, plan updates) and each message's `metadata` |
+| `includeDebug` | boolean, *optional* | Legacy alias for `mode=full` |
+| `includeMetadata` | boolean, *optional* | Adds each message's `metadata` |
+| `includeDeliverables` | boolean, *optional* | Default `true`. Attaches deliverables collected within this page's own time span to the nearest message before them. One collected in the gap between two pages — after this page ends but before the next, unfetched one starts — is left off both, unless this is the newest or oldest page |
+| `mode` | `transcript`, `verdicts`, `full` or `custom`, *optional* | `transcript` (default) is the chat only; `verdicts` adds expert/safety-check rows; `full` adds every agent-internal row; `custom` uses `types` |
+| `types` | string[], *optional* | Explicit message types; implies `mode=custom` |
 
-**Returns:** `{ items, hasMore, nextCursor }`. Each item has `id`, `timestamp`, `role`, `messageType` and `content`, plus `metadata` when `includeDebug` is set.
+**Returns:** `{ items, hasMore, nextCursor }`. Each item has `id`, `timestamp`, `role`, `messageType` and `content`, plus `metadata` when `includeMetadata` is set and `collectedDeliverables` when a deliverable attributes to it.
+
+### `session_transcript_types_get` · `mcp:read`
+
+A session's transcript message types with how many of each, most common first. Pass one or more as `types` to `session_transcript_get` to filter to just those.
+
+**Inputs:** `sessionId`.
+
+**Returns:** `{ items }`, each `{ messageType, count }`.
 
 ### `session_state_get` · `mcp:read`
 
@@ -508,6 +567,14 @@ Where a session stands in its plan.
 **Inputs:** `sessionId`.
 
 **Returns:** `{ state }`: the current state, progress, turn counters, task status per state and the collected deliverables. `state` is `null` when the session never ran a plan.
+
+### `session_monitoring_logs_get` · `mcp:read`
+
+The message recorder's log lines for one session, as the session page's monitor view. Only what is still in the server's buffer.
+
+**Inputs:** `sessionId`.
+
+**Returns:** `{ logs: [{ timestamp, level, message, sessionId, data? }], total }`.
 
 ### `session_timeline_get` · `mcp:read`
 
@@ -531,6 +598,14 @@ Every participant who joined a session, including ones who left, newest first. `
 
 **Returns:** `{ items }`, each `{ id, name, identity, joinedAt, leftAt, lastSeenAt }`.
 
+### `session_participants_remove` · `mcp:write`
+
+Remove a participant from a session: their access is revoked at once and they are marked as left. They stay in `session_participants_list`, and the transcript keeps what they said.
+
+**Inputs:** `participantId`, from `session_participants_list`.
+
+**Returns:** `{ message }`.
+
 ### `session_analytics_get` · `mcp:read`
 
 Per-stage latency for one session's turns, with a summary across stages. Different from `session_state_get` (plan progress) and `session_transcript_get` (the messages themselves).
@@ -539,9 +614,9 @@ Per-stage latency for one session's turns, with a summary across stages. Differe
 
 **Returns:** `stages` (per-stage `count`, `mean_ms` and similar) and `summary`.
 
-### `sessions_delete` · `mcp:write` · system admins only
+### `sessions_delete` · `mcp:delete`
 
-Delete any session. Stops its agents first, then removes it and everything in it: the transcript, participants and plan state. Different from `sessions_close`, which ends a session but keeps its transcript readable. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete a session in one of the user's projects, as in the app. Stops its agents first, then removes it and everything in it: the transcript, participants and plan state. Different from `sessions_close`, which ends a session but keeps its transcript readable. A system admin has no more reach here than any member.
 
 **Inputs:** `sessionId`.
 
@@ -590,6 +665,14 @@ Make an open invitation link stop working. A participant who already joined stay
 
 **Returns:** the revoked invitation, as `session_invitations_list` shows each one.
 
+### `session_invitations_delete` · `mcp:delete`
+
+Delete an invitation link for good, so it no longer shows in `session_invitations_list`. Only a link nobody has joined through can be deleted: one a participant joined through is refused, even after `session_participants_remove`, the same as in the app. `session_invitations_revoke` stops a link working and keeps it listed.
+
+**Inputs:** `invitationId`.
+
+**Returns:** `{ deleted: true, id }`.
+
 ## Env var templates
 
 ### `env_var_templates_list` · `mcp:read`
@@ -608,7 +691,11 @@ One env var template in full.
 
 **Inputs:** `envVarTemplateId`.
 
-**Returns:** the same fields as `env_var_templates_list`'s items, plus `settings`: the stored value of each declared setting whose type is readable (`string`, `boolean`, `integer`, `number`, `enum`). Secrets and custom variables still never show a value, only their name in `variableKeys`.
+**Returns:** the same fields as `env_var_templates_list`'s items, plus:
+
+- `settings`: the stored value of each declared setting whose type is readable (`string`, `boolean`, `integer`, `number`, `enum`). Secrets and custom variables still never show a value, only their name in `variableKeys`;
+- `missingSecrets`: the env vars the agent type requires that the template doesn't hold yet. Optional secrets aren't listed; ask for them with `secret_requests_create` and `keys`;
+- `pendingSecretRequest`: the open link for this template, as `{ secretRequestId, keys, expiresAt }`, or `null`. Its URL is shown only once, when the link is made; `secret_requests_create` makes a new one.
 
 ### `env_var_templates_duplicate` · `mcp:write`
 
@@ -620,7 +707,7 @@ Copy an env var template the user owns into a new one, named "`<name>` (Copy)", 
 
 ### `env_var_templates_create` · `mcp:write`
 
-Create a template holding the variables an agent type needs, scoped to exactly that `agentTypeId`.
+Create a template holding the variables an agent type needs, scoped to exactly that `agentTypeId`. Secrets aren't sent here: the user enters them through the link the answer carries.
 
 **Inputs:**
 
@@ -628,12 +715,12 @@ Create a template holding the variables an agent type needs, scoped to exactly t
 |---|---|---|
 | `name` | string, 1–255 | |
 | `description` | string, ≤ 2000, *optional* | |
-| `variables` | object, variable name to value | The actual secret values. They pass through this chat and are stored encrypted; no tool ever returns them |
+| `variables` | object, variable name to value, *optional* | Only settings the agent type declares with a non-secret type (`string`, `boolean`, `integer`, `number`, `enum`) |
 | `agentTypeId` | id | A template is scoped to exactly one agent type; it can't be changed after creation |
 
-Refused, naming each one, when a value does not fit what the agent type declares for it.
+Refused, saving nothing, when `variables` holds a secret: a declared secret, an untyped setting or a custom variable. The error names them. Also refused, naming each one, when a value does not fit what the agent type declares for it.
 
-**Returns:** the new template, as `env_var_templates_get` shows it.
+**Returns:** the new template, as `env_var_templates_get` shows it, plus `secretRequest`: a [secret request link](#secret-requests) for the required env vars it still lacks, or `null`.
 
 ### `env_var_templates_update` · `mcp:write`
 
@@ -646,16 +733,16 @@ Change a template's name, description or variables.
 | `envVarTemplateId` | id | |
 | `name` | string, 1–255, *optional* | |
 | `description` | string, ≤ 2000, *optional* | |
-| `variables` | object, variable name to value, *optional* | Adds or overwrites by name |
-| `removeKeys` | array of strings, *optional* | Deletes by name |
+| `variables` | object, variable name to value, *optional* | Adds or overwrites non-secret settings by name |
+| `removeKeys` | array of strings, *optional* | Deletes any key by name, secrets included |
 
-`variables` and `removeKeys` are merged onto the existing (decrypted) values, so untouched secrets keep their stored value and are never re-sent. `agentTypeId` isn't here: it can't change after creation — duplicate the template under the desired type instead.
+`variables` and `removeKeys` are merged onto the existing values, so untouched secrets keep their stored value. A call with a secret in `variables` is refused and saves nothing; its error carries `secretRequest`, a [link](#secret-requests) for exactly those keys. `agentTypeId` isn't here: it can't change after creation — duplicate the template under the desired type instead.
 
 **Returns:** the template, as `env_var_templates_get` shows it.
 
-### `env_var_templates_delete` · `mcp:write` · system admins only
+### `env_var_templates_delete` · `mcp:delete`
 
-Delete an env var template. The underlying ownership check has no admin override, so this only reaches the calling admin's own templates, not every user's. Anyone else gets "tool not found" calling it by name — it was never registered for their connection.
+Delete one of the user's own env var templates, as in the app. Nobody — a system admin included — can delete another user's.
 
 **Inputs:** `envVarTemplateId`.
 
@@ -681,9 +768,11 @@ Start an agent in an active session. Starting takes a while: poll `agents_get` u
 | `personaId` | id, *optional* | Default: the default persona |
 | `agentConfigurationId` | id, *optional* | Required by the STELLA V2 agent type |
 | `envVarTemplateId` | id, *optional* | The template holding the API keys the agent type needs |
-| `connectorBindings` | up to 20 of `{ connectorId, slot?, handle? }`, *optional* | Outside MCP servers the agent may call, from `connectors_list` with the session's `projectId`. Every required connector slot of the agent type needs one. The agent never receives their tokens |
+| `connectorBindings` | up to 20 of `{ connectorId, slot?, handle? }`, *optional* | Outside MCP servers the agent may call, from `connectors_list` with the session's `projectId`. Every required connector slot of the agent type needs one, and each must have its token. The agent never receives their tokens |
+| `envVars` | object of name → string, *optional* | Everyday settings for this deploy, on top of `envVarTemplateId`: only the optional, non-secret env vars the agent type declares (`agent_types_get`: `requirements.env.optional`), such as `TTS_VOICE` from `tts_voices_list` or `STELLA_LANGUAGE`, plus `STELLA_CONVERSATION_STARTS` (`agent` or `participant`: who opens the conversation), which every agent takes. A required variable, a `secret`-typed one or an undeclared name is refused with a 400 that names it; those go in an env var template |
+| `secretRequestId` | id, *optional* | A deploy override from `secret_requests_create` with this `agentTypeId`, filled by the user. Its values override the template's for this deploy; a key it sets can't also be in `envVars`. One deploy uses it up; a refused deploy gives it back. Refused if it isn't filled in, or was filled more than an hour ago |
 
-It takes no raw configuration and no env var values.
+It takes no raw configuration and no secret env var values: secrets come from the env var template.
 
 **Returns:** the agent, as `agents_get` shows it.
 
@@ -740,6 +829,38 @@ Stop an agent and remove its pod. The agent and its messages stay, and `agents_r
 
 **Returns:** the stopped agent, as `agents_get` shows it. Its `healthState` may still read `ready` ([#807](https://github.com/c4dhi/STELLA/issues/807)).
 
+### `agents_delete` · `mcp:delete` · system admins only
+
+Delete any agent for good: stops its pod if it still runs, then removes the agent. Different from `agents_stop`, which keeps the agent so `agents_restart` can bring it back. Anyone else gets "tool not found" calling it by name.
+
+**Inputs:** `agentId`.
+
+**Returns:** `{ message }`.
+
+### `agent_metrics_timeline_get` · `mcp:read`
+
+The raw latency points of one stage for an agent type in a project since a time, oldest first, as the agent metrics page's live chart.
+
+**Inputs:** `projectId`, `agentTypeId`, `since` (ISO date, *optional*, default one hour ago), `stage` (*optional*, default `ttfab`; stage names as in `agent_metrics_get`).
+
+**Returns:** `{ points: [{ timestamp, timing_ms, sessionId }] }`.
+
+### `agent_metrics_stage_points_get` · `mcp:read`
+
+Each session's average for one stage of an agent type in a project over a date range, as the metrics page's drill-down.
+
+**Inputs:** `projectId`, `agentTypeId`, `stageName`, `from` and `to` (ISO dates, *optional*, default the last 30 days).
+
+**Returns:** `{ points }`, one per session.
+
+### `agent_metrics_plan_completion_list` · `mcp:read`
+
+How far each session of an agent type in a project got through its plan over a date range, as the metrics page's plan-completion drill-down.
+
+**Inputs:** `projectId`, `agentTypeId`, `from` and `to` (ISO dates, *optional*, default the last 30 days).
+
+**Returns:** `{ sessions }`.
+
 ## Platform settings (system admins)
 
 The platform-wide switches in Settings → Platform Defaults. Only a system admin sees these two tools; anyone else gets "tool not found" calling them by name — they were never registered for that connection.
@@ -752,13 +873,19 @@ The platform-wide switches in Settings → Platform Defaults. Only a system admi
 
 ### `platform_settings_update` · `mcp:write`
 
-Turn **Review uploaded agents** on or off. While it is on (the default), no uploaded agent deploys until a system admin approves it, and unreviewed agents stop coming back on restart or wake. While it is off, a user can deploy their own upload as soon as it is built, and members of the projects they share it with can deploy it there. The MCP switch and the TTS playback default can only be changed in the UI.
+Change **Review uploaded agents**, the default **TTS playback** mode, or both. Send at least one.
+
+- **Review uploaded agents:** while it is on (the default), no uploaded agent deploys until a system admin approves it, and unreviewed agents stop coming back on restart or wake. While it is off, a user can deploy their own upload as soon as it is built, and members of the projects they share it with can deploy it there.
+- **TTS playback:** how agents play synthesized speech unless a deployment sets its own. It applies to agents deployed, restarted or woken afterwards; `null` clears it back to the agents' own default.
+
+The MCP switch can only be changed in the UI, so an assistant can't turn off its own access.
 
 **Inputs:**
 
 | Name | Type | |
 |---|---|---|
-| `agentReviewRequired` | boolean | Required |
+| `agentReviewRequired` | boolean | *optional* |
+| `ttsPlayback` | `auto`, `stream`, `sentence` or `null` | *optional* |
 
 **Returns:** the settings, as `platform_settings_get` shows them.
 
@@ -852,6 +979,36 @@ Grant or revoke system admin on a user. An admin can revoke their own.
 
 **Returns:** the user, as `admin_users_list` shows one.
 
+### `admin_monitoring_status_get` · `mcp:read`
+
+Every active or closing session on the platform with its room and whether the message recorder follows it, as `GET /monitoring/status`.
+
+**Inputs:** none. **Returns:** the status object as REST returns it.
+
+### `admin_sessions_list` · `mcp:read`
+
+The 200 newest sessions across every project, with status and live figures, as the admin dashboard's session list.
+
+**Inputs:** none. **Returns:** `{ items }`.
+
+### `admin_session_activity_get` · `mcp:read`
+
+Sessions per day over the last 90 days, as the admin dashboard's activity grid.
+
+**Inputs:** none. **Returns:** `{ items }`, one per day.
+
+### `admin_server_metrics_get` · `mcp:read`
+
+CPU, memory and GPU of the server right now: one frame of the admin dashboard's live view.
+
+**Inputs:** none. **Returns:** the metrics object.
+
+### `admin_usage_history_get` · `mcp:read`
+
+Daily usage figures, as the admin dashboard's bar charts.
+
+**Inputs:** `days` (integer 1–365, *optional*, default 30; the dashboard offers 7, 30 and 90). **Returns:** `{ items }`, one per day.
+
 ### `admin_capacity_get` · `mcp:read`
 
 The newest load-test result for each environment + GPU pair: the most simultaneous conversations that kept the voice fluent, from a real run, never computed.
@@ -918,13 +1075,15 @@ Add an outside MCP server. Run `connectors_test` next. Private and cluster-inter
 | `handle` | lowercase letters, digits, hyphens, ≤ 40 | How agents address it. Unique per user |
 | `url` | string, ≤ 2048 | The MCP endpoint (Streamable HTTP). A trailing slash and `//` are cleaned up |
 | `authType` | `bearer` or `none`, *optional* | Default `bearer` |
-| `token` | string, ≤ 8192, *optional* | Stored encrypted. It passes through the chat; no tool returns it, and the audit log records it as `[redacted]` |
+| `token` | — | Don't send it: a call with a token is refused and saves nothing |
 
-**Returns:** the connector, as `connectors_get` shows it.
+A bearer connector starts without its token (`awaitingToken: true`). It can't be tested or bound until the user has entered the token through the link.
+
+**Returns:** the connector, as `connectors_get` shows it, plus `secretRequest`: a [secret request link](#secret-requests) for the token, or `null` for `authType: none`.
 
 ### `connectors_update` · `mcp:write`
 
-Change a connector the user owns. Leave out `token` to keep the stored one. Changing `url`, `authType` or `token` resets the status to `untested`; changing `icon` or `description` does not.
+Change a connector the user owns. A call with a `token` is refused and saves nothing; its error carries `secretRequest`, a [link](#secret-requests) where the user enters the new token. Changing `url` or `authType` resets the status to `untested`; changing `icon` or `description` does not. Switching to `bearer` without a stored token answers with a link for it.
 
 **Inputs:** `connectorId`, and any of the fields of `connectors_create`.
 
@@ -938,6 +1097,22 @@ Connect with the stored token (MCP `initialize` and `tools/list`) and store the 
 
 **Returns:** `{ ok, errorCode?, error?, connector }`. `errorCode` is one of `unauthorized`, `unreachable`, `timeout`, `redirect`, `blocked_host` or `protocol`.
 
+### `connector_tools_call` · `mcp:write`
+
+Run one tool of a connector the user owns, with the stored token, as the connector page's **Try it** does. The call can change things on the outside server, so clients ask before running it. It shows up in `connector_calls_list` and in the connector's own call log.
+
+**Inputs:** `connectorId`, `tool` (the tool's name, from `connectors_get` → `tools`, filled by the last `connectors_test`), `arguments` (object, *optional*, as the tool's `inputSchema` describes them).
+
+**Returns:** `{ ok, isError, content, structuredContent?, errorCode?, error?, durationMs }`. A failed connection gives `ok: false` with `errorCode` and `error`; a tool that ran but reported an error gives `isError: true`.
+
+### `connector_calls_list` · `mcp:read`
+
+The latest calls of a connector the user owns, newest first, as on the connector page: tests, `connector_tools_call` and agents' tool calls.
+
+**Inputs:** `connectorId`, `limit` (integer 1–50, *optional*, default 20).
+
+**Returns:** `{ items }`, each `{ id, operation, tool, success, errorCode, durationMs, createdAt, agentName }`. Never the arguments or the token.
+
 ### `connector_shares_set` · `mcp:write`
 
 Replace the set of projects a connector the user owns is shared with. `[]` unshares it everywhere. Only projects the user is a member of.
@@ -947,6 +1122,14 @@ Members of those projects can bind the connector to their agents. The agents cal
 **Inputs:** `connectorId`, `projectIds` (up to 100, from `projects_list`).
 
 **Returns:** the connector, as `connectors_get` shows it.
+
+### `connectors_delete` · `mcp:delete`
+
+Delete a connector the user owns, with its token and its shares. Agents already running with it can no longer call it, and a deploy that binds it is refused.
+
+**Inputs:** `connectorId`.
+
+**Returns:** `{ deleted: true, id }`.
 
 ## Inbox
 
@@ -973,3 +1156,47 @@ Mark one of the caller's own inbox messages as read.
 **Inputs:** `messageId`, from `user_messages_list`.
 
 **Returns:** the message, as `user_messages_list` shows it, with `read: true`.
+
+### `user_messages_delete` · `mcp:delete`
+
+Delete one of the caller's own inbox messages. Deleting a project invitation's message doesn't answer the invitation: use `project_invitations_accept` or `project_invitations_decline` for that.
+
+**Inputs:** `messageId`, from `user_messages_list`.
+
+**Returns:** `{ deleted: true, id }`.
+
+## Secret requests
+
+How a secret reaches STELLA from an assistant without passing through the chat. See [Secrets](./index.md#secrets) for the whole flow.
+
+### `secret_requests_create` · `mcp:write`
+
+A one-time link where the user enters secrets in STELLA.
+
+**Inputs:** exactly one of the targets, and `keys` where it applies:
+
+| Input | Type | Notes |
+|---|---|---|
+| `envVarTemplateId` | id, *optional* | Keys of a template the user owns |
+| `connectorId` | id, *optional* | The token of a bearer connector the user owns |
+| `agentTypeId` | id, *optional* | Env var overrides for one `agents_deploy` of this agent type |
+| `keys` | up to 50 env var names, *optional* | For a template: default, the required env vars it lacks. Required for a deploy override, and only env vars the agent type declares. Not for a connector |
+
+A new link for the same template or connector replaces the open one.
+
+**Returns:**
+
+- `secretRequestId`;
+- `url`: the STELLA page to give the user. It needs their login, works for them only, and lets them type the values or drop a `.env` file;
+- `uploadCommand`: the same link as a `curl` command that uploads a `.env` file straight from the user's disk. For a connector with a file of several keys, add `?key=NAME`, the key that holds the token;
+- `keys`, `expiresAt` and `howTo`.
+
+Either way the link works once, within 10 minutes. The upload's answer, like every tool, names keys and never a value.
+
+### `secret_requests_get` · `mcp:read`
+
+Whether the user has filled a link yet.
+
+**Inputs:** `secretRequestId`.
+
+**Returns:** `secretRequestId`, `kind` (`template`, `connector` or `deploy`), its target id, `keys`, `state` (`pending`, `filled`, `used` once a deploy took it, `expired` or `cancelled` once a newer link replaced it), `expiresAt`, `filledAt`, `filledVia` (`browser` or `upload`) and `keysSet`. Never a value.

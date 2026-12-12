@@ -1,6 +1,10 @@
 import { IsIn } from 'class-validator';
+import {
+  ACCESS_LEVELS,
+  type AccessLevel,
+} from '../../access-tokens/access-token.util.js';
 
 export class ApproveRequestDto {
-  @IsIn(['read', 'read_write'])
-  access: 'read' | 'read_write';
+  @IsIn(ACCESS_LEVELS)
+  access: AccessLevel;
 }
