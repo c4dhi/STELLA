@@ -42,6 +42,11 @@ PLATFORM_PREFIX = "stella."
 # ignores the microphone. Data: {"mode": "voice" | "text"}.
 INTERACTION_MODE_EVENT = "stella.interaction_mode"
 INTERACTION_MODES = ("voice", "text")
+# The same mode as the session participant's own LiveKit attribute (#281).
+# The join token sets it and the participant page updates it on a switch, so
+# an agent that speaks first can read it before its first line instead of
+# racing the announcement.
+INTERACTION_MODE_ATTRIBUTE = "stella.interaction_mode"
 
 # The agent tells the screen whether it speaks (#180). With TTS off nothing
 # is spoken, so no audio progress arrives and the screen has to fire a reply's
