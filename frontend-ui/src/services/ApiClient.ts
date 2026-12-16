@@ -252,7 +252,7 @@ class SessionManagementClient {
     return this.get<ProjectStats>(`/projects/${projectId}/stats`)
   }
 
-  async updateProject(projectId: string, data: { name?: string; agentInactivityTimeoutMinutes?: number | null; closeSessionWhenEmpty?: boolean }): Promise<Project> {
+  async updateProject(projectId: string, data: { name?: string; agentInactivityTimeoutMinutes?: number | null; closeSessionWhenEmpty?: boolean; showParticipantCodes?: boolean }): Promise<Project> {
     return this.request<Project>(`/projects/${projectId}`, {
       method: 'PATCH',
       body: JSON.stringify(data),

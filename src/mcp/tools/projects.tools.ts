@@ -116,6 +116,7 @@ export class ProjectsTools implements McpToolProvider {
       updatedAt: project.updatedAt,
       agentInactivityTimeoutMinutes: project.agentInactivityTimeoutMinutes,
       closeSessionWhenEmpty: project.closeSessionWhenEmpty,
+      showParticipantCodes: project.showParticipantCodes,
       isPublic: project.isPublic,
       publicToken: project.publicToken,
       publicAgentTypeId: project.publicAgentTypeId,
@@ -159,6 +160,7 @@ export class ProjectsTools implements McpToolProvider {
               agentInactivityTimeoutMinutes:
                 project.agentInactivityTimeoutMinutes,
               closeSessionWhenEmpty: project.closeSessionWhenEmpty,
+              showParticipantCodes: project.showParticipantCodes,
               activeSessions: project.activeSessions,
               activeAgents: project.activeAgents,
               totalSessions: project.totalSessions,
@@ -234,6 +236,12 @@ export class ProjectsTools implements McpToolProvider {
             .describe(
               'Close a session when everyone has left it; default false',
             ),
+          showParticipantCodes: z
+            .boolean()
+            .optional()
+            .describe(
+              'Show participants a completion, time limit or error code to copy into a survey; default false',
+            ),
         },
         annotations: CREATES,
         handler: async (args, ctx) => {
@@ -260,6 +268,7 @@ export class ProjectsTools implements McpToolProvider {
             .nullable()
             .optional(),
           closeSessionWhenEmpty: z.boolean().optional(),
+          showParticipantCodes: z.boolean().optional(),
         },
         annotations: UPDATES,
         handler: async ({ projectId, ...fields }, ctx) => {
