@@ -84,6 +84,8 @@ Run the steps of every version you pass, oldest first. A version not listed here
 
 The deploy applies one new database migration on its own, which adds the "Participant codes" project setting, off for every existing project. Back up first, as described above.
 
+**Participants of existing projects no longer see a code in Help & Support.** Up to 2.3.0, Help & Support showed every participant an `f-<name>` code. From 2.3.1 every code follows the new setting, which is off for existing projects. If your participants copy codes into a survey, turn on **Participant codes** in each project's Edit project dialog after the upgrade. With it on, a participant also gets `t-<name>` when the time limit is reached and `c-<name>` when the connection fails. Up to 2.3.0 those screens showed no code (see [Participant codes](../guides/public-projects.md#participant-codes-for-a-survey)).
+
 After the upgrade, **refresh the STELLA tool list in claude.ai** to see the new `showParticipantCodes` field on the project tools (see [After an update](../mcp/index.md#after-an-update-refresh-the-tool-list)).
 
 ### 2.3.0

@@ -16,6 +16,7 @@ changes for a project until someone turns it on.
 ### Upgrade notes
 
 - **Back up the database before you upgrade.** The deploy applies one migration on its own: a new project setting for participant codes, off for every existing project ([#1180](https://github.com/c4dhi/STELLA/pull/1180))
+- **Participants of existing projects no longer see the `f-` code in Help & Support.** The new setting is off for every existing project. If your participants copy codes into a survey, turn on "Participant codes" in each such project after the upgrade ([#1180](https://github.com/c4dhi/STELLA/pull/1180))
 - **Refresh the STELLA tool list in claude.ai** to see the new `showParticipantCodes` field on the project tools ([#1180](https://github.com/c4dhi/STELLA/pull/1180))
 
 ### Added
