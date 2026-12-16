@@ -110,6 +110,8 @@ export interface Project {
   agentInactivityTimeoutMinutes?: number | null
   /** When everyone has left a session: true closes it, false keeps it open (#162). */
   closeSessionWhenEmpty?: boolean
+  /** Participants get a completion, time limit or error code to copy into a survey. */
+  showParticipantCodes?: boolean
 }
 
 export interface ProjectWithCounts extends Project {
@@ -283,6 +285,8 @@ export interface CreateProjectDto {
   name: string // 1-255 characters
   agentInactivityTimeoutMinutes?: number | null
   closeSessionWhenEmpty?: boolean
+  /** Participants get a completion, time limit or error code to copy into a survey. */
+  showParticipantCodes?: boolean
 }
 
 export interface CreateSessionDto {
@@ -608,6 +612,7 @@ export interface AcceptInvitationResponse {
   maxSessionDurationSeconds?: number | null
   /** Who speaks first: the deployment's STELLA_CONVERSATION_STARTS (#277). */
   conversationStarts?: 'agent' | 'participant'
+  showParticipantCodes?: boolean
 }
 
 // ============================================================================

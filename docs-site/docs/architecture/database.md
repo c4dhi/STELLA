@@ -82,6 +82,7 @@ model Project {
   // Whether a session closes once everyone has left; false keeps it open.
   // Sessions follow this unless they set closeWhenEmpty themselves.
   closeSessionWhenEmpty  Boolean    @default(false)
+  showParticipantCodes   Boolean    @default(false)
 
   // Relations
   sessions           Session[]

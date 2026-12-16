@@ -329,7 +329,7 @@ The projects the user is a member of.
 
 **Inputs:** none.
 
-**Returns:** `{ items }`. Each item has `id`, `name`, `isOwner`, `isPublic`, `agentInactivityTimeoutMinutes`, `closeSessionWhenEmpty` (whether a session closes once everyone has left; `false` keeps it open), `activeSessions`, `activeAgents`, `totalSessions` and `createdAt`.
+**Returns:** `{ items }`. Each item has `id`, `name`, `isOwner`, `isPublic`, `agentInactivityTimeoutMinutes`, `closeSessionWhenEmpty` (whether a session closes once everyone has left; `false` keeps it open), `showParticipantCodes`, `activeSessions`, `activeAgents`, `totalSessions` and `createdAt`.
 
 ### `projects_get` · `mcp:read`
 
@@ -361,7 +361,7 @@ A fuller metrics snapshot than `projects_stats`: sessions and agents broken down
 
 Create a project, owned by the caller.
 
-**Inputs:** `name` (string, 1–255), `agentInactivityTimeoutMinutes` (integer 1–1440 or `null`, *optional*; auto-stops an idle agent, `null` disables it), `closeSessionWhenEmpty` (boolean, *optional*; default `false`).
+**Inputs:** `name` (string, 1–255), `agentInactivityTimeoutMinutes` (integer 1–1440 or `null`, *optional*; auto-stops an idle agent, `null` disables it), `closeSessionWhenEmpty` (boolean, *optional*; default `false`), `showParticipantCodes` (boolean, *optional*; default `false`; shows participants a code to copy into a survey: their name on completion, `t-<name>` at the time limit, `c-<name>` on a connection error, `f-<name>` for any other problem).
 
 **Returns:** the new project, as `projects_get` shows it.
 

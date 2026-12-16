@@ -1,12 +1,15 @@
 import { motion, AnimatePresence } from 'framer-motion'
+import ParticipantCode from './ParticipantCode'
 import { Clock } from 'lucide-react'
 
 /** Shown to the participant when the session ends at its time limit. */
 interface SessionTimeoutOverlayProps {
   isVisible: boolean
+  /** Set when the project shows participants a code. */
+  code?: string
 }
 
-export default function SessionTimeoutOverlay({ isVisible }: SessionTimeoutOverlayProps) {
+export default function SessionTimeoutOverlay({ isVisible, code }: SessionTimeoutOverlayProps) {
   return (
     <AnimatePresence>
       {isVisible && (
@@ -46,9 +49,21 @@ export default function SessionTimeoutOverlay({ isVisible }: SessionTimeoutOverl
               transition={{ delay: 0.8, duration: 0.4 }}
               className="text-white/60 text-sm leading-relaxed"
             >
-              Your session reached its time limit. Thank you for participating! You can close this window now.
+              {code
+                ? 'Your session reached its time limit. Please return to your survey and enter the code below.'
+                : 'Your session reached its time limit. Thank you for participating! You can close this window now.'}
             </motion.p>
 
+            {code && (
+              <motion.div
+                initial={{ y: 10, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ delay: 1.0, duration: 0.4 }}
+                className="mt-6"
+              >
+                <ParticipantCode label="Your Time Limit Code" code={code} />
+              </motion.div>
+            )}
           </motion.div>
         </motion.div>
       )}

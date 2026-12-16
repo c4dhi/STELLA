@@ -74,6 +74,11 @@ model Project {
   // Sessions follow this unless they set closeWhenEmpty themselves.
   closeSessionWhenEmpty Boolean @default(false)
 
+  // Show participants a code to copy into a survey: their participant name when
+  // the session completes, `t-<name>` at the time limit, `c-<name>` on a
+  // connection error, `f-<name>` for any other problem.
+  showParticipantCodes Boolean @default(false)
+
   // Public Project Configuration
   isPublic                        Boolean    @default(false)
   publicToken                     String?    @unique @default(uuid())

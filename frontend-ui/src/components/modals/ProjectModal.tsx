@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Globe, Lock, Check, Clock, Power } from 'lucide-react'
 import CloseWhenEmptySetting from '../shared/CloseWhenEmptySetting'
+import ParticipantCodesSetting from '../shared/ParticipantCodesSetting'
 import { closesOnTypeChange } from '../../lib/closeWhenEmpty'
 import { useThemeStore } from '../../store/themeStore'
 import { apiClient } from '../../services/ApiClient'
@@ -113,6 +114,8 @@ export default function ProjectModal({
   // Set once the organiser picks keep/close themselves; until then the choice
   // follows the project type (public closes, private keeps open).
   const [closeChosen, setCloseChosen] = useState(false)
+  // Codes participants copy into a survey: off unless asked for.
+  const [showParticipantCodes, setShowParticipantCodes] = useState(false)
   const [customTimeout, setCustomTimeout] = useState('')
   const [showCustomInput, setShowCustomInput] = useState(false)
 
@@ -312,6 +315,7 @@ export default function ProjectModal({
         const timeout = project.agentInactivityTimeoutMinutes ?? null
         setAgentInactivityTimeout(timeout)
         setCloseSessionWhenEmpty(project.closeSessionWhenEmpty ?? false)
+        setShowParticipantCodes(project.showParticipantCodes ?? false)
 
         // Check if current timeout is a custom value
         const isPreset = TIMEOUT_OPTIONS.some(opt => opt.value === timeout)
@@ -327,6 +331,7 @@ export default function ProjectModal({
         setProjectType('private')
         setAgentInactivityTimeout(5)
         setCloseSessionWhenEmpty(false)
+        setShowParticipantCodes(false)
         setCloseChosen(false)
         setCustomTimeout('')
         setShowCustomInput(false)
@@ -419,7 +424,8 @@ export default function ProjectModal({
           const hasChanges =
             name !== project?.name ||
             agentInactivityTimeout !== (project?.agentInactivityTimeoutMinutes ?? null) ||
-            closeSessionWhenEmpty !== (project?.closeSessionWhenEmpty ?? false)
+            closeSessionWhenEmpty !== (project?.closeSessionWhenEmpty ?? false) ||
+            showParticipantCodes !== (project?.showParticipantCodes ?? false)
           return name.trim().length > 0 && name.length <= 255 && hasChanges
         }
         return name.trim().length > 0 && name.length <= 255
@@ -461,7 +467,7 @@ export default function ProjectModal({
       default:
         return false
     }
-  }, [step, name, selectedAgentType, agentName, selectedPlan, selectedConfiguration, isLoadingEnvVars, settingsDraft.state.ready, isEditMode, project, agentInactivityTimeout, closeSessionWhenEmpty, needs, connectorSlots, slotChoices, ownConnectors])
+  }, [step, name, selectedAgentType, agentName, selectedPlan, selectedConfiguration, isLoadingEnvVars, settingsDraft.state.ready, isEditMode, project, agentInactivityTimeout, closeSessionWhenEmpty, showParticipantCodes, needs, connectorSlots, slotChoices, ownConnectors])
 
   const handleSubmit = async () => {
     if (!name.trim()) {
@@ -488,6 +494,7 @@ export default function ProjectModal({
           name: name !== project.name ? name : undefined,
           agentInactivityTimeoutMinutes: agentInactivityTimeout,
           closeSessionWhenEmpty,
+          showParticipantCodes,
         })
         onProjectUpdated?.(updatedProject)
         onClose()
@@ -497,6 +504,7 @@ export default function ProjectModal({
           name,
           agentInactivityTimeoutMinutes: agentInactivityTimeout,
           closeSessionWhenEmpty,
+          showParticipantCodes,
         })
 
         // If public, update the public config
@@ -968,6 +976,13 @@ export default function ProjectModal({
                   <CloseWhenEmptySetting
                     closes={closeSessionWhenEmpty}
                     onChange={(closes) => { setCloseSessionWhenEmpty(closes); setCloseChosen(true) }}
+                    disabled={isSubmitting}
+                    isDark={isDark}
+                  />
+
+                  <ParticipantCodesSetting
+                    shows={showParticipantCodes}
+                    onChange={setShowParticipantCodes}
                     disabled={isSubmitting}
                     isDark={isDark}
                   />
