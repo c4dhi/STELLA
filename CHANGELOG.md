@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-16
+
+Participants can again get a code to copy into a survey, such as Prolific, at
+the end of a session. It is a project setting, off by default, so nothing
+changes for a project until someone turns it on.
+
+### Upgrade notes
+
+- **Back up the database before you upgrade.** The deploy applies one migration on its own: a new project setting for participant codes, off for every existing project ([#1180](https://github.com/c4dhi/STELLA/pull/1180))
+- **Refresh the STELLA tool list in claude.ai** to see the new `showParticipantCodes` field on the project tools ([#1180](https://github.com/c4dhi/STELLA/pull/1180))
+
+### Added
+
+- **Participant codes to copy into a survey.** Turn on "Participant codes" in the New project or Edit project dialog, for private and public projects. A participant then sees their name as the code when the session is completed, `t-<name>` when the time limit is reached, `c-<name>` when the connection fails or drops, and `f-<name>` under Help & Support for any other problem. MCP `projects_create` and `projects_update` take it as `showParticipantCodes`, and the project tools return it ([#1180](https://github.com/c4dhi/STELLA/pull/1180))
+
+### Changed
+
+- **Help & Support no longer shows every participant a code and no longer mentions Prolific.** It shows the `f-` code only when the project has participant codes on, and speaks of "your survey" ([#1180](https://github.com/c4dhi/STELLA/pull/1180))
+
 ## [2.3.0] - 2026-12-09
 
 Our first outside contribution: Valico AG contributed Azure AI Speech, so STELLA

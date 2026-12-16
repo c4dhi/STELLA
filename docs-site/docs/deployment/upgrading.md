@@ -46,11 +46,11 @@ Choose **Export**. The wizard asks whether to include metrics and logs (not need
 
 ## The upgrade
 
-Fetch the release, check out its tag, for example `v2.3.0`, and install that release's Node packages:
+Fetch the release, check out its tag, for example `v2.3.1`, and install that release's Node packages:
 
 ```bash
 git fetch --tags
-git checkout v2.3.0
+git checkout v2.3.1
 npm ci
 ```
 
@@ -74,11 +74,17 @@ All pods should be `Running` and ready, and started just now (the `AGE` column):
 kubectl -n ai-agents get pods
 ```
 
-Then open the web interface and sign in. **Settings** shows the version at the bottom of its sidebar, for example `STELLA v2.3.0`. Start one short session with a voice. If the voice is silent, see [Troubleshooting](#troubleshooting).
+Then open the web interface and sign in. **Settings** shows the version at the bottom of its sidebar, for example `STELLA v2.3.1`. Start one short session with a voice. If the voice is silent, see [Troubleshooting](#troubleshooting).
 
 ## Manual steps per version
 
 Run the steps of every version you pass, oldest first. A version not listed here needs none.
+
+### 2.3.1
+
+The deploy applies one new database migration on its own, which adds the "Participant codes" project setting, off for every existing project. Back up first, as described above.
+
+After the upgrade, **refresh the STELLA tool list in claude.ai** to see the new `showParticipantCodes` field on the project tools (see [After an update](../mcp/index.md#after-an-update-refresh-the-tool-list)).
 
 ### 2.3.0
 
