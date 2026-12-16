@@ -334,7 +334,10 @@ export class InvitationsService {
       where: { token },
       include: {
         session: {
-          include: { room: true },
+          include: {
+            room: true,
+            project: { select: { showParticipantCodes: true } },
+          },
         },
       },
     });
@@ -411,6 +414,8 @@ export class InvitationsService {
       visualizerLocked: invitation.visualizerLocked,
       maxSessionDurationSeconds: invitation.maxSessionDurationSeconds,
       conversationStarts: await this.conversationStartsFor(invitation.sessionId),
+      showParticipantCodes:
+        invitation.session.project?.showParticipantCodes ?? false,
     };
   }
 
@@ -423,7 +428,10 @@ export class InvitationsService {
       where: { token },
       include: {
         session: {
-          include: { room: true },
+          include: {
+            room: true,
+            project: { select: { showParticipantCodes: true } },
+          },
         },
         participant: true,
       },
@@ -514,6 +522,8 @@ export class InvitationsService {
       visualizerLocked: invitation.visualizerLocked,
       maxSessionDurationSeconds: invitation.maxSessionDurationSeconds,
       conversationStarts: await this.conversationStartsFor(invitation.sessionId),
+      showParticipantCodes:
+        invitation.session.project?.showParticipantCodes ?? false,
     };
   }
 

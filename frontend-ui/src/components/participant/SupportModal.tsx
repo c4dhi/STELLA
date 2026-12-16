@@ -1,24 +1,15 @@
-import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { HelpCircle, X, Copy, Check } from 'lucide-react'
+import { HelpCircle, X } from 'lucide-react'
+import ParticipantCode from './ParticipantCode'
 
 interface SupportModalProps {
   isOpen: boolean
   onClose: () => void
-  participantName: string
+  /** Set when the project shows participants a code. */
+  failureCode?: string
 }
 
-export default function SupportModal({ isOpen, onClose, participantName }: SupportModalProps) {
-  const [codeCopied, setCodeCopied] = useState(false)
-
-  const supportCode = `f-${participantName}`
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(supportCode)
-    setCodeCopied(true)
-    setTimeout(() => setCodeCopied(false), 2000)
-  }
-
+export default function SupportModal({ isOpen, onClose, failureCode }: SupportModalProps) {
   return (
     <AnimatePresence>
       {isOpen && (
@@ -80,30 +71,14 @@ export default function SupportModal({ isOpen, onClose, participantName }: Suppo
                 </div>
               </div>
 
-              {/* Participant Support Code */}
-              <div className="mt-4 p-4 rounded-xl bg-violet-500/10 border border-violet-400/20">
-                <p className="text-xs text-white/60 mb-2">
-                  If a technical issue prevented you from completing the session, please enter the following code in the Prolific study to report the problem:
-                </p>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 px-3 py-2 rounded-lg bg-black/30 border border-white/10 text-violet-300 font-mono text-sm select-all">
-                    {supportCode}
-                  </code>
-                  <motion.button
-                    onClick={handleCopy}
-                    className="p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white/60 hover:text-white transition-colors"
-                    title="Copy code"
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                  >
-                    {codeCopied ? (
-                      <Check className="w-4 h-4 text-green-400" />
-                    ) : (
-                      <Copy className="w-4 h-4" />
-                    )}
-                  </motion.button>
+              {failureCode && (
+                <div className="mt-4 p-4 rounded-xl bg-violet-500/10 border border-violet-400/20">
+                  <p className="text-xs text-white/60 mb-3">
+                    If a technical issue prevented you from completing the session, please enter the following code in your survey to report the problem:
+                  </p>
+                  <ParticipantCode label="Your Failure Code" code={failureCode} />
                 </div>
-              </div>
+              )}
             </div>
           </motion.div>
         </motion.div>

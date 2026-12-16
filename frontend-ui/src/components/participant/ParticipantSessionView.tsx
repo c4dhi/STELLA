@@ -24,6 +24,7 @@ import { useSleepEvents } from '../face/hooks/useSleepEvents'
 import { useStore } from '../../store'
 import ParticipantChatPanel from './ParticipantChatPanel'
 import SupportModal from './SupportModal'
+import ConnectionErrorScreen from './ConnectionErrorScreen'
 import SessionCompletedOverlay from './SessionCompletedOverlay'
 import { COMPLETION_SCREEN_CAP_MS, completionReadingTimeMs } from '../../lib/completionScreen'
 import SessionTimeoutOverlay from './SessionTimeoutOverlay'
@@ -76,6 +77,7 @@ interface SessionData {
   visualizerLocked: boolean
   maxSessionDurationSeconds: number | null  // null = no timeout
   conversationStarts?: 'agent' | 'participant'  // who speaks first: the deployment's STELLA_CONVERSATION_STARTS (#277)
+  showParticipantCodes?: boolean  // project setting: codes to copy into a survey
 }
 
 interface ParticipantSessionViewProps {
@@ -126,6 +128,13 @@ const SESSION_TIMEOUT_WARNING_SECONDS = 30
 const SESSION_TIMEUP_OVERLAY_FALLBACK_MS = 90_000
 
 export default function ParticipantSessionView({ sessionData }: ParticipantSessionViewProps) {
+  // The codes are the participant's name, prefixed `t-` at the time limit, `c-`
+  // on a connection error and `f-` for any other problem (Help & Support).
+  const completionCode = sessionData.showParticipantCodes ? sessionData.participantName : undefined
+  const timeLimitCode = sessionData.showParticipantCodes ? `t-${sessionData.participantName}` : undefined
+  const connectionErrorCode = sessionData.showParticipantCodes ? `c-${sessionData.participantName}` : undefined
+  const failureCode = sessionData.showParticipantCodes ? `f-${sessionData.participantName}` : undefined
+
   // Room connection state
   const [room, setRoom] = useState<Room | null>(null)
   const [isConnecting, setIsConnecting] = useState(true)
@@ -1463,21 +1472,7 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
 
   // Error state
   if (connectionError) {
-    return (
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="fixed inset-0 flex items-center justify-center z-10 p-6"
-      >
-        <div className="max-w-md w-full text-center">
-          <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center mx-auto mb-4">
-            <X className="w-6 h-6 text-red-400" />
-          </div>
-          <h2 className="text-lg font-light text-white mb-2">Connection Error</h2>
-          <p className="text-white/50 text-sm">{connectionError}</p>
-        </div>
-      </motion.div>
-    )
+    return <ConnectionErrorScreen message={connectionError} code={connectionErrorCode} />
   }
 
   // True when either transcript overlay is enabled — lights up the settings icon.
@@ -1687,7 +1682,7 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
       <SupportModal
         isOpen={isSupportOpen}
         onClose={() => setIsSupportOpen(false)}
-        participantName={sessionData.participantName}
+        failureCode={failureCode}
       />
 
       {/* Visualizer Gallery */}
@@ -1823,10 +1818,10 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
       )}
 
       {/* Session Completed Overlay */}
-      <SessionCompletedOverlay isVisible={showCompletedScreen} />
+      <SessionCompletedOverlay isVisible={showCompletedScreen} code={completionCode} />
 
       {/* Session Timeout Overlay */}
-      <SessionTimeoutOverlay isVisible={sessionTimedOut && !sessionCompleted} />
+      <SessionTimeoutOverlay isVisible={sessionTimedOut && !sessionCompleted} code={timeLimitCode} />
 
       </div>{/* End fullscreen container wrapper */}
     </motion.div>

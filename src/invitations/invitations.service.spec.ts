@@ -220,3 +220,47 @@ describe('InvitationsService — who starts the conversation (#277)', () => {
     await expect(gone.startsFor('s1')).resolves.toBe('participant');
   });
 });
+
+describe('InvitationsService — participant codes setting', () => {
+  function joining(project: { showParticipantCodes: boolean } | null) {
+    const { service, prisma } = setup({ id: 's1', status: 'ACTIVE' });
+    const invitation = {
+      id: 'inv1',
+      token: 'tok',
+      sessionId: 's1',
+      status: 'PENDING',
+      expiresAt: new Date(Date.now() + 3_600_000),
+      participantName: 'user-12345',
+      session: { id: 's1', status: 'ACTIVE', room: { livekitRoomName: 'room' }, project },
+      participant: { id: 'p1', identity: 'i1', name: 'user-12345', leftAt: new Date(), lastSeenAt: null },
+    };
+    prisma.invitation.findUnique = jest.fn(async () => invitation);
+    prisma.invitation.update = jest.fn(async () => ({}));
+    prisma.participant = {
+      create: jest.fn(async () => ({ id: 'p1', identity: 'i1', name: 'user-12345' })),
+      update: jest.fn(async () => ({})),
+    };
+    Object.assign(service as any, {
+      livekit: { createToken: jest.fn(async () => 'lk'), getPublicServerUrl: () => 'ws://lk' },
+      authService: { generateParticipantToken: () => 'jwt' },
+      conversationStartsFor: jest.fn(async () => 'participant'),
+    });
+    return { service, invitation };
+  }
+
+  it.each([true, false])('tells a joining participant the project setting (%s)', async (shows) => {
+    const { service } = joining({ showParticipantCodes: shows });
+    await expect(service.accept('tok', {} as any)).resolves.toMatchObject({ showParticipantCodes: shows });
+  });
+
+  it('tells a rejoining participant too', async () => {
+    const { service, invitation } = joining({ showParticipantCodes: true });
+    invitation.status = 'ACCEPTED';
+    await expect(service.rejoin('tok')).resolves.toMatchObject({ showParticipantCodes: true });
+  });
+
+  it('shows no codes for a session without a project', async () => {
+    const { service } = joining(null);
+    await expect(service.accept('tok', {} as any)).resolves.toMatchObject({ showParticipantCodes: false });
+  });
+});

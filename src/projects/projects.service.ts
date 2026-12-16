@@ -66,6 +66,7 @@ export class ProjectsService {
         publicEnabled: true,
         agentInactivityTimeoutMinutes: true,
         closeSessionWhenEmpty: true,
+        showParticipantCodes: true,
         memberships: {
           where: { role: 'OWNER' },
           select: { userId: true },
@@ -112,6 +113,7 @@ export class ProjectsService {
           publicEnabled: project.publicEnabled,
           agentInactivityTimeoutMinutes: project.agentInactivityTimeoutMinutes,
           closeSessionWhenEmpty: project.closeSessionWhenEmpty,
+          showParticipantCodes: project.showParticipantCodes,
           ownerId,
           isOwner: ownerId === userId,
           activeSessions,
