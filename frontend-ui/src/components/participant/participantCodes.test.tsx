@@ -30,6 +30,11 @@ describe('participant codes', () => {
     expect(html).toContain('c-user-12345')
   })
 
+  it('gives the connection error screen its own dark background, so its white text is readable', () => {
+    const html = renderToStaticMarkup(<ConnectionErrorScreen message="Disconnected from session" code="c-user-12345" />)
+    expect(html).toMatch(/class="fixed inset-0[^"]*\bbg-black\b/)
+  })
+
   it('shows no code when the project has them off', () => {
     const screens = [
       renderToStaticMarkup(<SessionCompletedOverlay isVisible />),
