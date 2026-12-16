@@ -2,7 +2,11 @@ import { motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import ParticipantCode from './ParticipantCode'
 
-/** Replaces the session screen when the participant can't connect or is cut off. */
+/**
+ * Replaces the session screen when the participant can't connect or is cut off.
+ * It has its own dark background: the page behind it is light, and the white
+ * text (and the code the participant copies) must stay readable on it.
+ */
 interface ConnectionErrorScreenProps {
   message: string
   /** Set when the project shows participants a code. */
@@ -14,7 +18,7 @@ export default function ConnectionErrorScreen({ message, code }: ConnectionError
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      className="fixed inset-0 flex items-center justify-center z-10 p-6"
+      className="fixed inset-0 flex items-center justify-center z-10 p-6 bg-black"
     >
       <div className="max-w-md w-full text-center">
         <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center mx-auto mb-4">
