@@ -18,4 +18,9 @@ export class CreateProjectDto {
   @IsOptional()
   @IsBoolean()
   closeSessionWhenEmpty?: boolean;
+
+  /** Show participants their completion, time limit or error code to copy into a survey. */
+  @IsOptional()
+  @IsBoolean()
+  showParticipantCodes?: boolean;
 }

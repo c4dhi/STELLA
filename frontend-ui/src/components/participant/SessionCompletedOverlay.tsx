@@ -1,12 +1,15 @@
 import { motion, AnimatePresence } from 'framer-motion'
+import ParticipantCode from './ParticipantCode'
 import { CheckCircle2 } from 'lucide-react'
 
 /** Shown to the participant when the agent completes the session. */
 interface SessionCompletedOverlayProps {
   isVisible: boolean
+  /** Set when the project shows participants a code. */
+  code?: string
 }
 
-export default function SessionCompletedOverlay({ isVisible }: SessionCompletedOverlayProps) {
+export default function SessionCompletedOverlay({ isVisible, code }: SessionCompletedOverlayProps) {
   return (
     <AnimatePresence>
       {isVisible && (
@@ -46,9 +49,21 @@ export default function SessionCompletedOverlay({ isVisible }: SessionCompletedO
               transition={{ delay: 0.8, duration: 0.4 }}
               className="text-white/60 text-sm leading-relaxed"
             >
-              Thank you for participating! You can close this window now.
+              {code
+                ? 'Thank you for participating! Please copy the code below and paste it into your survey to confirm your participation.'
+                : 'Thank you for participating! You can close this window now.'}
             </motion.p>
 
+            {code && (
+              <motion.div
+                initial={{ y: 10, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ delay: 1.0, duration: 0.4 }}
+                className="mt-6"
+              >
+                <ParticipantCode label="Your Completion Code" code={code} />
+              </motion.div>
+            )}
           </motion.div>
         </motion.div>
       )}
