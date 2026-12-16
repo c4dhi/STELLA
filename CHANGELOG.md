@@ -10,8 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.3.1] - 2026-12-16
 
 Participants can again get a code to copy into a survey, such as Prolific, at
-the end of a session. It is a project setting, off by default, so nothing
-changes for a project until someone turns it on.
+the end of a session. It is a project setting, off by default. Existing
+projects have it off, so their participants lose the `f-` code in Help & Support
+until someone turns it on.
 
 ### Upgrade notes
 
