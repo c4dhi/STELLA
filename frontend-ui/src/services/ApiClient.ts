@@ -43,6 +43,11 @@ import type { AgentShares,
   InvitationDetails,
   AcceptInvitationResponse,
   PlanTemplate,
+  SurveyTemplate,
+  CreateSurveyTemplateDto,
+  UpdateSurveyTemplateDto,
+  SurveyShareRole,
+  SurveyImageUpload,
   CreatePlanTemplateDto,
   UpdatePlanTemplateDto,
   Persona,
@@ -1302,6 +1307,92 @@ class SessionManagementClient {
     return () => {
       eventSource.close()
     }
+  }
+
+  // ============================================================================
+  // Survey Templates API (#1184)
+  // ============================================================================
+
+  /** Templates I own and templates shared with me, newest first. */
+  async listSurveyTemplates(): Promise<SurveyTemplate[]> {
+    return this.get<SurveyTemplate[]>('/survey-templates')
+  }
+
+  async getSurveyTemplate(id: string): Promise<SurveyTemplate> {
+    return this.get<SurveyTemplate>(`/survey-templates/${id}`)
+  }
+
+  async createSurveyTemplate(data: CreateSurveyTemplateDto): Promise<SurveyTemplate> {
+    return this.post<SurveyTemplate>('/survey-templates', data)
+  }
+
+  /**
+   * Saves an edit based on `baseVersion`. If someone saved since, the server
+   * answers 409 with the current version; that is rethrown as a
+   * SurveySaveConflict (statusCode 409) so the editor can offer to reload.
+   */
+  async updateSurveyTemplate(id: string, data: UpdateSurveyTemplateDto): Promise<SurveyTemplate> {
+    try {
+      return await this.request<SurveyTemplate>(`/survey-templates/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      })
+    } catch (err) {
+      const e = err as { statusCode?: number; currentVersion?: number } | null
+      if (e && typeof e === 'object' && (e.statusCode === 409 || typeof e.currentVersion === 'number')) {
+        throw { ...e, statusCode: 409 }
+      }
+      throw err
+    }
+  }
+
+  async deleteSurveyTemplate(id: string): Promise<DeleteResponse> {
+    return this.delete<DeleteResponse>(`/survey-templates/${id}`)
+  }
+
+  async duplicateSurveyTemplate(id: string): Promise<SurveyTemplate> {
+    return this.post<SurveyTemplate>(`/survey-templates/${id}/duplicate`)
+  }
+
+  /** Shares with a registered user by email; sharing again changes the role. */
+  async shareSurveyTemplate(id: string, email: string, role: SurveyShareRole): Promise<SurveyTemplate> {
+    return this.post<SurveyTemplate>(`/survey-templates/${id}/shares`, { email, role })
+  }
+
+  async updateSurveyTemplateShare(id: string, userId: string, role: SurveyShareRole): Promise<SurveyTemplate> {
+    return this.request<SurveyTemplate>(`/survey-templates/${id}/shares/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    })
+  }
+
+  async unshareSurveyTemplate(id: string, userId: string): Promise<{ message: string }> {
+    return this.delete<{ message: string }>(`/survey-templates/${id}/shares/${userId}`)
+  }
+
+  /** Uploads an image for a survey page (multipart field `file`). */
+  async uploadSurveyImage(file: File): Promise<SurveyImageUpload> {
+    const token = localStorage.getItem('stella_auth_token') || localStorage.getItem('grace_auth_token')
+    const headers: Record<string, string> = {}
+    if (token) headers['Authorization'] = `Bearer ${token}`
+    const form = new FormData()
+    form.append('file', file)
+    const response = await fetch(`${this.getBaseUrl()}/survey-images`, { method: 'POST', headers, body: form })
+    if (!response.ok) {
+      let errorData: unknown
+      try {
+        errorData = await response.json()
+      } catch {
+        errorData = { statusCode: response.status, message: response.statusText }
+      }
+      throw errorData
+    }
+    return response.json()
+  }
+
+  /** The public URL of a survey image. */
+  surveyImageUrl(imageId: string): string {
+    return `${this.getBaseUrl()}/survey-images/${encodeURIComponent(imageId)}`
   }
 
   // ============================================================================

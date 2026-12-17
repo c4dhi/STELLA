@@ -8,6 +8,7 @@ import ProfileSection from '../components/settings/ProfileSection'
 import PreferencesSection from '../components/settings/PreferencesSection'
 import PlanBuilderSection from '../components/settings/PlanBuilderSection'
 import PersonasSection from '../components/settings/PersonasSection'
+import SurveyTemplatesSection from '../components/settings/SurveyTemplatesSection'
 import EnvVarBuilderSection from '../components/settings/EnvVarBuilderSection'
 import AgentLibrarySection from '../components/settings/AgentLibrarySection'
 import InboxSection from '../components/settings/InboxSection'
@@ -20,7 +21,7 @@ import ConnectorsSection from '../components/settings/ConnectorsSection'
 import AgentReviewSection from '../components/settings/AgentReviewSection'
 import { useAuthStore } from '../store/authStore'
 
-const validSections: SettingsSection[] = ['profile', 'preferences', 'personas', 'plan-builder', 'agent-configs', 'env-vars', 'agent-library', 'inbox', 'analytics', 'admin', 'platform', 'mcp', 'connectors', 'agent-review']
+const validSections: SettingsSection[] = ['profile', 'preferences', 'personas', 'plan-builder', 'survey-templates', 'agent-configs', 'env-vars', 'agent-library', 'inbox', 'analytics', 'admin', 'platform', 'mcp', 'connectors', 'agent-review']
 
 // Animation variants for page transitions
 const pageVariants = {
@@ -95,6 +96,8 @@ export default function SettingsPage() {
         return <PersonasSection />
       case 'plan-builder':
         return <PlanBuilderSection />
+      case 'survey-templates':
+        return <SurveyTemplatesSection />
       case 'agent-configs':
         return <AgentConfigSection />
       case 'env-vars':
