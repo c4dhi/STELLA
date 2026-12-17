@@ -1,0 +1,85 @@
+---
+sidebar_position: 7
+title: "Survey templates"
+---
+
+# Survey templates
+
+A survey template holds the pages a participant goes through around a STELLA session: consent, questions before the conversation, the conversation itself, and questions after it. You build templates under **Settings › Survey Templates**, share them with colleagues, and give a project its own copy.
+
+Running a survey for participants (the link, the journey, the results) comes with the rest of the study surveys work; this page covers building and sharing the surveys themselves.
+
+## Pages
+
+A survey is a list of pages, in the order participants see them. There are three kinds:
+
+- **Components page:** questions and other blocks, dragged in from the palette.
+- **Full-text page:** one page of text, written in Markdown, for instructions or information.
+- **Session page:** the STELLA conversation. A survey has at most one. It has an introduction shown before the participant starts, and for each way a session can end (completed, time limit, connection lost, agent error, left) it says where the participant goes next: the next page, a later page such as "Why did you stop?", or the end of the survey. You can also let the same link resume an unfinished session.
+
+Drag pages in the page list to reorder them.
+
+## Components
+
+| Component | What it is |
+|---|---|
+| Text | A block of Markdown text |
+| Image | An uploaded PNG, JPEG, GIF or WebP image (at most 5 MB), with alt text and a caption |
+| Consent | The consent text, a checkbox label, and optionally the text as a PDF. Changing the text raises the consent version, which is stored with each consent |
+| Single choice | One option from a list |
+| Multiple choice | Any number of options, optionally with a minimum and maximum |
+| Matrix / Likert | Rows rated on a scale of 2 to 11 points, with a label per point |
+| Free text | A short or long text answer |
+| Number | A number, optionally whole numbers only, within a minimum and maximum, with a unit |
+| Slider | A value between a minimum and maximum, with labels at both ends |
+
+Each question has an **Answer** setting: *Optional*, *Reminder* (asks once, then lets the participant go on) or *Required*.
+
+## Conditions
+
+A page or a question can be shown only when earlier answers match, for example "show *Which ones?* only if *Used a voice assistant?* is *Yes*". A condition can check answers given **before** it: on an earlier page, or earlier on the same page. That way a participant's path never depends on something they haven't seen yet. Combine several rules with *all* or *any*.
+
+## Neutral by default
+
+The survey tool shouldn't steer participants. Everything it adds by itself starts neutral, and you change a default only on purpose:
+
+- New questions are **optional**, and nothing is pre-selected.
+- A **slider has no handle and no value** until the participant touches it. A slider that was never moved is stored as "not moved", never as a number. A slider can't be given a start value.
+- Options and matrix rows keep **the order you entered**, because validated scales need it. You can shuffle them per question; each participant then keeps their own order on reload, and that order is stored for analysis.
+- Optional questions show a **"No answer"** choice, on every matrix row too.
+- The **progress bar is off**.
+- **Back** works within the pages before the session and within the pages after it, never across the session, so the conversation can't change earlier answers.
+- The **agent doesn't see survey answers** unless you turn that on.
+- The texts the tool shows by itself (Continue, Back, No answer, the reminder and required messages) are short and neutral, and you can edit them under **Survey settings**.
+
+## Sharing a template
+
+The owner can share a template with other STELLA users, by their email address:
+
+- **Can edit:** change pages and components, duplicate the template and use it in their own projects.
+- **Can use:** use it in their own projects and duplicate it. They can open it but not change it.
+
+Only the owner shares, unshares or deletes a template, and only the owner sees who it is shared with. Someone it was shared with can remove themself. Sharing covers the template only: it never shows anyone participant answers.
+
+Under **Survey Templates**, the tabs **Mine**, **Shared with me** and **All** show the templates each way.
+
+### When two people edit at once
+
+There's no live co-editing. Every save names the version it started from. If someone else saved in the meantime, your save is refused and the editor says who saved a newer version. You can:
+
+- **Load version N:** load their version and drop your unsaved changes.
+- **Copy my changes first:** load their version and keep your unsaved one open beside it, so you can make your changes again.
+
+## A project's copy
+
+A project uses its own **copy** of a template. Later edits to the template never reach it, so a study that is running doesn't change under you. In the project:
+
+- The copy says which template and version it came from, and how many things the project changed. **Show changes** lists them, and **Reset to template** undoes a change to one component.
+- When the template has a newer version, **update copy** moves the copy onto it and keeps the project's own changes. If the new version removed a page or component the project had changed, those changes can't be kept, and STELLA lists them.
+- **Save as new template** turns the copy into a template of your own.
+
+Every save of a project's copy is kept as a version, so answers can always be traced to the exact survey a participant saw.
+
+## Over MCP
+
+Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*` and `survey_images_upload`. See the [tool reference](../mcp/tools.md#study-surveys).
