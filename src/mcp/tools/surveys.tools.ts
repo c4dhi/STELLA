@@ -1,0 +1,311 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import { ResourceAccessService } from '../../auth/resource-access.service.js';
+import { SurveyTemplatesService } from '../../surveys/survey-templates.service.js';
+import { ProjectSurveysService } from '../../surveys/project-surveys.service.js';
+import { SurveyImagesService } from '../../surveys/survey-images.service.js';
+import { MAX_SURVEY_IMAGE_BYTES } from '../../surveys/survey-image.util.js';
+import {
+  CreateSurveyTemplateDto,
+  PullTemplateVersionDto,
+  SaveCopyAsTemplateDto,
+  ShareSurveyTemplateDto,
+  UpdateProjectSurveyDto,
+  UpdateSurveyTemplateDto,
+  UseTemplateInProjectDto,
+} from '../../surveys/dto/survey.dto.js';
+import {
+  CREATES,
+  DELETES,
+  McpToolProvider,
+  READ_ONLY,
+  UPDATES,
+  defineTool,
+  idArg,
+} from '../mcp.types.js';
+
+const surveyTemplateId = idArg('survey template', 'survey_templates_list');
+const projectId = idArg('project', 'projects_list');
+
+const content = z
+  .record(z.string(), z.unknown())
+  .describe(
+    'The survey: { schemaVersion: 1, settings, pages }. Each page is a questions, fulltext or session page; ' +
+      'questions pages hold components (text, image, consent, single_choice, multiple_choice, matrix, ' +
+      'free_text, number, slider). Read one with survey_templates_get first and follow its structure. ' +
+      'Keep the neutral defaults unless the researcher asks otherwise: answer "optional", order ' +
+      '"as_entered", no slider start value, progressBar false, agentSeesAnswers false.',
+  );
+
+const baseVersion = z
+  .number()
+  .int()
+  .min(1)
+  .describe(
+    'The version this change is based on, from the _get result. A stale one is refused with 409: ' +
+      'get the survey again and reapply the change.',
+  );
+
+/** What survey_templates_list shows of one: everything but its content. */
+function summary(t: Awaited<ReturnType<SurveyTemplatesService['list']>>[number]) {
+  return {
+    id: t.id,
+    name: t.name,
+    description: t.description,
+    version: t.version,
+    myRole: t.myRole,
+    owner: t.owner,
+    updatedAt: t.updatedAt,
+  };
+}
+
+/** Study surveys (#1184): templates, sharing, a project's copy and images. */
+@Injectable()
+export class SurveysTools implements McpToolProvider {
+  constructor(
+    private readonly templates: SurveyTemplatesService,
+    private readonly projectSurveys: ProjectSurveysService,
+    private readonly images: SurveyImagesService,
+    private readonly access: ResourceAccessService,
+  ) {}
+
+  private async projectSurvey(projectId: string) {
+    return { survey: await this.projectSurveys.get(projectId) };
+  }
+
+  tools() {
+    return [
+      defineTool({
+        name: 'survey_templates_list',
+        title: 'List survey templates',
+        description:
+          "The user's survey templates and those shared with them, with the user's role on each " +
+          '(owner, edit, use). survey_templates_get has the content of one.',
+        scope: 'mcp:read',
+        input: {},
+        annotations: READ_ONLY,
+        handler: async (_args, { auth }) => ({
+          items: (await this.templates.list(auth.user.userId)).map(summary),
+        }),
+      }),
+      defineTool({
+        name: 'survey_templates_get',
+        title: 'Get a survey template',
+        description:
+          'One survey template with its content, version and the user\'s role. The owner also sees who it is shared with.',
+        scope: 'mcp:read',
+        input: { surveyTemplateId },
+        annotations: READ_ONLY,
+        handler: async ({ surveyTemplateId }, { auth }) => ({
+          ...(await this.templates.get(surveyTemplateId, auth.user.userId)),
+        }),
+      }),
+      defineTool({
+        name: 'survey_templates_create',
+        title: 'Create a survey template',
+        description:
+          'Create a survey template owned by the user. Without content it starts empty, with neutral settings.',
+        scope: 'mcp:write',
+        input: {
+          name: z.string().min(1).max(255),
+          description: z.string().max(2000).optional(),
+          content: content.optional(),
+        },
+        annotations: CREATES,
+        handler: async (args, ctx) => ({
+          ...(await this.templates.create(
+            ctx.auth.user.userId,
+            await ctx.validate(CreateSurveyTemplateDto, args),
+          )),
+        }),
+      }),
+      defineTool({
+        name: 'survey_templates_update',
+        title: 'Update a survey template',
+        description:
+          'Change a survey template the user owns or can edit. content replaces the whole survey.',
+        scope: 'mcp:write',
+        input: {
+          surveyTemplateId,
+          baseVersion,
+          name: z.string().min(1).max(255).optional(),
+          description: z.string().max(2000).optional(),
+          content: content.optional(),
+        },
+        annotations: UPDATES,
+        handler: async ({ surveyTemplateId, ...changes }, ctx) => ({
+          ...(await this.templates.update(
+            surveyTemplateId,
+            ctx.auth.user.userId,
+            await ctx.validate(UpdateSurveyTemplateDto, changes),
+          )),
+        }),
+      }),
+      defineTool({
+        name: 'survey_templates_duplicate',
+        title: 'Duplicate a survey template',
+        description:
+          'Copy a survey template the user can see into a new one they own, named "<name> (Copy)".',
+        scope: 'mcp:write',
+        input: { surveyTemplateId },
+        annotations: CREATES,
+        handler: async ({ surveyTemplateId }, ctx) => ({
+          ...(await this.templates.duplicate(surveyTemplateId, ctx.auth.user.userId)),
+        }),
+      }),
+      defineTool({
+        name: 'survey_templates_delete',
+        title: 'Delete a survey template',
+        description:
+          "Delete a survey template the user owns. Projects that use it keep their own copy. Only the owner can delete.",
+        scope: 'mcp:delete',
+        input: { surveyTemplateId },
+        annotations: DELETES,
+        handler: async ({ surveyTemplateId }, ctx) => ({
+          ...(await this.templates.remove(surveyTemplateId, ctx.auth.user.userId)),
+        }),
+      }),
+      defineTool({
+        name: 'survey_template_shares_set',
+        title: 'Share a survey template',
+        description:
+          'Share a survey template the user owns with another STELLA user, by their exact email, or change their role. ' +
+          'EDIT: change pages and components. USE: use it in their projects and duplicate it, read-only. ' +
+          'Sharing never shows anyone participant answers.',
+        scope: 'mcp:write',
+        input: {
+          surveyTemplateId,
+          email: z.string().email(),
+          role: z.enum(['EDIT', 'USE']),
+        },
+        annotations: UPDATES,
+        handler: async ({ surveyTemplateId, ...dto }, ctx) => ({
+          ...(await this.templates.share(
+            surveyTemplateId,
+            ctx.auth.user.userId,
+            await ctx.validate(ShareSurveyTemplateDto, dto),
+          )),
+        }),
+      }),
+      defineTool({
+        name: 'survey_template_shares_delete',
+        title: 'Stop sharing a survey template',
+        description:
+          'Remove a user\'s access to a survey template. The owner can remove anyone; a user can remove themself.',
+        scope: 'mcp:delete',
+        input: {
+          surveyTemplateId,
+          userId: idArg('user', 'survey_templates_get (its shares)'),
+        },
+        annotations: DELETES,
+        handler: async ({ surveyTemplateId, userId }, ctx) => ({
+          ...(await this.templates.unshare(surveyTemplateId, ctx.auth.user.userId, userId)),
+        }),
+      }),
+      defineTool({
+        name: 'project_survey_get',
+        title: "Get a project's survey",
+        description:
+          "The project's own copy of a survey: content, version, the template version it came from, what it " +
+          'changed (changes) and whether the template has a newer version. survey is null when the project has none.',
+        scope: 'mcp:read',
+        input: { projectId },
+        annotations: READ_ONLY,
+        handler: async ({ projectId }, { auth }) => {
+          this.access.assertProjectMember(auth.user, projectId);
+          return this.projectSurvey(projectId);
+        },
+      }),
+      defineTool({
+        name: 'project_survey_set',
+        title: 'Use a survey template in a project',
+        description:
+          'Give the project its own copy of a survey template the user can use. Replaces any survey the project had. ' +
+          'Later template edits never reach the copy.',
+        scope: 'mcp:write',
+        input: { projectId, surveyTemplateId },
+        annotations: CREATES,
+        handler: async ({ projectId, surveyTemplateId }, ctx) => {
+          this.access.assertProjectMember(ctx.auth.user, projectId);
+          await ctx.validate(UseTemplateInProjectDto, { templateId: surveyTemplateId });
+          await this.projectSurveys.useTemplate(projectId, ctx.auth.user.userId, surveyTemplateId);
+          return this.projectSurvey(projectId);
+        },
+      }),
+      defineTool({
+        name: 'project_survey_update',
+        title: "Update a project's survey",
+        description:
+          "Change the project's own copy of its survey. content replaces the whole survey; the template is untouched.",
+        scope: 'mcp:write',
+        input: { projectId, baseVersion, content },
+        annotations: UPDATES,
+        handler: async ({ projectId, ...dto }, ctx) => {
+          this.access.assertProjectMember(ctx.auth.user, projectId);
+          const v = await ctx.validate(UpdateProjectSurveyDto, dto);
+          await this.projectSurveys.update(projectId, v.baseVersion, v.content);
+          return this.projectSurvey(projectId);
+        },
+      }),
+      defineTool({
+        name: 'project_survey_pull_template',
+        title: 'Move a project survey to the newest template version',
+        description:
+          "Move the project's copy onto its template's current version, keeping the project's own changes. " +
+          'notCarriedOver lists what could not be kept.',
+        scope: 'mcp:write',
+        input: { projectId, baseVersion },
+        annotations: UPDATES,
+        handler: async ({ projectId, ...dto }, ctx) => {
+          this.access.assertProjectMember(ctx.auth.user, projectId);
+          const v = await ctx.validate(PullTemplateVersionDto, dto);
+          return { ...(await this.projectSurveys.pullTemplate(projectId, ctx.auth.user.userId, v.baseVersion)) };
+        },
+      }),
+      defineTool({
+        name: 'project_survey_save_as_template',
+        title: "Save a project's survey as a template",
+        description: "Save the project's copy as a new survey template owned by the user.",
+        scope: 'mcp:write',
+        input: { projectId, name: z.string().min(1).max(255) },
+        annotations: CREATES,
+        handler: async ({ projectId, name }, ctx) => {
+          this.access.assertProjectMember(ctx.auth.user, projectId);
+          const v = await ctx.validate(SaveCopyAsTemplateDto, { name });
+          return { ...(await this.projectSurveys.saveAsTemplate(projectId, ctx.auth.user.userId, v.name)) };
+        },
+      }),
+      defineTool({
+        name: 'project_survey_delete',
+        title: "Remove a project's survey",
+        description: "Remove the survey from the project. The template it came from is untouched.",
+        scope: 'mcp:delete',
+        input: { projectId },
+        annotations: DELETES,
+        handler: async ({ projectId }, ctx) => {
+          this.access.assertProjectMember(ctx.auth.user, projectId);
+          return { ...(await this.projectSurveys.remove(projectId)) };
+        },
+      }),
+      defineTool({
+        name: 'survey_images_upload',
+        title: 'Upload a survey image',
+        description:
+          'Upload a PNG, JPEG, GIF or WebP image (at most 5 MB) for an image component. Put the returned id ' +
+          'in the component\'s imageId. Participants see it without logging in.',
+        scope: 'mcp:write',
+        input: {
+          dataBase64: z.string().min(1).describe('The image file, base64-encoded.'),
+        },
+        annotations: CREATES,
+        handler: async ({ dataBase64 }, ctx) => {
+          // base64 is 4/3 of the bytes: refuse before decoding something huge.
+          if (dataBase64.length > Math.ceil((MAX_SURVEY_IMAGE_BYTES * 4) / 3) + 4) {
+            throw new BadRequestException('Images can be at most 5 MB');
+          }
+          return { ...(await this.images.upload(ctx.auth.user.userId, Buffer.from(dataBase64, 'base64'))) };
+        },
+      }),
+    ];
+  }
+}
