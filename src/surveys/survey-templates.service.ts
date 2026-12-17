@@ -24,7 +24,9 @@ const withShares = {
 export function assertValidContent(content: unknown): void {
   const errors = validateSurveyContent(content);
   if (errors.length) {
-    throw new BadRequestException({ message: 'Invalid survey content', errors });
+    // The global filter passes only `message` on, so the list goes there, the
+    // same shape ValidationPipe uses.
+    throw new BadRequestException({ message: errors.map((e) => `content.${e}`) });
   }
 }
 
@@ -112,6 +114,7 @@ export class SurveyTemplatesService {
     if (res.count === 0) {
       const current = await this.prisma.surveyTemplate.findUnique({ where: { id }, include: withShares });
       throw new ConflictException({
+        // The builder re-reads the template on 409 to learn who saved what.
         message: `Someone saved version ${current?.version ?? template.version} while you were editing`,
         currentVersion: current?.version,
         updatedById: current?.updatedById,
