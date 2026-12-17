@@ -35,6 +35,9 @@ model User {
   oauthGrants                OAuthGrant[] // Apps (Claude, ChatGPT…) connected to this account over MCP sign-in
   connectors                 Connector[] // Outside MCP servers this user's agents may call (STELLA as client)
   secretRequests             SecretRequest[] // Links for entering secrets outside an MCP chat (#1078)
+  surveyTemplates            SurveyTemplate[] // Survey templates this user owns (#1184)
+  surveyTemplateShares       SurveyTemplateShare[] // Survey templates shared with this user (#1184)
+  surveyImages               SurveyImage[] // Images uploaded for survey pages (#1184)
 }
 
 enum MemberRole {
@@ -96,6 +99,7 @@ model Project {
   projectInvitations ProjectInvitation[]
   connectorShares    ConnectorProjectShare[] // Connectors members may bind in this project
   agentTypeShares    AgentTypeProjectShare[] // Custom agents members may deploy in this project
+  survey             ProjectSurvey? // The project's own copy of a survey template (#1184)
 
   @@index([publicToken])
   @@index([isPublic, publicEnabled])
@@ -1118,4 +1122,97 @@ model SecretRequest {
   @@index([envVarTemplateId])
   @@index([connectorId])
   @@index([agentTypeId])
+}
+
+// ─── Study surveys (#1184) ─────────────────────────────────────────────────
+// A survey is a template owned by one user and built under Settings. Pages and
+// components live in `content` (see src/surveys/survey-content.ts): one JSON
+// document, validated on every write, like a plan template's content.
+
+enum SurveyShareRole {
+  EDIT // change pages and components, duplicate, use in their own projects
+  USE // pick it for their own projects and duplicate it; read-only
+}
+
+model SurveyTemplate {
+  id          String   @id @default(uuid())
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name        String
+  description String?  @db.Text
+  content     Json
+  // Bumped on every save. A save names the version it was based on and is
+  // refused when that is no longer the current one: no live co-editing in v1.
+  version     Int      @default(1)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  shares        SurveyTemplateShare[]
+  projectCopies ProjectSurvey[]
+
+  @@index([ownerId])
+}
+
+// User-to-user sharing: with named users, never with projects. Sharing covers
+// the template only; answers stay with the project that collected them.
+model SurveyTemplateShare {
+  id         String          @id @default(uuid())
+  templateId String
+  template   SurveyTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       SurveyShareRole
+  createdAt  DateTime        @default(now())
+
+  @@unique([templateId, userId])
+  @@index([userId])
+}
+
+// A project's own copy. Edits to the template never reach a running study;
+// the copy records which template version it started from so the builder can
+// show what changed and offer to pull a newer version on purpose.
+model ProjectSurvey {
+  id              String          @id @default(uuid())
+  projectId       String          @unique
+  project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  templateId      String?
+  template        SurveyTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  templateVersion Int?
+  // The template content this copy was made from, so "changes from the
+  // template" and "reset this component" work after the template moves on.
+  baseContent     Json?
+  content         Json
+  version         Int             @default(1)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  versions ProjectSurveyVersion[]
+}
+
+// Every saved version of a project's copy, kept so each participant's answers
+// can point at the exact survey they saw (#1186).
+model ProjectSurveyVersion {
+  id              String        @id @default(uuid())
+  projectSurveyId String
+  projectSurvey   ProjectSurvey @relation(fields: [projectSurveyId], references: [id], onDelete: Cascade)
+  version         Int
+  content         Json
+  createdAt       DateTime      @default(now())
+
+  @@unique([projectSurveyId, version])
+}
+
+// An image placed on a survey page. Served without login, because
+// participants see it, so its id is an unguessable uuid.
+model SurveyImage {
+  id          String   @id @default(uuid())
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  storagePath String
+  mimeType    String
+  sizeBytes   Int
+  createdAt   DateTime @default(now())
+
+  @@index([ownerId])
 }
