@@ -1,7 +1,9 @@
 /**
- * The survey template editor (#1184): pages on the left, the selected page in
- * the middle, palette and properties on the right. Saves name the version
- * they were based on; a 409 shows the conflict banner instead of overwriting.
+ * The survey editor (#1184): pages on the left, the selected page in the
+ * middle, palette and properties on the right. Edits either a template or a
+ * project's own copy. Saves name the version they were based on; a 409 shows
+ * the conflict banner instead of overwriting. In project mode, items the copy
+ * changed relative to its template version are marked and can be reset.
  */
 import { useMemo, useState } from 'react'
 import {
@@ -20,7 +22,7 @@ import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { apiClient } from '../../../services/ApiClient'
 import { useToastStore } from '../../../store/toastStore'
 import { useAuthStore } from '../../../store/authStore'
-import { isSurveySaveConflict, type SurveyTemplate } from '../../../lib/api-types'
+import { isSurveySaveConflict, type ProjectSurvey, type SurveyTemplate } from '../../../lib/api-types'
 import ConfirmDialog from '../../modals/ConfirmDialog'
 import { validateSurveyContent, type ComponentType, type PageKind, type SurveyComponent, type SurveyContent, type SurveyPage } from './surveyContent'
 import {
@@ -38,22 +40,36 @@ import ComponentProperties from './ComponentProperties'
 import { PageSettings, SurveySettingsPanel } from './SettingsPanels'
 import ShareDialog from './ShareDialog'
 import ConflictBanner from './ConflictBanner'
+import { diffCopy } from './surveyDiff'
 import { faint, muted, strong, useIsDark } from './fields'
 
 interface Props {
-  template: SurveyTemplate
+  /** Template mode: the template to edit. */
+  template?: SurveyTemplate
+  /** Project mode: the project's own copy, saved through the project endpoints. */
+  project?: { projectId: string; survey: ProjectSurvey }
   onClose: () => void
-  /** Called with the template as the server now has it (after save or share). */
-  onSaved: (t: SurveyTemplate) => void
+  /** Template mode: the template as the server now has it (after save or share). */
+  onSaved?: (t: SurveyTemplate) => void
+  /** Project mode: the copy as the server now has it. */
+  onProjectSaved?: (s: ProjectSurvey) => void
   onDuplicate?: (t: SurveyTemplate) => void
 }
+
+/** What is being edited, as the server last sent it. */
+type Doc = { kind: 'template'; t: SurveyTemplate } | { kind: 'project'; s: ProjectSurvey }
+
+const docContent = (d: Doc) => (d.kind === 'template' ? d.t.content : d.s.content)
+const docVersion = (d: Doc) => (d.kind === 'template' ? d.t.version : d.s.version)
+const docName = (d: Doc) => (d.kind === 'template' ? d.t.name : '')
+const docDescription = (d: Doc) => (d.kind === 'template' ? d.t.description ?? '' : '')
 
 type Panel = 'component' | 'page' | 'survey'
 
 export interface Conflict {
   version: number
   who: string
-  latest: SurveyTemplate | null
+  latest: Doc | null
 }
 
 /** Turns `pages[1].components[0].question` into `Page 2, item 1, question`. */
@@ -69,16 +85,18 @@ function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T
 }
 
-export default function SurveyEditorModal({ template, onClose, onSaved, onDuplicate }: Props) {
+export default function SurveyEditorModal({ template, project, onClose, onSaved, onProjectSaved, onDuplicate }: Props) {
   const isDark = useIsDark()
   const { addToast } = useToastStore()
   const me = useAuthStore((s) => s.user)
 
-  const [tpl, setTpl] = useState(template)
-  const [name, setName] = useState(template.name)
-  const [description, setDescription] = useState(template.description ?? '')
-  const [content, setContent] = useState<SurveyContent>(() => clone(template.content))
-  const [pageId, setPageId] = useState<string | null>(template.content.pages[0]?.id ?? null)
+  const [doc, setDoc] = useState<Doc>(() =>
+    project ? { kind: 'project', s: project.survey } : { kind: 'template', t: template! },
+  )
+  const [name, setName] = useState(docName(doc))
+  const [description, setDescription] = useState(docDescription(doc))
+  const [content, setContent] = useState<SurveyContent>(() => clone(docContent(doc)))
+  const [pageId, setPageId] = useState<string | null>(docContent(doc).pages[0]?.id ?? null)
   const [componentId, setComponentId] = useState<string | null>(null)
   const [panel, setPanel] = useState<Panel>('page')
   const [errors, setErrors] = useState<string[]>([])
@@ -89,13 +107,23 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
   const [confirmClose, setConfirmClose] = useState(false)
   const [dragLabel, setDragLabel] = useState<string | null>(null)
 
-  const readOnly = tpl.myRole === 'use'
-  const isOwner = tpl.myRole === 'owner'
+  const tpl = doc.kind === 'template' ? doc.t : null
+  const isProject = doc.kind === 'project'
+  const baseContent = doc.kind === 'project' ? doc.s.baseContent : null
+  const readOnly = tpl?.myRole === 'use'
+  const isOwner = tpl?.myRole === 'owner'
   const dirty =
     !readOnly &&
-    (name !== tpl.name ||
-      description !== (tpl.description ?? '') ||
-      JSON.stringify(content) !== JSON.stringify(tpl.content))
+    (name !== docName(doc) ||
+      description !== docDescription(doc) ||
+      JSON.stringify(content) !== JSON.stringify(docContent(doc)))
+
+  /** Pages and components the project's copy changed relative to its template version. */
+  const changed = useMemo(() => {
+    const ids = new Set<string>()
+    if (baseContent) for (const ch of diffCopy(baseContent, content)) if (ch.change !== 'removed') ids.add(ch.id)
+    return ids
+  }, [baseContent, content])
 
   const page = content.pages.find((p) => p.id === pageId)
   const component = page?.components.find((c) => c.id === componentId)
@@ -114,9 +142,19 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
 
   const updateComponent = (next: SurveyComponent) => {
     if (!page) return
-    const saved = findComponent(tpl.content, next.id)
+    const saved = findComponent(docContent(doc), next.id)
     const value = next.type === 'consent' ? withConsentVersion(next, saved) : next
     updatePage(page.id, (p) => ({ ...p, components: p.components.map((c) => (c.id === value.id ? value : c)) }))
+  }
+
+  /** Puts the template's version of a component back (saved on Save). */
+  const resetComponent = (id: string) => {
+    const original = baseContent && findComponent(baseContent, id)
+    if (!original) return
+    setContent((c) => ({
+      ...c,
+      pages: c.pages.map((p) => ({ ...p, components: p.components.map((x) => (x.id === id ? clone(original) : x)) })),
+    }))
   }
 
   const insertComponent = (type: ComponentType, at?: number) => {
@@ -181,53 +219,77 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
 
   // ─── Saving ─────────────────────────────────────────────────────────────
 
-  const applyServer = (t: SurveyTemplate) => {
-    setTpl(t)
-    setName(t.name)
-    setDescription(t.description ?? '')
-    setContent(clone(t.content))
-    if (!t.content.pages.some((p) => p.id === pageId)) {
-      setPageId(t.content.pages[0]?.id ?? null)
+  const applyServer = (d: Doc) => {
+    setDoc(d)
+    setName(docName(d))
+    setDescription(docDescription(d))
+    const c = docContent(d)
+    setContent(clone(c))
+    if (!c.pages.some((p) => p.id === pageId)) {
+      setPageId(c.pages[0]?.id ?? null)
       setComponentId(null)
       setPanel('page')
     }
   }
 
-  const whoSaved = (t: SurveyTemplate | null): string => {
-    const id = t?.updatedById
-    if (!t || !id) return 'Someone'
+  const notifySaved = (d: Doc) => {
+    if (d.kind === 'template') onSaved?.(d.t)
+    else onProjectSaved?.(d.s)
+  }
+
+  const whoSaved = (d: Doc | null): string => {
+    if (!d || d.kind !== 'template') return 'Someone'
+    const t = d.t
+    const id = t.updatedById
+    if (!id) return 'Someone'
     if (id === me?.id) return 'You (in another window)'
     if (id === t.ownerId) return t.owner.name || t.owner.email
     const share = t.shares.find((s) => s.userId === id)
     return share ? share.user.name || share.user.email : 'Someone'
   }
 
+  const fetchLatest = async (): Promise<Doc | null> => {
+    if (doc.kind === 'template') return { kind: 'template', t: await apiClient.getSurveyTemplate(doc.t.id) }
+    const s = await apiClient.getProjectSurvey(project!.projectId)
+    return s ? { kind: 'project', s } : null
+  }
+
   const save = async () => {
     const problems = validateSurveyContent(content)
-    if (!name.trim()) problems.unshift('name: the template needs a name')
+    if (!isProject && !name.trim()) problems.unshift('name: the template needs a name')
     setErrors(problems)
     if (problems.length) return
     setSaving(true)
     try {
-      const saved = await apiClient.updateSurveyTemplate(tpl.id, {
-        baseVersion: tpl.version,
-        name: name.trim(),
-        description,
-        content,
-      })
+      const saved: Doc =
+        doc.kind === 'template'
+          ? {
+              kind: 'template',
+              t: await apiClient.updateSurveyTemplate(doc.t.id, {
+                baseVersion: doc.t.version,
+                name: name.trim(),
+                description,
+                content,
+              }),
+            }
+          : { kind: 'project', s: await apiClient.updateProjectSurvey(project!.projectId, doc.s.version, content) }
       applyServer(saved)
-      onSaved(saved)
-      addToast({ message: `Saved · version ${saved.version}`, type: 'success' })
+      notifySaved(saved)
+      addToast({ message: `Saved · version ${docVersion(saved)}`, type: 'success' })
     } catch (err) {
       if (isSurveySaveConflict(err)) {
-        let latest: SurveyTemplate | null = null
+        let latest: Doc | null = null
         try {
-          latest = await apiClient.getSurveyTemplate(tpl.id)
+          latest = await fetchLatest()
         } catch {
           latest = null
         }
         const fromMessage = Number(/version (\d+)/.exec(err.message ?? '')?.[1])
-        setConflict({ version: latest?.version ?? (fromMessage || tpl.version + 1), who: whoSaved(latest), latest })
+        setConflict({
+          version: latest ? docVersion(latest) : fromMessage || docVersion(doc) + 1,
+          who: whoSaved(latest),
+          latest,
+        })
       } else {
         const m = (err as { message?: unknown })?.message
         if (Array.isArray(m)) setErrors(m.map(String))
@@ -242,9 +304,10 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
     if (keepMine) setStash({ name, content: clone(content) })
     else setStash(null)
     try {
-      const latest = conflict?.latest ?? (await apiClient.getSurveyTemplate(tpl.id))
+      const latest = conflict?.latest ?? (await fetchLatest())
+      if (!latest) throw new Error('gone')
       applyServer(latest)
-      onSaved(latest)
+      notifySaved(latest)
       setConflict(null)
       setErrors([])
     } catch {
@@ -253,6 +316,7 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
   }
 
   const duplicate = async () => {
+    if (!tpl) return
     try {
       const copy = await apiClient.duplicateSurveyTemplate(tpl.id)
       addToast({ message: `"${tpl.name}" duplicated`, type: 'success' })
@@ -304,7 +368,7 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
   const border = isDark ? 'border-border-dark' : 'border-border'
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center" role="dialog" aria-modal="true" aria-label="Survey template editor">
+    <div className="fixed inset-0 z-[200] flex items-center justify-center" role="dialog" aria-modal="true" aria-label={isProject ? "Project survey editor" : "Survey template editor"}>
       <div className={`absolute inset-0 backdrop-blur-sm ${isDark ? 'bg-black/50' : 'bg-black/20'}`} onClick={requestClose} />
       <div
         className={`relative rounded-[20px] w-full max-w-[1600px] h-[94vh] overflow-hidden flex flex-col ${
@@ -316,8 +380,21 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
         {/* Top bar */}
         <div className={`flex items-center gap-4 px-5 py-3 border-b ${border}`}>
           <button type="button" className={`text-body-sm ${muted(isDark)} hover:underline`} onClick={requestClose}>
-            ‹ Survey Templates
+            {isProject ? '‹ Project' : '‹ Survey Templates'}
           </button>
+          {isProject ? (
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className={`text-heading-sm font-semibold truncate ${strong(isDark)}`}>Survey</h2>
+                <span className="badge-warning">Project copy</span>
+              </div>
+              <p className={`text-caption ${muted(isDark)}`}>
+                {doc.kind === 'project' && doc.s.template
+                  ? `Based on template ${doc.s.template.name} (version ${doc.s.templateVersion}). Changes here stay in this project.`
+                  : 'Changes here stay in this project.'}
+              </p>
+            </div>
+          ) : (
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
               <input
@@ -338,6 +415,7 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
+          )}
           {readOnly ? (
             <>
               <span className={`text-body-sm ${faint(isDark)}`}>Read-only · duplicate to change it</span>
@@ -348,7 +426,7 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
           ) : (
             <>
               <span className={`text-body-sm ${dirty ? 'text-red-600' : faint(isDark)}`}>
-                {dirty ? '● Not saved' : `✓ Saved · version ${tpl.version}`}
+                {dirty ? '● Not saved' : `✓ Saved · version ${docVersion(doc)}`}
               </span>
               {isOwner && (
                 <button type="button" className="btn-secondary" onClick={() => setShareOpen(true)}>
@@ -398,6 +476,7 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
           {/* Pages */}
           <aside className={`w-72 flex-shrink-0 border-r ${border}`}>
             <PageList
+              changed={changed}
               pages={content.pages}
               selectedPageId={pageId}
               onSelect={(id) => {
@@ -418,6 +497,9 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
             <main className={`flex-1 overflow-y-auto p-6 ${isDark ? 'bg-surface-dark' : 'bg-surface'}`}>
               <div className={stash ? 'grid grid-cols-2 gap-6' : ''}>
                 <PageCanvas
+                  changed={changed}
+                  canReset={(id) => !!baseContent && !!findComponent(baseContent, id)}
+                  onReset={resetComponent}
                   content={content}
                   page={page}
                   selectedComponentId={panel === 'component' ? componentId : null}
@@ -493,13 +575,13 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
         </div>
       </div>
 
-      {shareOpen && (
+      {shareOpen && tpl && (
         <ShareDialog
           template={tpl}
           onChange={(t) => {
             // Sharing bumps nothing in the content; keep local edits.
-            setTpl((cur) => ({ ...cur, shares: t.shares }))
-            onSaved({ ...tpl, shares: t.shares })
+            setDoc({ kind: 'template', t: { ...tpl, shares: t.shares } })
+            onSaved?.({ ...tpl, shares: t.shares })
           }}
           onClose={() => setShareOpen(false)}
         />
@@ -508,7 +590,7 @@ export default function SurveyEditorModal({ template, onClose, onSaved, onDuplic
       <ConfirmDialog
         isOpen={confirmClose}
         title="Discard changes?"
-        message="Your changes to this template are not saved."
+        message={isProject ? "Your changes to this survey are not saved." : "Your changes to this template are not saved."}
         confirmText="Discard"
         cancelText="Keep editing"
         confirmVariant="danger"

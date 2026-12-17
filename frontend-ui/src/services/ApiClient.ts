@@ -48,6 +48,8 @@ import type { AgentShares,
   UpdateSurveyTemplateDto,
   SurveyShareRole,
   SurveyImageUpload,
+  ProjectSurvey,
+  PulledProjectSurvey,
   CreatePlanTemplateDto,
   UpdatePlanTemplateDto,
   Persona,
@@ -110,6 +112,7 @@ import type { AgentShares,
   TtsCapabilities,
 } from '../lib/api-types'
 import { getRuntimeConfig } from '../config/runtime'
+import type { SurveyContent } from '../components/settings/SurveyBuilder/surveyContent'
 
 /** Result of a full-system backup import (#378). Mirrors the backend report. */
 export interface BackupImportReport {
@@ -1332,18 +1335,12 @@ class SessionManagementClient {
    * SurveySaveConflict (statusCode 409) so the editor can offer to reload.
    */
   async updateSurveyTemplate(id: string, data: UpdateSurveyTemplateDto): Promise<SurveyTemplate> {
-    try {
-      return await this.request<SurveyTemplate>(`/survey-templates/${id}`, {
+    return this.withConflict(() =>
+      this.request<SurveyTemplate>(`/survey-templates/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(data),
-      })
-    } catch (err) {
-      const e = err as { statusCode?: number; currentVersion?: number } | null
-      if (e && typeof e === 'object' && (e.statusCode === 409 || typeof e.currentVersion === 'number')) {
-        throw { ...e, statusCode: 409 }
-      }
-      throw err
-    }
+      }),
+    )
   }
 
   async deleteSurveyTemplate(id: string): Promise<DeleteResponse> {
@@ -1368,6 +1365,62 @@ class SessionManagementClient {
 
   async unshareSurveyTemplate(id: string, userId: string): Promise<{ message: string }> {
     return this.delete<{ message: string }>(`/survey-templates/${id}/shares/${userId}`)
+  }
+
+  // ─── A project's own copy (#1184) ─────────────────────────────────────
+
+  /** The project's survey copy, or null when it has none. */
+  async getProjectSurvey(projectId: string): Promise<ProjectSurvey | null> {
+    try {
+      const s = await this.get<ProjectSurvey | null | Record<string, never>>(`/projects/${projectId}/survey`)
+      return s && 'id' in s ? (s as ProjectSurvey) : null
+    } catch (err) {
+      // Nest answers `null` with an empty body, which isn't valid JSON.
+      if (err instanceof SyntaxError) return null
+      throw err
+    }
+  }
+
+  /** Gives the project a copy of a template (replaces any copy it had). */
+  async useSurveyTemplateInProject(projectId: string, templateId: string): Promise<ProjectSurvey> {
+    return this.post<ProjectSurvey>(`/projects/${projectId}/survey`, { templateId })
+  }
+
+  /** Saves the copy. A stale baseVersion is rethrown as a SurveySaveConflict (statusCode 409). */
+  async updateProjectSurvey(projectId: string, baseVersion: number, content: SurveyContent): Promise<ProjectSurvey> {
+    return this.withConflict(() =>
+      this.request<ProjectSurvey>(`/projects/${projectId}/survey`, {
+        method: 'PATCH',
+        body: JSON.stringify({ baseVersion, content }),
+      }),
+    )
+  }
+
+  /** Moves the copy onto the template's newest version, keeping the project's own changes. */
+  async pullProjectSurveyTemplate(projectId: string, baseVersion: number): Promise<PulledProjectSurvey> {
+    return this.withConflict(() =>
+      this.post<PulledProjectSurvey>(`/projects/${projectId}/survey/pull-template`, { baseVersion }),
+    )
+  }
+
+  async saveProjectSurveyAsTemplate(projectId: string, name: string): Promise<SurveyTemplate> {
+    return this.post<SurveyTemplate>(`/projects/${projectId}/survey/save-as-template`, { name })
+  }
+
+  async removeProjectSurvey(projectId: string): Promise<{ message: string }> {
+    return this.delete<{ message: string }>(`/projects/${projectId}/survey`)
+  }
+
+  private async withConflict<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn()
+    } catch (err) {
+      const e = err as { statusCode?: number; currentVersion?: number } | null
+      if (e && typeof e === 'object' && (e.statusCode === 409 || typeof e.currentVersion === 'number')) {
+        throw { ...e, statusCode: 409 }
+      }
+      throw err
+    }
   }
 
   /** Uploads an image for a survey page (multipart field `file`). */

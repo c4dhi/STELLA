@@ -1102,6 +1102,41 @@ export function isSurveySaveConflict(error: unknown): error is SurveySaveConflic
   return !!error && typeof error === 'object' && (error as { statusCode?: unknown }).statusCode === 409
 }
 
+/** A change a project's copy made to its template version. */
+export interface SurveyCopyChange {
+  kind: 'page' | 'component' | 'settings'
+  id: string
+  change: 'added' | 'removed' | 'changed'
+}
+
+/** A project's own copy of a survey template. */
+export interface ProjectSurvey {
+  id: string
+  projectId: string
+  templateId: string | null
+  templateVersion: number | null
+  /** The template content the copy started from (or was last updated to). */
+  baseContent: SurveyContent | null
+  content: SurveyContent
+  version: number
+  createdAt?: string
+  updatedAt?: string
+  template: { id: string; name: string; version: number } | null
+  changes: SurveyCopyChange[]
+  templateHasNewerVersion: boolean
+}
+
+/** A project change that could not be kept when pulling a newer template version. */
+export interface SurveyNotCarriedOver {
+  kind: 'page' | 'component'
+  id: string
+  reason: string
+}
+
+export interface PulledProjectSurvey extends ProjectSurvey {
+  notCarriedOver: SurveyNotCarriedOver[]
+}
+
 export interface SurveyImageUpload {
   id: string
   mimeType: string

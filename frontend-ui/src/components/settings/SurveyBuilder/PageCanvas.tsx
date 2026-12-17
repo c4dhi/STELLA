@@ -194,12 +194,17 @@ function ComponentCard({
   onSelect,
   showNoAnswer,
   readOnly,
+  isChanged,
+  onReset,
 }: {
   c: SurveyComponent
   selected: boolean
   onSelect: () => void
   showNoAnswer: boolean
   readOnly: boolean
+  isChanged: boolean
+  /** Set when the template has this component, so it can be put back. */
+  onReset?: () => void
 }) {
   const isDark = useIsDark()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: c.id, disabled: readOnly })
@@ -210,6 +215,8 @@ function ComponentCard({
       onClick={onSelect}
       data-testid={`component-${c.id}`}
       className={`relative flex gap-2 p-4 rounded-xl border-2 cursor-pointer transition-colors ${
+        isChanged && !selected ? (isDark ? 'bg-amber-500/5' : 'bg-amber-50/60') : ''
+      } ${
         selected
           ? isDark ? 'border-primary-400' : 'border-primary-500'
           : isDark ? 'border-border-dark hover:border-border-dark-secondary' : 'border-border hover:border-border-secondary'
@@ -230,7 +237,29 @@ function ComponentCard({
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2 mb-1.5">
           <span className={`text-caption tracking-wider ${selected ? 'text-primary-500' : faint(isDark)}`}>{summary(c)}</span>
-          {c.condition && <span className="badge-primary">Conditional</span>}
+          <span className="flex items-center gap-2">
+            {c.condition && <span className="badge-primary">Conditional</span>}
+            {isChanged && (
+              <span className="text-caption font-medium uppercase tracking-wider text-amber-600">
+                Changed in this project
+                {onReset && !readOnly && (
+                  <>
+                    {' · '}
+                    <button
+                      type="button"
+                      className="underline normal-case"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onReset()
+                      }}
+                    >
+                      Reset to template
+                    </button>
+                  </>
+                )}
+              </span>
+            )}
+          </span>
         </div>
         <Preview c={c} showNoAnswer={showNoAnswer} />
       </div>
@@ -264,6 +293,9 @@ interface CanvasProps {
   onSelectPage: () => void
   onPageChange: (p: SurveyPage) => void
   readOnly: boolean
+  changed?: Set<string>
+  canReset?: (componentId: string) => boolean
+  onReset?: (componentId: string) => void
 }
 
 export default function PageCanvas({
@@ -274,6 +306,9 @@ export default function PageCanvas({
   onSelectPage,
   onPageChange,
   readOnly,
+  changed,
+  canReset,
+  onReset,
 }: CanvasProps) {
   const isDark = useIsDark()
   if (!page) {
@@ -310,6 +345,8 @@ export default function PageCanvas({
                   onSelect={() => onSelectComponent(c.id)}
                   showNoAnswer={content.settings.showNoAnswer}
                   readOnly={readOnly}
+                  isChanged={!!changed?.has(c.id)}
+                  onReset={onReset && canReset?.(c.id) ? () => onReset(c.id) : undefined}
                 />
               ))}
               <DropSlot disabled={readOnly} />

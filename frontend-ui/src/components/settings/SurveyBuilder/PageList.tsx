@@ -24,6 +24,8 @@ interface Props {
   onOpenSettings: () => void
   settingsSelected: boolean
   readOnly: boolean
+  /** Project copy: ids of pages and components changed from the template. */
+  changed?: Set<string>
 }
 
 function PageRow({
@@ -32,12 +34,14 @@ function PageRow({
   selected,
   onSelect,
   readOnly,
+  isChanged,
 }: {
   page: SurveyPage
   index: number
   selected: boolean
   onSelect: () => void
   readOnly: boolean
+  isChanged: boolean
 }) {
   const isDark = useIsDark()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -81,6 +85,13 @@ function PageRow({
           {page.condition && <span className="text-sky-600"> · conditional</span>}
         </div>
       </button>
+      {isChanged && (
+        <span
+          className="self-center mr-3 w-2 h-2 rounded-full bg-amber-500 flex-shrink-0"
+          title="Changed in this project"
+          aria-label="Changed in this project"
+        />
+      )}
     </div>
   )
 }
@@ -94,6 +105,7 @@ export default function PageList({
   onOpenSettings,
   settingsSelected,
   readOnly,
+  changed,
 }: Props) {
   const isDark = useIsDark()
   const sensors = useSensors(
@@ -135,6 +147,7 @@ export default function PageList({
                   selected={!settingsSelected && p.id === selectedPageId}
                   onSelect={() => onSelect(p.id)}
                   readOnly={readOnly}
+                  isChanged={!!changed && (changed.has(p.id) || p.components.some((c) => changed.has(c.id)))}
                 />
               ))}
             </div>
