@@ -54,23 +54,63 @@ export function diffCopy(base: SurveyContent, copy: SurveyContent): CopyChange[]
   return out;
 }
 
+export interface NotCarriedOver {
+  kind: 'page' | 'component';
+  id: string;
+  reason: string;
+}
+
+export interface RebaseResult {
+  content: SurveyContent;
+  /** The copy's own changes that could not be kept, so the builder can say so. */
+  notCarriedOver: NotCarriedOver[];
+}
+
+/**
+ * Puts a page's components in the copy's order: those the copy has come first,
+ * in its order; components new in the template go in after the component that
+ * precedes them in the template (or first, if none does).
+ */
+function applyOrder(target: SurveyPage, copyIds: string[]) {
+  const byId = new Map(target.components.map((c) => [c.id, c]));
+  const ordered = copyIds.filter((id) => byId.has(id));
+  target.components.forEach((c, i) => {
+    if (ordered.includes(c.id)) return;
+    const prev = target.components.slice(0, i).reverse().find((p) => ordered.includes(p.id));
+    ordered.splice(prev ? ordered.indexOf(prev.id) + 1 : 0, 0, c.id);
+  });
+  target.components = ordered.map((id) => byId.get(id)!);
+}
+
 /**
  * Moves a copy onto a newer template version, keeping the project's own
  * changes: start from the new template, then reapply every component and page
- * field the copy changed relative to its old base. A component the copy
- * removed stays removed; one it added is appended to its page (or dropped if
- * that page is gone from both). Settings the copy changed win.
+ * field the copy changed relative to its old base, and the copy's order of
+ * components on pages it reordered. A component the copy removed stays
+ * removed; one it added goes back on its page. Settings the copy changed win.
+ *
+ * What can't be kept, because the new template version removed the page or
+ * component it applied to, is listed in notCarriedOver rather than dropped
+ * without a word.
  */
-export function rebaseCopy(base: SurveyContent, copy: SurveyContent, next: SurveyContent): SurveyContent {
+export function rebaseCopy(base: SurveyContent, copy: SurveyContent, next: SurveyContent): RebaseResult {
   const changes = diffCopy(base, copy);
   const out: SurveyContent = structuredClone(next);
+  const notCarriedOver: NotCarriedOver[] = [];
   const copyComps = componentsById(copy);
   const copyPages = new Map(copy.pages.map((p) => [p.id, p]));
+  const nextComps = componentsById(next);
+  const nextPages = new Set(next.pages.map((p) => p.id));
+  const gone = 'removed from the new template version';
 
   if (changes.some((c) => c.kind === 'settings')) out.settings = structuredClone(copy.settings);
 
   for (const ch of changes) {
     if (ch.kind === 'component' && ch.change === 'changed') {
+      if (!nextComps.has(ch.id)) {
+        notCarriedOver.push({ kind: 'component', id: ch.id, reason: `edited in this project, but ${gone}` });
+        continue;
+      }
       for (const p of out.pages) {
         const i = p.components.findIndex((c) => c.id === ch.id);
         if (i >= 0) p.components[i] = structuredClone(copyComps.get(ch.id)!);
@@ -85,7 +125,11 @@ export function rebaseCopy(base: SurveyContent, copy: SurveyContent, next: Surve
     if (ch.kind === 'page' && ch.change === 'changed') {
       const mine = copyPages.get(ch.id)!;
       const target = out.pages.find((p) => p.id === ch.id);
-      if (target) Object.assign(target, structuredClone(pageOwn(mine)));
+      if (!target) {
+        notCarriedOver.push({ kind: 'page', id: ch.id, reason: `changed in this project, but ${gone}` });
+        continue;
+      }
+      Object.assign(target, structuredClone(pageOwn(mine)));
     }
   }
   for (const ch of changes) {
@@ -97,10 +141,17 @@ export function rebaseCopy(base: SurveyContent, copy: SurveyContent, next: Surve
     if (ch.kind === 'component' && ch.change === 'added') {
       const page = copy.pages.find((p) => p.components.some((c) => c.id === ch.id))!;
       const target = out.pages.find((p) => p.id === page.id);
-      if (target && !target.components.some((c) => c.id === ch.id)) {
+      if (!target) {
+        notCarriedOver.push({ kind: 'component', id: ch.id, reason: `added in this project to a page ${gone}` });
+      } else if (!target.components.some((c) => c.id === ch.id)) {
         target.components.push(structuredClone(copyComps.get(ch.id)!));
       }
     }
   }
-  return out;
+  // The copy's order wins on every page it kept, so a reorder survives the pull.
+  for (const p of out.pages) {
+    const mine = copyPages.get(p.id);
+    if (mine && nextPages.has(p.id)) applyOrder(p, mine.components.map((c) => c.id));
+  }
+  return { content: out, notCarriedOver };
 }

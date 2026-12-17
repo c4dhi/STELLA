@@ -94,17 +94,18 @@ export class ProjectSurveysService {
     const s = await this.require(projectId);
     if (!s.templateId || !s.baseContent) throw new NotFoundException('This survey is no longer linked to a template');
     const { template } = await this.templates.load(s.templateId, userId, 'use');
-    const next = rebaseCopy(
+    const { content: next, notCarriedOver } = rebaseCopy(
       s.baseContent as unknown as SurveyContent,
       s.content as unknown as SurveyContent,
       template.content as unknown as SurveyContent,
     );
     assertValidContent(next);
-    return this.save(projectId, baseVersion, {
+    const saved = await this.save(projectId, baseVersion, {
       content: next as unknown as Prisma.InputJsonValue,
       baseContent: template.content as Prisma.InputJsonValue,
       templateVersion: template.version,
     });
+    return { ...saved, notCarriedOver };
   }
 
   /** Saves the project's copy as a new template owned by the caller. */
