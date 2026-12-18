@@ -67,6 +67,18 @@ export interface RebaseResult {
 }
 
 /**
+ * Whether the copy changed the order of components it shares with the base.
+ * Adding or removing a component is not a reorder.
+ */
+export function wasReordered(base: SurveyPage, copy: SurveyPage): boolean {
+  const inCopy = new Set(copy.components.map((c) => c.id));
+  const inBase = new Set(base.components.map((c) => c.id));
+  const a = base.components.map((c) => c.id).filter((id) => inCopy.has(id));
+  const b = copy.components.map((c) => c.id).filter((id) => inBase.has(id));
+  return a.some((id, i) => id !== b[i]);
+}
+
+/**
  * Puts a page's components in the copy's order: those the copy has come first,
  * in its order; components new in the template go in after the component that
  * precedes them in the template (or first, if none does).
@@ -148,10 +160,16 @@ export function rebaseCopy(base: SurveyContent, copy: SurveyContent, next: Surve
       }
     }
   }
-  // The copy's order wins on every page it kept, so a reorder survives the pull.
+  // The copy's order wins only on pages the copy itself reordered, so its
+  // reorder survives the pull. Everywhere else the new template's order stands,
+  // including a reorder the template made on a page the project never touched.
+  const basePages = new Map(base.pages.map((p) => [p.id, p]));
   for (const p of out.pages) {
     const mine = copyPages.get(p.id);
-    if (mine && nextPages.has(p.id)) applyOrder(p, mine.components.map((c) => c.id));
+    const was = basePages.get(p.id);
+    if (mine && was && nextPages.has(p.id) && wasReordered(was, mine)) {
+      applyOrder(p, mine.components.map((c) => c.id));
+    }
   }
   return { content: out, notCarriedOver };
 }

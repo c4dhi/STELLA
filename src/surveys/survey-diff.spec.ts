@@ -61,4 +61,25 @@ describe('project copy against its template', () => {
     ]));
     expect(content.pages.map((p) => p.id)).not.toContain('p6');
   });
+
+  it("keeps the template's own reorder on a page the copy never reordered", () => {
+    const base = fullSurvey();
+    const copy = fullSurvey();
+    (copy.pages[0].components[0] as any).body = 'Hello, project'; // a change elsewhere
+    const next = fullSurvey();
+    next.pages[1].components.reverse();
+    const { content } = rebaseCopy(base, copy, next);
+    expect(content.pages[1].components.map((c) => c.id)).toEqual(['sus', 'age', 'which', 'used', 'img']);
+    expect((content.pages[0].components[0] as any).body).toBe('Hello, project');
+  });
+
+  it('does not count an added or removed component as a reorder', () => {
+    const base = fullSurvey();
+    const copy = fullSurvey();
+    copy.pages[1].components = copy.pages[1].components.filter((c) => c.id !== 'which');
+    const next = fullSurvey();
+    next.pages[1].components.reverse();
+    const { content } = rebaseCopy(base, copy, next);
+    expect(content.pages[1].components.map((c) => c.id)).toEqual(['sus', 'age', 'used', 'img']);
+  });
 });
