@@ -312,6 +312,37 @@ function SessionStep({ view, onView }: { view: SessionView; onView: (v: SurveyRu
     }
   }
 
+  // Back from a conversation that was started (#1185): the tab was closed,
+  // the connection was lost, or the page reloaded while it was starting.
+  const [moving, setMoving] = useState(false)
+  const moveOn = useCallback(
+    async (ending: 'connection_lost' | 'left') => {
+      setMoving(true)
+      setFailure(null)
+      try {
+        onView(await apiClient.endSurveySession(view.token, ending))
+      } catch (err) {
+        setFailure(messageOf(err, 'Something went wrong. Please try again.'))
+        setMoving(false)
+      }
+    },
+    [onView, view.token],
+  )
+  const resumeChecked = useRef(false)
+  useEffect(() => {
+    if (!view.started || resumeChecked.current) return
+    resumeChecked.current = true
+    if (!view.joinPath && view.publicToken && view.sessionId) {
+      // Still starting: keep following it.
+      setPhase('joining')
+      pollPublicJoin(view.publicToken, view.sessionId)
+    } else if (!view.allowResume) {
+      // The survey doesn't allow going back into it: move on.
+      void moveOn('connection_lost')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.started])
+
   if (phase === 'joining') {
     return (
       <Shell>
@@ -319,6 +350,45 @@ function SessionStep({ view, onView }: { view: SessionView; onView: (v: SurveyRu
           <Loader2 className="w-8 h-8 animate-spin text-neutral-400 mb-4" />
           <p className="text-lg font-medium text-content dark:text-content-inverse">{progress?.message || 'Getting ready…'}</p>
           <p className={`text-sm mt-1 ${muted}`}>This can take a moment.</p>
+        </div>
+      </Shell>
+    )
+  }
+
+  if (view.started && view.joinPath) {
+    if (!view.allowResume || moving) {
+      return (
+        <Shell>
+          <div className="flex flex-col items-center text-center py-6" role="status">
+            {failure ? (
+              <p role="alert" className="text-sm text-red-600 dark:text-red-400">{failure}</p>
+            ) : (
+              <Loader2 className="w-8 h-8 animate-spin text-neutral-400" />
+            )}
+          </div>
+        </Shell>
+      )
+    }
+    return (
+      <Shell>
+        <h1 className="text-xl font-medium text-content dark:text-content-inverse mb-4">The conversation was interrupted</h1>
+        <p className={muted}>You can go back into it, or continue without it.</p>
+        {failure && (
+          <p role="alert" className="mt-6 text-sm text-red-600 dark:text-red-400">
+            {failure}
+          </p>
+        )}
+        <div className="mt-8 flex flex-col gap-3">
+          <button type="button" className={primaryButton} onClick={() => navigate(view.joinPath!, { replace: true })}>
+            Return to the conversation
+          </button>
+          <button
+            type="button"
+            className={`text-sm underline underline-offset-2 ${muted}`}
+            onClick={() => void moveOn('left')}
+          >
+            Continue without it
+          </button>
         </div>
       </Shell>
     )

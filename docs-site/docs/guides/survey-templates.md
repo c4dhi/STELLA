@@ -91,6 +91,15 @@ A participant gets one link and goes through everything from it: the pages befor
 
 Opening the link again continues where the participant stopped. They can't skip ahead to the conversation, and they can't go back into it once it has ended: how it ended (completed, time limit, connection lost, agent error, left) picks the next page, as set on the session page, and **Back** never goes past the conversation. Declining the consent ends the survey there.
 
+During the conversation the participant has an **End** button. After they confirm, the conversation ends as *left* and the survey goes on.
+
+If the conversation is interrupted (the connection drops, the tab is closed, the page reloads), the session page's setting **A participant who reconnects resumes the session** decides what happens:
+
+- **On** (the default): reopening the link takes them back into the same conversation. The survey page also offers **Continue without it**, which counts as *left*.
+- **Off:** the conversation counts as *connection lost*, and the survey goes on to the page set for that ending.
+
+With a survey, the screens STELLA shows before a conversation without one are skipped: the survey's own pages do the consent and the welcome. The microphone check stays.
+
 STELLA checks every answer when the participant presses **Continue**, never before. Shuffled options and rows are shuffled once per participant, and the order each participant saw is kept with their answers, as is the kind of device they used (phone, tablet or desktop).
 
 Once someone has started a survey, the project's copy can't be replaced or removed, so their answers keep the survey they belong to. You can still edit it; every save is a new version, and each participant stays on the version they started.

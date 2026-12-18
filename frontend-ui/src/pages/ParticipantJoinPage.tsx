@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertCircle, Loader2, Clock, RefreshCw, MessageSquareText, ArrowRight } from 'lucide-react';
@@ -68,6 +68,11 @@ export default function ParticipantJoinPage() {
   // The survey run around this conversation (#1185); when set, the end of
   // the conversation moves the participant on in the survey.
   const [surveyRunToken, setSurveyRunToken] = useState<string | null>(null);
+  // With a survey (#1185): the run token for callbacks made before a re-render,
+  // and whether to go straight on to the microphone check and joining.
+  const surveyRunRef = useRef<string | null>(null);
+  const [autoProceed, setAutoProceed] = useState(false);
+  const autoProceededRef = useRef(false);
 
   // Load invitation details
   useEffect(() => {
@@ -91,10 +96,15 @@ export default function ParticipantJoinPage() {
           return;
         }
         setSurveyRunToken(data.hasSurvey ? data.surveyRunToken ?? null : null);
+        surveyRunRef.current = data.hasSurvey ? data.surveyRunToken ?? null : null;
         setInvitation(data);
 
         // Handle based on status
-        if (data.status === 'PENDING') {
+        if (data.status === 'PENDING' && data.hasSurvey) {
+          // Coming from the survey (#1185): its own pages did the consent and
+          // the instructions, and its session page the welcome, so straight on.
+          setAutoProceed(true);
+        } else if (data.status === 'PENDING') {
           // New invitation - show terms modal
           setPageState('TERMS_MODAL');
         } else if (data.status === 'ACCEPTED') {
@@ -238,7 +248,9 @@ export default function ParticipantJoinPage() {
     // asked for. If the participant may switch faces, the session asks for the
     // devices when they switch to a voice face.
     if (invitation && isTextFace(invitation.visualizerType)) {
-      setPageState('TEXT_READY');
+      // From a survey, its session page was the "ready" screen (#1185).
+      if (surveyRunRef.current || invitation.hasSurvey) await handleAcceptInvitation();
+      else setPageState('TEXT_READY');
       return;
     }
 
@@ -252,6 +264,12 @@ export default function ParticipantJoinPage() {
       setPageState('PERMISSIONS_CHECK');
     }
   }, [handleAcceptInvitation, invitation]);
+
+  useEffect(() => {
+    if (!autoProceed || !invitation || autoProceededRef.current) return;
+    autoProceededRef.current = true;
+    void checkAndProceed();
+  }, [autoProceed, invitation, checkAndProceed]);
 
   // Handle terms acceptance
   const handleTermsAccepted = useCallback(() => {
@@ -303,12 +321,16 @@ export default function ParticipantJoinPage() {
       // If participant is active, show waiting screen
       if (err.message?.includes('currently in use')) {
         setPageState('WAITING');
+      } else if (surveyRunRef.current && err.statusCode === 409) {
+        // The survey doesn't let the participant back into this conversation:
+        // the survey page moves them on (#1185).
+        navigate(`/s/${surveyRunRef.current}`, { replace: true });
       } else {
         setError(err.message || 'Failed to rejoin session');
         setPageState('ERROR');
       }
     }
-  }, [token]);
+  }, [token, navigate]);
 
   // Retry joining (for waiting screen)
   const handleRetryJoin = useCallback(() => {

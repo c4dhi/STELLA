@@ -4,7 +4,7 @@
  * ended and moves the participant on to /s/:token instead of the end screens.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 
 const { api, rooms } = vi.hoisted(() => {
@@ -69,7 +69,14 @@ vi.mock('../face/VisualizerRenderer', () => ({ default: () => null }))
 vi.mock('../face/TranscriptOverlay', () => ({ default: () => null }))
 vi.mock('../face/TeleprompterOverlay', () => ({ default: () => null }))
 vi.mock('../face/VisualizerGallery', () => ({ default: () => null }))
-vi.mock('./TextFace', () => ({ default: () => <p>Text face</p> }))
+vi.mock('./TextFace', () => ({
+  default: ({ onEnd }: { onEnd?: () => void }) => (
+    <div>
+      <p>Text face</p>
+      {onEnd && <button onClick={onEnd}>End</button>}
+    </div>
+  ),
+}))
 vi.mock('./ParticipantChatPanel', () => ({ default: () => null }))
 vi.mock('./ListeningStatusCard', () => ({ default: () => null }))
 vi.mock('./SessionCompletedOverlay', () => ({ default: ({ isVisible }: { isVisible: boolean }) => (isVisible ? <p>Completed overlay</p> : null) }))
@@ -149,12 +156,32 @@ describe('ParticipantSessionView with a survey run', () => {
     expect(api.endSurveySession).toHaveBeenCalledTimes(1)
   })
 
-  it('a connection lost after LiveKit gave up reconnecting reports connection_lost', async () => {
+  it('a connection lost after LiveKit gave up reconnecting goes back to the survey, which decides', async () => {
     renderView('run1')
     const room = await connected()
     act(() => room.handlers.disconnected(undefined))
     expect(await screen.findByText('Survey run run1')).toBeTruthy()
-    expect(api.endSurveySession).toHaveBeenCalledWith('run1', 'connection_lost')
+    // Not reported here: the survey page offers to resume, or reports it.
+    expect(api.endSurveySession).not.toHaveBeenCalled()
+  })
+
+  it('End, confirmed, reports left and moves on; Keep talking does nothing', async () => {
+    renderView('run1')
+    await connected()
+    fireEvent.click(screen.getByRole('button', { name: 'End' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep talking' }))
+    expect(api.endSurveySession).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'End' }))
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End conversation' }))
+    expect(await screen.findByText('Survey run run1')).toBeTruthy()
+    expect(api.endSurveySession).toHaveBeenCalledWith('run1', 'left')
+  })
+
+  it('offers no End without a survey', async () => {
+    renderView(undefined)
+    await connected()
+    expect(screen.queryByRole('button', { name: 'End' })).toBeNull()
   })
 
   it('the room closed from the other side reports completed', async () => {

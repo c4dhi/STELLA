@@ -25,7 +25,19 @@ import {
 /** What the participant's browser is told about where they are. */
 export type RunView =
   | { step: 'page'; token: string; page: unknown; answers: Answers; canGoBack: boolean; texts: SurveyContent['settings']['texts']; showNoAnswer: boolean; conditionAnswers: Answers; progress: null }
-  | { step: 'session'; token: string; title: string; intro: string; sessionId: string | null; joinPath: string | null; publicToken: string | null }
+  | {
+      step: 'session';
+      token: string;
+      title: string;
+      intro: string;
+      sessionId: string | null;
+      /** The conversation was started; coming back here means the participant left it or lost it. */
+      started: boolean;
+      /** Whether they may go back into it (the session page's setting), or move on as connection_lost. */
+      allowResume: boolean;
+      joinPath: string | null;
+      publicToken: string | null;
+    }
   | { step: 'finished'; token: string; outcome: string | null };
 
 const asJson = (v: unknown) => v as Prisma.InputJsonValue;
@@ -137,13 +149,21 @@ export class SurveyRunsService {
     const page = content.pages.find((p) => p.id === run.currentPageId);
     if (!page) return { step: 'finished', token: run.token, outcome: run.outcome };
     if (page.kind === 'session') {
+      // A public participant's invitation is made when the conversation starts.
+      const invitationToken =
+        run.invitation?.token ??
+        (run.sessionId
+          ? (await this.prisma.invitation.findFirst({ where: { sessionId: run.sessionId }, orderBy: { createdAt: 'asc' }, select: { token: true } }))?.token
+          : undefined);
       return {
         step: 'session',
         token: run.token,
         title: page.title,
         intro: page.session?.intro ?? '',
         sessionId: run.sessionId,
-        joinPath: run.invitation ? `/join/${run.invitation.token}` : null,
+        started: run.status === 'IN_SESSION',
+        allowResume: page.session?.allowResume ?? true,
+        joinPath: invitationToken ? `/join/${invitationToken}` : null,
         publicToken: run.invitation ? null : run.project.publicToken,
       };
     }

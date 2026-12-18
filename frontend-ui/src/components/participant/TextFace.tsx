@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { visualViewportBox, type ViewportBox } from '../../lib/visualViewportBox'
-import { Bot, HelpCircle, LayoutGrid, Maximize2, Minimize2 } from 'lucide-react'
+import { Bot, HelpCircle, LayoutGrid, Maximize2, Minimize2, PhoneOff } from 'lucide-react'
 import ParticipantChatThread, {
   type ParticipantChatThreadHandle,
   type ParticipantChatThreadProps,
@@ -16,6 +16,8 @@ interface TextFaceProps extends Omit<ParticipantChatThreadProps, 'variant' | 'hi
   /** Open the face gallery; absent when the face is locked for this session. */
   onOpenGallery?: () => void
   onOpenSupport: () => void
+  /** Inside a survey, the participant may end the conversation (#1185). */
+  onEnd?: () => void
   isFullscreen: boolean
   onToggleFullscreen: () => void
 }
@@ -25,6 +27,7 @@ const iconButton =
 
 export default function TextFace({
   onOpenGallery,
+  onEnd,
   onOpenSupport,
   isFullscreen,
   onToggleFullscreen,
@@ -86,6 +89,16 @@ export default function TextFace({
             >
               <LayoutGrid className="w-[18px] h-[18px]" aria-hidden="true" />
               Faces
+            </button>
+          )}
+          {onEnd && (
+            <button
+              type="button"
+              onClick={onEnd}
+              className="h-11 px-4 rounded-full flex items-center gap-2 bg-red-500/15 border border-red-400/40 text-red-200 text-sm transition-colors hover:bg-red-500/25"
+            >
+              <PhoneOff className="w-[18px] h-[18px]" aria-hidden="true" />
+              End
             </button>
           )}
           <button type="button" onClick={onOpenSupport} aria-label="Help and support" className={iconButton}>

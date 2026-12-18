@@ -189,7 +189,8 @@ export default function InviteParticipantModal({
 
       const dto: CreateInvitationDto = {
         participantName: participantName.trim() || undefined,
-        customMessage: customMessage.trim() || undefined,
+        // A survey's own pages greet the participant (#1185).
+        customMessage: surveyTemplateId ? undefined : customMessage.trim() || undefined,
         visualizerType: visualizerType || undefined,
         visualizerLocked,
         expiresInHours,
@@ -510,7 +511,10 @@ export default function InviteParticipantModal({
                       id="custom-message"
                       value={customMessage}
                       onChange={(e) => setCustomMessage(e.target.value)}
-                      placeholder="Add a personal message that will be shown to the participant when they join..."
+                      placeholder={surveyTemplateId
+                        ? "Not used while a survey is set: put it on the survey's first page."
+                        : 'Add a personal message that will be shown to the participant when they join...'}
+                      disabled={!!surveyTemplateId}
                       rows={4}
                       maxLength={500}
                       className={`

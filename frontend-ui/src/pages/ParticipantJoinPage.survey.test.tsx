@@ -23,6 +23,11 @@ vi.mock('../components/participant/ParticipantSessionView', () => ({
   default: ({ surveyRunToken }: { surveyRunToken?: string }) => <p>Session view · run {surveyRunToken ?? 'none'}</p>,
 }))
 
+vi.mock('../lib/mediaDevices', async (orig) => ({
+  ...(await orig<typeof import('../lib/mediaDevices')>()),
+  checkMicrophonePermission: async () => 'granted',
+}))
+
 import ParticipantJoinPage from './ParticipantJoinPage'
 
 function RunPage() {
@@ -90,5 +95,25 @@ describe('ParticipantJoinPage with a survey (#1185)', () => {
     renderJoin()
     expect(await screen.findByText('Session view · run none')).toBeTruthy()
     await waitFor(() => expect(api.surveyRunForInvitation).not.toHaveBeenCalled())
+  })
+
+  it('coming from the survey, skips the terms and the welcome message and joins', async () => {
+    api.getPublicInvitation.mockResolvedValue(
+      invitation({ hasSurvey: true, surveyRunToken: 'run1', surveyStep: 'IN_SESSION', customMessage: 'Welcome!' }),
+    )
+    api.acceptInvitation.mockResolvedValue(joined)
+    renderJoin()
+    expect(await screen.findByText('Session view · run run1')).toBeTruthy()
+    expect(screen.queryByText(/I have read the instructions/)).toBeNull()
+    expect(screen.queryByText('Welcome!')).toBeNull()
+  })
+
+  it('when the survey refuses going back into the conversation, returns to the survey', async () => {
+    api.getPublicInvitation.mockResolvedValue(
+      invitation({ status: 'ACCEPTED', participant: { id: 'pa1', isActive: false }, hasSurvey: true, surveyRunToken: 'run1', surveyStep: 'IN_SESSION' }),
+    )
+    api.rejoinInvitation.mockRejectedValue(Object.assign(new Error('This conversation has ended. Continue the survey.'), { statusCode: 409 }))
+    renderJoin()
+    expect(await screen.findByText('Survey run run1')).toBeTruthy()
   })
 })

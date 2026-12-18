@@ -18,6 +18,7 @@ const { api } = vi.hoisted(() => {
       surveyRunBack: vi.fn<(...a: unknown[]) => Promise<unknown>>(),
       startSurveySession: vi.fn<(...a: unknown[]) => Promise<unknown>>(),
       getJoinProgress: vi.fn<(...a: unknown[]) => Promise<unknown>>(),
+      endSurveySession: vi.fn<(...a: unknown[]) => Promise<unknown>>(),
       surveyImageUrl: (id: string) => `http://api.test/survey-images/${id}`,
     },
   }
@@ -289,5 +290,38 @@ describe('a condition on an answer on the same page', () => {
     expect(screen.queryByText('Why?')).toBeNull()
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '30' } })
     expect(await screen.findByText('Why?')).toBeTruthy()
+  })
+})
+
+describe('coming back to a conversation that was started', () => {
+  const sessionView = (over: Record<string, unknown>): SurveyRunView => ({
+    step: 'session', token: 'run1', title: 'Conversation', intro: '', sessionId: 's1',
+    started: true, allowResume: true, joinPath: '/join/inv1', publicToken: null, ...over,
+  } as SurveyRunView)
+
+  it('when the survey allows it, offers to return or to continue without it', async () => {
+    api.getSurveyRun.mockResolvedValue(sessionView({}))
+    api.endSurveySession.mockResolvedValue({ step: 'finished', token: 'run1', outcome: 'completed' })
+    renderAt()
+    fireEvent.click(await screen.findByRole('button', { name: 'Return to the conversation' }))
+    expect(await screen.findByText('Join page')).toBeTruthy()
+  })
+
+  it('continue without it reports left', async () => {
+    api.getSurveyRun.mockResolvedValue(sessionView({}))
+    api.endSurveySession.mockResolvedValue(pageView([q('free_text', 'why', { question: 'Why?' })]))
+    renderAt()
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue without it' }))
+    expect(await screen.findByText('Why?')).toBeTruthy()
+    expect(api.endSurveySession).toHaveBeenCalledWith('run1', 'left')
+  })
+
+  it('when the survey does not allow it, moves on as connection lost', async () => {
+    api.getSurveyRun.mockResolvedValue(sessionView({ allowResume: false }))
+    api.endSurveySession.mockResolvedValue(pageView([q('free_text', 'why', { question: 'Why?' })]))
+    renderAt()
+    expect(await screen.findByText('Why?')).toBeTruthy()
+    expect(api.endSurveySession).toHaveBeenCalledWith('run1', 'connection_lost')
+    expect(screen.queryByRole('button', { name: 'Return to the conversation' })).toBeNull()
   })
 })

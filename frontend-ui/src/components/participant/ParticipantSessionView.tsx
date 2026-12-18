@@ -13,6 +13,7 @@ import {
   Loader2,
   HelpCircle,
   Clock,
+  PhoneOff,
 } from 'lucide-react'
 import { Room, RoomEvent, Track, RemoteTrack, RemoteTrackPublication, RemoteParticipant, LocalTrackPublication, DisconnectReason } from 'livekit-client'
 import TranscriptOverlay from '../face/TranscriptOverlay'
@@ -1462,12 +1463,18 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
     }
   }, [clearFaceSleepPending])
 
+  // With a survey, the participant can end the conversation themselves (#1185).
+  const [endConfirmOpen, setEndConfirmOpen] = useState(false)
+  const [leftByParticipant, setLeftByParticipant] = useState(false)
+
   // With a survey (#1185), how the conversation ended moves the participant
   // on. The same moments that show the end screens without a survey, so the
   // agent's last words keep their time: the completed screen waits for them.
   const surveyEnding: SurveySessionEnding | null = !surveyRunToken
     ? null
-    : showCompletedScreen
+    : leftByParticipant
+      ? 'left'
+      : showCompletedScreen
       ? 'completed'
       : sessionTimedOut && !sessionCompleted
         ? 'time_limit'
@@ -1483,6 +1490,13 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
     sessionCompletedRef.current = true // no further end handling from the room
     room?.disconnect()
     const goOn = () => navigate(`/s/${surveyRunToken}`, { replace: true })
+    // A lost connection isn't reported here: the survey page offers to go
+    // back into the conversation when the survey allows it, and otherwise
+    // reports it as connection_lost.
+    if (surveyEnding === 'connection_lost') {
+      goOn()
+      return
+    }
     apiClient.endSurveySession(surveyRunToken, surveyEnding).then(goOn, (err) => {
       // Go on anyway: the survey page shows wherever the run now is.
       console.error('[Participant] Could not report how the session ended:', err)
@@ -1564,6 +1578,7 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
       {/* The Text face: the whole conversation in writing (#92) */}
       {textFace && (
         <TextFace
+          onEnd={surveyRunToken ? () => setEndConfirmOpen(true) : undefined}
           messages={messages}
           room={room}
           participantName={sessionData.participantName}
@@ -1612,6 +1627,49 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
                 Click anywhere to enable audio playback and visualizer animations
               </p>
             </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Confirm ending the conversation (#1185) */}
+      <AnimatePresence>
+        {endConfirmOpen && (
+          <motion.div
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="end-conversation-title"
+              className="w-full max-w-sm rounded-2xl bg-neutral-900 border border-white/10 p-6 text-center"
+            >
+              <h2 id="end-conversation-title" className="text-white text-lg font-medium mb-2">
+                End the conversation?
+              </h2>
+              <p className="text-white/60 text-sm mb-6">You can't come back to it afterwards.</p>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setEndConfirmOpen(false)}
+                  className="flex-1 py-2.5 rounded-lg border border-white/20 text-white text-sm hover:bg-white/10"
+                >
+                  Keep talking
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEndConfirmOpen(false)
+                    setLeftByParticipant(true)
+                  }}
+                  className="flex-1 py-2.5 rounded-lg bg-white text-neutral-900 text-sm font-medium hover:bg-neutral-100"
+                >
+                  End conversation
+                </button>
+              </div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1705,6 +1763,20 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
             whileTap={{ scale: 0.95 }}
           >
             <LayoutGrid className="w-5 h-5" />
+          </motion.button>
+        )}
+
+        {/* End the conversation: only inside a survey, which goes on after it (#1185) */}
+        {surveyRunToken && (
+          <motion.button
+            onClick={() => setEndConfirmOpen(true)}
+            className="p-3 rounded-full bg-red-500/20 backdrop-blur-sm border border-red-400/40 text-red-300 transition-all duration-300 hover:bg-red-500/30 hover:scale-110"
+            title="End conversation"
+            aria-label="End conversation"
+            whileHover={{ scale: 1.1 }}
+            whileTap={{ scale: 0.95 }}
+          >
+            <PhoneOff className="w-5 h-5" />
           </motion.button>
         )}
 

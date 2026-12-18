@@ -160,7 +160,7 @@ export class InvitationsService {
   private surveyRunFor(invitation: { id: string; sessionId: string }) {
     return this.prisma.surveyRun.findFirst({
       where: { OR: [{ invitationId: invitation.id }, { sessionId: invitation.sessionId }] },
-      select: { token: true, status: true },
+      select: { token: true, status: true, projectSurveyId: true, surveyVersion: true },
     });
   }
 
@@ -169,15 +169,34 @@ export class InvitationsService {
    * survey's current step: not before the pages before it, and not again
    * after it ended, so the conversation can't be redone after the fact.
    */
-  private async assertSurveyAtSession(invitation: { id: string; sessionId: string; surveyId: string | null }) {
+  private async assertSurveyAtSession(
+    invitation: { id: string; sessionId: string; surveyId: string | null },
+    rejoin = false,
+  ) {
     const run = await this.surveyRunFor(invitation);
     if (!run && !invitation.surveyId) return;
-    if (run?.status === 'IN_SESSION') return;
+    if (run?.status === 'IN_SESSION') {
+      // Going back into a conversation the participant left is allowed only
+      // when the session page says so; otherwise the survey moves on.
+      if (rejoin && !(await this.surveyAllowsResume(run))) {
+        throw new ConflictException('This conversation has ended. Continue the survey.');
+      }
+      return;
+    }
     throw new ConflictException(
       !run || run.status === 'IN_PROGRESS'
         ? 'This conversation is a step of a survey. Continue the survey to reach it.'
         : 'This survey has finished.',
     );
+  }
+
+  private async surveyAllowsResume(run: { projectSurveyId: string; surveyVersion: number }): Promise<boolean> {
+    const v = await this.prisma.projectSurveyVersion.findUnique({
+      where: { projectSurveyId_version: { projectSurveyId: run.projectSurveyId, version: run.surveyVersion } },
+      select: { content: true },
+    });
+    const pages = ((v?.content as { pages?: { kind: string; session?: { allowResume?: boolean } }[] } | null)?.pages ?? []);
+    return pages.find((p) => p.kind === 'session')?.session?.allowResume ?? true;
   }
 
   /** The link a participant opens to join, on the public frontend. */
@@ -501,7 +520,7 @@ export class InvitationsService {
     if (!invitation) {
       throw new NotFoundException('Invitation not found');
     }
-    await this.assertSurveyAtSession(invitation);
+    await this.assertSurveyAtSession(invitation, true);
 
     // Can only rejoin ACCEPTED invitations
     if (invitation.status !== 'ACCEPTED') {

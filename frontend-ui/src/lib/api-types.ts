@@ -1188,7 +1188,11 @@ export type SurveyRunView =
       /** Markdown shown before the conversation; may be empty. */
       intro?: string
       sessionId: string | null
-      /** '/join/<invitationToken>' for an invited participant. */
+      /** The conversation was started: the participant is coming back to it. */
+      started?: boolean
+      /** Whether they may go back into it, or move on as connection lost. */
+      allowResume?: boolean
+      /** '/join/<invitationToken>': the invited participant's link, or a public one's once started. */
       joinPath: string | null
       /** Set for a public-link participant. */
       publicToken: string | null
