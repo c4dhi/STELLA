@@ -287,6 +287,9 @@ export class SessionTimeoutService implements OnModuleInit, OnModuleDestroy {
     this.clear(sessionId);
     this.logger.log(`Max-duration cap reached for session ${sessionId} — graceful close`);
     try {
+      // Recorded before the wrap-up starts, so a survey participant coming back
+      // during it is already told the time limit ended it (#1186).
+      await this.prisma.session.updateMany({ where: { id: sessionId, endReason: null }, data: { endReason: 'time_limit' } });
       // Graceful close (issue #198): drive CLOSING → fire a "session_end" interrupt →
       // give the agent a bounded grace window to speak a wrap-up turn → then finalize
       // (force-close at the deadline). The agent never gets cut off mid-sentence.

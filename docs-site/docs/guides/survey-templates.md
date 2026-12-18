@@ -97,7 +97,7 @@ During the conversation the participant has an **End** button. After they confir
 
 If the conversation is interrupted (the connection drops, the tab is closed, the page reloads), the session page's setting **A participant who reconnects resumes the session** decides what happens:
 
-- **On** (the default): reopening the link takes them back into the same conversation. The survey page also offers **Continue without it**, which counts as *left*.
+- **On** (the default): reopening the link within 2 minutes takes them back into the same conversation. The survey page also offers **Continue without it**, which counts as *left*. After 2 minutes away, or once the session has closed, the conversation counts as *connection lost*, and reopening the link continues the survey from the page set for that ending (see [What's recorded](#whats-recorded-for-each-participant)).
 - **Off:** the conversation counts as *connection lost*, and the survey goes on to the page set for that ending.
 
 With a survey, the screens STELLA shows before a conversation without one are skipped: the survey's own pages do the consent and the welcome. The microphone check stays.
@@ -105,6 +105,27 @@ With a survey, the screens STELLA shows before a conversation without one are sk
 STELLA checks every answer when the participant presses **Continue**, never before. Shuffled options and rows are shuffled once per participant, and the order each participant saw is kept with their answers, as is the kind of device they used (phone, tablet or desktop).
 
 Once someone has started a survey, the project's copy can't be replaced or removed, so their answers keep the survey they belong to. You can still edit it; every save is a new version, and each participant stays on the version they started.
+
+## What's recorded for each participant
+
+Each participant's record holds their answers, their session, and the following.
+
+- **Journey.** Every step, with its time: opened the link, consented (with the version of the consent text they saw), each page, Back, session started, session ended, finished. Time spent on a page is the gap to the next step.
+- **How the conversation ended.** One of *completed*, *time limit*, *connection lost*, *agent error* or *participant left*. Two sources are kept:
+  - what the participant's browser reported when they came back;
+  - what the server knew: the plan reached its end, the time limit fired, the agent failed, a researcher closed the session, or everyone left.
+
+  The server wins where it is certain: completed, time limit and agent error. Otherwise the participant's report stands. A participant who leaves the conversation without coming back to the survey is recorded as *connection lost* once they have been gone for 2 minutes, or when the session closes, whichever is first. Opening their link later continues the survey from the page that ending leads to.
+- **Outcome**, when they finish:
+  - *completed*: the conversation completed or reached its time limit;
+  - *screened out*: a condition ended the survey before the conversation;
+  - *failed*: connection lost or agent error;
+  - *dropped out*: they ended the conversation themselves;
+  - *declined consent*.
+
+  A participant who stops partway has no outcome; their last step shows where.
+- **Reason for stopping.** Mark one question as *This asks why they stopped*. It must be a single choice, multiple choice or free text question on a page after the session. Its answer is kept as the participant's reason. **Add page → "Why did you stop?"** adds a ready-made page: one optional question with neutral reasons, shown only when the conversation didn't complete or reach its time limit.
+- **Only the answers on the path taken.** If a participant goes Back and changes an answer, so that a page they already answered no longer applies, that page's answers are dropped when they finish.
 
 ## Over MCP
 

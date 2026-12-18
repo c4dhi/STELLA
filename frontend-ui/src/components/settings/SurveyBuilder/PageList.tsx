@@ -21,6 +21,8 @@ interface Props {
   onSelect: (pageId: string) => void
   onReorder: (pages: SurveyPage[]) => void
   onAdd: (kind: PageKind) => void
+  /** Adds the ready-made "Why did you stop?" page (#1186); shown once the survey has a session page. */
+  onAddStopReason?: () => void
   onOpenSettings: () => void
   settingsSelected: boolean
   readOnly: boolean
@@ -102,6 +104,7 @@ export default function PageList({
   onSelect,
   onReorder,
   onAdd,
+  onAddStopReason,
   onOpenSettings,
   settingsSelected,
   readOnly,
@@ -173,6 +176,11 @@ export default function PageList({
               <p className={`text-caption mt-2 ${faint(isDark)}`}>
                 One session page per survey; it's already on page {sessionIndex + 1}.
               </p>
+            )}
+            {sessionIndex >= 0 && onAddStopReason && (
+              <button type="button" className={`${addBtn} mt-2 w-full`} onClick={onAddStopReason}>
+                "Why did you stop?" page
+              </button>
             )}
           </>
         )}

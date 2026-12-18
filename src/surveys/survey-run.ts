@@ -270,3 +270,109 @@ export function deviceTypeFrom(userAgent: string | undefined): 'phone' | 'tablet
   if (/Mobi|iPhone|Android/i.test(userAgent)) return 'phone';
   return 'desktop';
 }
+
+// ─── Journey, ending and outcome (#1186) ──────────────────────────────────
+
+/** Why the server ended a session (Session.endReason), or agent_error. */
+export type ServerEnding = 'completed' | 'time_limit' | 'agent_error' | 'closed_by_researcher' | 'everyone_left';
+
+/**
+ * How a session ended, from both sources. The server is certain about the
+ * plan reaching its end, the time limit and a failed agent, so those win.
+ * Otherwise the participant's report stands (they left, or their connection
+ * dropped); with no report, the participant simply never came back, which
+ * counts as connection_lost.
+ */
+export function resolveEnding(reported: SessionEnding | null, server: ServerEnding | null): SessionEnding {
+  if (server === 'completed' || server === 'time_limit' || server === 'agent_error') return server;
+  return reported ?? 'connection_lost';
+}
+
+/** What the server knows about a session's end, from its end reason and its agents. */
+export function serverEndingOf(endReason: string | null, agentFailed: boolean): ServerEnding | null {
+  if (endReason === 'completed' || endReason === 'time_limit') return endReason;
+  if (agentFailed) return 'agent_error';
+  if (endReason === 'closed_by_researcher' || endReason === 'everyone_left') return endReason;
+  return null;
+}
+
+export type RunOutcome = 'completed' | 'screened_out' | 'failed' | 'dropped_out' | 'declined_consent';
+
+/**
+ * A finished run's outcome, as the results view and the per-outcome redirects
+ * (#1187) use it. A survey that has a conversation but finished before it was
+ * screened out by a condition; after it, the ending decides.
+ */
+export function outcomeOf(content: SurveyContent, sessionEnding: SessionEnding | null): RunOutcome {
+  if (!content.pages.some((p) => p.kind === 'session')) return 'completed';
+  switch (sessionEnding) {
+    case null:
+      return 'screened_out';
+    case 'completed':
+    case 'time_limit':
+      return 'completed';
+    case 'left':
+      return 'dropped_out';
+    default:
+      return 'failed';
+  }
+}
+
+/**
+ * The pages this participant's final answers lead through, in order: page
+ * conditions, and the session ending's route. Answers on any other page were
+ * given on a path they later left with Back, and are not part of the record.
+ */
+export function pathPageIds(content: SurveyContent, answers: Answers): string[] {
+  const path: string[] = [];
+  let id = firstPageId(content, answers);
+  const ending = answers[SESSION_ENDING_KEY] as SessionEnding | undefined;
+  while (id && !path.includes(id)) {
+    path.push(id);
+    const page = content.pages[pageIndex(content, id)];
+    if (page.kind === 'session') {
+      if (!ending) break;
+      id = pageAfterSession(content, ending, answers);
+    } else {
+      id = nextPageId(content, id, answers);
+    }
+  }
+  return path;
+}
+
+/** Only the answers on the path taken, from components shown on it. */
+export function answersOnPath(content: SurveyContent, answers: Answers): Answers {
+  const keep: Answers = {};
+  if (SESSION_ENDING_KEY in answers) keep[SESSION_ENDING_KEY] = answers[SESSION_ENDING_KEY];
+  for (const id of pathPageIds(content, answers)) {
+    const page = content.pages[pageIndex(content, id)];
+    for (const c of page.components) {
+      if (!evaluateCondition(c.condition, answers)) continue;
+      const keys = c.type === 'matrix' ? c.rows.map((r) => `${c.id}.${r.id}`) : [c.id];
+      for (const k of keys) if (k in answers) keep[k] = answers[k];
+    }
+  }
+  return keep;
+}
+
+/**
+ * The participant's reason for stopping, as text: the answer to the question
+ * marked as the reason, with choice ids turned into their labels. Null when
+ * there is no such question, or it wasn't answered.
+ */
+export function stopReasonOf(content: SurveyContent, answers: Answers): string | null {
+  for (const page of content.pages) {
+    for (const c of page.components) {
+      if (!('stopReason' in c) || !c.stopReason) continue;
+      const a = answers[c.id];
+      if (a === undefined || a === NO_ANSWER || a === '') return null;
+      if (c.type === 'free_text') return String(a);
+      if (c.type === 'single_choice' || c.type === 'multiple_choice') {
+        const label = (v: string) => c.options.find((o) => o.id === v)?.label ?? v;
+        return Array.isArray(a) ? a.map(label).join('; ') : label(String(a));
+      }
+      return String(a);
+    }
+  }
+  return null;
+}

@@ -13,6 +13,13 @@ interface Props {
   onChange: (c: SurveyComponent) => void
   onDelete: () => void
   readOnly: boolean
+  /**
+   * Whether this question may be the reason for stopping (#1186): a choice or
+   * free-text question on a page after the session. Turning it on here turns
+   * it off on any other question.
+   */
+  canBeStopReason?: boolean
+  onStopReason?: (on: boolean) => void
 }
 
 const ANSWER_OPTIONS: { value: AnswerRule; label: string }[] = [
@@ -35,7 +42,7 @@ function OrderSelect({ value, onChange, label }: { value: ItemOrder; onChange: (
   )
 }
 
-export default function ComponentProperties({ component: c, questionNumber, targets, onChange, onDelete, readOnly }: Props) {
+export default function ComponentProperties({ component: c, questionNumber, targets, onChange, onDelete, readOnly, canBeStopReason, onStopReason }: Props) {
   const isDark = useIsDark()
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
@@ -283,6 +290,15 @@ export default function ComponentProperties({ component: c, questionNumber, targ
         )}
         {c.type === 'matrix' && (
           <OrderSelect label="Row order" value={c.rowOrder} onChange={(rowOrder) => set({ rowOrder })} />
+        )}
+
+        {canBeStopReason && onStopReason && 'question' in c && (
+          <Toggle
+            label="This asks why they stopped"
+            checked={!!c.stopReason}
+            onChange={onStopReason}
+            hint="The answer is kept with each participant's record as their reason for stopping, and the results group participants by it. One question per survey."
+          />
         )}
 
         <div className="mb-4">

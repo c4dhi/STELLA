@@ -5,6 +5,8 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
+import { Cron } from '@nestjs/schedule';
 import { Prisma, SurveyRun } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PublicProjectsService } from '../public-projects/public-projects.service.js';
@@ -12,15 +14,31 @@ import { SESSION_ENDING_KEY, SessionEnding, SurveyContent } from './survey-conte
 import { Answers } from './survey-logic.js';
 import {
   ShownOrders,
+  answersOnPath,
   backTarget,
   checkPage,
   deviceTypeFrom,
   firstPageId,
   nextPageId,
+  outcomeOf,
   pageAfterSession,
   pageAnswerKeys,
   renderPage,
+  resolveEnding,
+  serverEndingOf,
+  stopReasonOf,
 } from './survey-run.js';
+
+/** Journey event types (#1186), in the order a participant usually meets them. */
+export type JourneyEventType =
+  | 'opened'
+  | 'consented'
+  | 'declined_consent'
+  | 'page'
+  | 'back'
+  | 'session_started'
+  | 'session_ended'
+  | 'finished';
 
 /** What the participant's browser is told about where they are. */
 export type RunView =
@@ -90,8 +108,9 @@ export class SurveyRunsService {
   private async create(projectId: string, surveyId: string, version: number, invitationId: string | null, userAgent?: string) {
     const content = await this.contentOf(surveyId, version);
     const first = firstPageId(content);
+    const via = invitationId ? 'invitation' : 'public_link';
     try {
-      return await this.prisma.surveyRun.create({
+      const run = await this.prisma.surveyRun.create({
         data: {
           projectId,
           projectSurveyId: surveyId,
@@ -103,8 +122,15 @@ export class SurveyRunsService {
           outcome: first ? null : 'completed',
           finishedAt: first ? null : new Date(),
           deviceType: deviceTypeFrom(userAgent),
+          events: {
+            create: [
+              { type: 'opened', data: asJson({ via, deviceType: deviceTypeFrom(userAgent) }) },
+              ...(first ? [{ type: 'page', pageId: first }] : [{ type: 'finished', data: asJson({ outcome: 'completed' }) }]),
+            ],
+          },
         },
       });
+      return run;
     } catch (e) {
       // Two tabs opening one invitation at once: the second gets the first's run.
       if (invitationId && e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -218,22 +244,50 @@ export class SurveyRunsService {
     for (const k of pageAnswerKeys(page)) delete merged[k];
     Object.assign(merged, check.accepted);
 
+    const consents = page.components.filter((c) => c.type === 'consent');
     if (check.declinedConsent) {
       await this.prisma.surveyRun.update({
         where: { id: run.id },
-        data: { answers: asJson(merged), status: 'FINISHED', outcome: 'declined_consent', finishedAt: new Date(), currentPageId: null },
+        data: {
+          answers: asJson(merged),
+          status: 'FINISHED',
+          outcome: 'declined_consent',
+          finishedAt: new Date(),
+          currentPageId: null,
+          events: {
+            create: [
+              { type: 'declined_consent', pageId },
+              { type: 'finished', data: asJson({ outcome: 'declined_consent' }) },
+            ],
+          },
+        },
       });
       return { ok: true as const, view: await this.view(token) };
     }
 
+    // Each consent given, with the version of its text this participant saw.
+    const consented = consents
+      .filter((c) => merged[c.id] === true && (run.answers as Answers)[c.id] !== true)
+      .map((c) => ({
+        type: 'consented',
+        pageId,
+        data: asJson({ componentId: c.id, consentVersion: c.type === 'consent' ? c.consentVersion : null, surveyVersion: run.surveyVersion }),
+      }));
     const next = nextPageId(content, pageId, merged);
     const history = run.history as string[];
-    await this.prisma.surveyRun.update({
-      where: { id: run.id },
-      data: next
-        ? { answers: asJson(merged), currentPageId: next, history: asJson([...history, next]) }
-        : { answers: asJson(merged), status: 'FINISHED', outcome: run.outcome ?? 'completed', finishedAt: new Date(), currentPageId: null },
-    });
+    if (!next) {
+      await this.finish(run.id, content, merged, run.sessionEnding as SessionEnding | null, { answers: asJson(merged) }, consented);
+    } else {
+      await this.prisma.surveyRun.update({
+        where: { id: run.id },
+        data: {
+          answers: asJson(merged),
+          currentPageId: next,
+          history: asJson([...history, next]),
+          events: { create: [...consented, { type: 'page', pageId: next }] },
+        },
+      });
+    }
     return { ok: true as const, view: await this.view(token) };
   }
 
@@ -246,7 +300,11 @@ export class SurveyRunsService {
     if (!target) throw new ConflictException("You can't go back from this page");
     await this.prisma.surveyRun.update({
       where: { id: run.id },
-      data: { currentPageId: target, history: asJson(history.slice(0, -1)) },
+      data: {
+        currentPageId: target,
+        history: asJson(history.slice(0, -1)),
+        events: { create: { type: 'back', pageId: target, data: asJson({ from: run.currentPageId }) } },
+      },
     });
     return this.view(token);
   }
@@ -283,6 +341,7 @@ export class SurveyRunsService {
       }
       await this.prisma.surveyRun.update({ where: { id: run.id }, data: { sessionId } });
     }
+    await this.event(run.id, 'session_started', page.id, { sessionId });
     this.logger.log(`Survey run ${run.id} started session ${sessionId}`);
     return this.view(token);
   }
@@ -301,26 +360,176 @@ export class SurveyRunsService {
   }
 
   /**
-   * The participant is back from the conversation. How it ended picks the
-   * next page (the session page's routes) and is kept for conditions and the
-   * results. History starts afresh, so Back can never cross the session.
+   * The participant is back from the conversation and their browser says how
+   * it ended. The server's own knowledge wins where it is certain (see
+   * resolveEnding); both are kept. The ending picks the next page (the
+   * session page's routes). History starts afresh, so Back can never cross
+   * the session.
    */
-  async endSession(token: string, ending: SessionEnding) {
+  async endSession(token: string, reported: SessionEnding) {
     const { run, content } = await this.load(token);
     if (run.status !== 'IN_SESSION') {
-      // Reported twice (two tabs, a reload): the first report stands.
+      // Reported twice (two tabs, a reload), or the server ended it first: the first stands.
       if (run.sessionEnding) return this.view(token);
       throw new ConflictException('The conversation has not started');
     }
+    await this.endSessionStep(run, content, reported);
+    return this.view(token);
+  }
+
+  /**
+   * A session closed. Participants still in its conversation never reported
+   * back (they closed the tab, or lost the connection and didn't return), so
+   * the server ends their conversation step itself. Opening their link later
+   * continues the survey from the page that ending leads to.
+   */
+  @OnEvent('session.lifecycle.closed', { async: true })
+  async onSessionClosed(payload: { sessionId: string }): Promise<void> {
+    try {
+      const runs = await this.prisma.surveyRun.findMany({ where: { sessionId: payload.sessionId, status: 'IN_SESSION' } });
+      for (const run of runs) {
+        const content = await this.contentOf(run.projectSurveyId, run.surveyVersion);
+        await this.endSessionStep(run, content, null, 'session_closed');
+        this.logger.log(`Survey run ${run.id}: session ${payload.sessionId} closed without a report; ended by the server`);
+      }
+    } catch (e) {
+      this.logger.error(`Ending survey runs of closed session ${payload.sessionId} failed: ${(e as Error).message}`);
+    }
+  }
+
+  /** How long a participant may be gone from the conversation before the server records it as lost (mockup 10). */
+  static readonly GONE_GRACE_MS = 2 * 60 * 1000;
+
+  /**
+   * Participants who left the conversation without coming back to the survey,
+   * while the session stays open (it is kept for them, and a paused agent
+   * doesn't close it). After the grace period the server ends their step as
+   * connection_lost. A sweep rather than timers, so a restart loses nothing.
+   */
+  @Cron('*/30 * * * * *')
+  async endStepsOfParticipantsWhoLeft(now = new Date()): Promise<void> {
+    try {
+      const cutoff = new Date(now.getTime() - SurveyRunsService.GONE_GRACE_MS);
+      const runs = await this.prisma.surveyRun.findMany({
+        where: { status: 'IN_SESSION', session: { hasHumanParticipant: false, humanLeftAt: { lte: cutoff } } },
+        include: { session: { select: { humanLeftAt: true } } },
+      });
+      for (const run of runs) {
+        // Only a leave after this participant's conversation started counts.
+        const started = await this.prisma.surveyRunEvent.findFirst({
+          where: { runId: run.id, type: 'session_started' },
+          orderBy: { at: 'desc' },
+          select: { at: true },
+        });
+        if (!started || !run.session?.humanLeftAt || run.session.humanLeftAt < started.at) continue;
+        const content = await this.contentOf(run.projectSurveyId, run.surveyVersion);
+        await this.endSessionStep(run, content, null, 'participant_gone', run.session.humanLeftAt);
+        this.logger.log(`Survey run ${run.id}: participant gone from session ${run.sessionId} for 2 min; ended by the server`);
+      }
+    } catch (e) {
+      this.logger.error(`Sweeping survey runs whose participant left failed: ${(e as Error).message}`);
+    }
+  }
+
+  /** Ends the conversation step once, whoever comes first: the participant's report or the session closing. */
+  private async endSessionStep(
+    run: SurveyRun,
+    content: SurveyContent,
+    reported: SessionEnding | null,
+    /** Why the server ended it, when the participant didn't report. */
+    serverCause?: 'session_closed' | 'participant_gone',
+    /** When the conversation really ended, if before now (the participant left then). */
+    endedAt: Date = new Date(),
+  ) {
+    const started = await this.prisma.surveyRunEvent.findFirst({
+      where: { runId: run.id, type: 'session_started' },
+      orderBy: { at: 'desc' },
+      select: { at: true },
+    });
+    const server = await this.serverEnding(run.sessionId, started?.at ?? null, endedAt);
+    const ending = resolveEnding(reported, server);
     const answers = { ...(run.answers as Answers), [SESSION_ENDING_KEY]: ending };
     const next = pageAfterSession(content, ending, answers);
-    await this.prisma.surveyRun.update({
-      where: { id: run.id },
-      data: next
-        ? { status: 'IN_PROGRESS', sessionEnding: ending, answers: asJson(answers), currentPageId: next, history: asJson([next]) }
-        : { status: 'FINISHED', sessionEnding: ending, answers: asJson(answers), currentPageId: null, outcome: 'completed', finishedAt: new Date() },
+    const ended = {
+      type: 'session_ended',
+      data: asJson({
+        ending,
+        reported,
+        server,
+        source: reported ? 'participant' : 'server',
+        ...(serverCause && { serverCause }),
+        durationSeconds: started ? Math.max(0, Math.round((endedAt.getTime() - started.at.getTime()) / 1000)) : null,
+        endedAt: endedAt.toISOString(),
+      }),
+    };
+    const endings = { sessionEnding: ending, reportedEnding: reported, serverEnding: server };
+    // Only from IN_SESSION, so a report and a close racing each other end it once.
+    if (next) {
+      const moved = await this.prisma.surveyRun.updateMany({
+        where: { id: run.id, status: 'IN_SESSION' },
+        data: { status: 'IN_PROGRESS', ...endings, answers: asJson(answers), currentPageId: next, history: asJson([next]) },
+      });
+      if (moved.count) {
+        await this.prisma.surveyRunEvent.createMany({
+          data: [ended, { type: 'page', pageId: next }].map((e) => ({ ...e, runId: run.id })),
+        });
+      }
+    } else {
+      await this.finish(run.id, content, answers, ending, { ...endings, answers: asJson(answers) }, [ended], 'IN_SESSION');
+    }
+  }
+
+  /**
+   * What the server knows about how a session ended: its end reason, or an
+   * agent that failed during this participant's conversation. A failed spawn
+   * that was retried, or one from before they started, doesn't count; nor
+   * does a failure while another agent is still running for them.
+   */
+  private async serverEnding(sessionId: string | null, startedAt: Date | null, endedAt: Date) {
+    if (!sessionId) return null;
+    const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { endReason: true } });
+    let agentFailed = false;
+    if (startedAt) {
+      const [failed, running] = await Promise.all([
+        this.prisma.agentInstance.count({
+          where: { sessionId, status: 'FAILED', stoppedAt: { gte: startedAt, lte: new Date(endedAt.getTime() + 60_000) } },
+        }),
+        this.prisma.agentInstance.count({ where: { sessionId, status: 'RUNNING' } }),
+      ]);
+      agentFailed = failed > 0 && running === 0;
+    }
+    return serverEndingOf(session?.endReason ?? null, agentFailed);
+  }
+
+  /**
+   * The last page is done: the run gets its outcome and the participant's
+   * reason for stopping, and keeps only the answers on the path they took.
+   */
+  private async finish(
+    runId: string,
+    content: SurveyContent,
+    answers: Answers,
+    ending: SessionEnding | null,
+    extra: Prisma.SurveyRunUpdateManyMutationInput,
+    events: { type: string; pageId?: string; data?: Prisma.InputJsonValue }[] = [],
+    fromStatus: 'IN_PROGRESS' | 'IN_SESSION' = 'IN_PROGRESS',
+  ) {
+    const kept = answersOnPath(content, answers);
+    const outcome = outcomeOf(content, ending);
+    // From the kept answers: a reason question hidden by its condition has no answer there.
+    const stopReason = stopReasonOf(content, kept);
+    const done = await this.prisma.surveyRun.updateMany({
+      where: { id: runId, status: fromStatus },
+      data: { ...extra, answers: asJson(kept), status: 'FINISHED', outcome, stopReason, finishedAt: new Date(), currentPageId: null },
     });
-    return this.view(token);
+    if (!done.count) return;
+    await this.prisma.surveyRunEvent.createMany({
+      data: [...events, { type: 'finished', data: asJson({ outcome, stopReason }) }].map((e) => ({ ...e, runId })),
+    });
+  }
+
+  private async event(runId: string, type: JourneyEventType, pageId: string | null, data?: Record<string, unknown>) {
+    await this.prisma.surveyRunEvent.create({ data: { runId, type, pageId, data: data ? asJson(data) : undefined } });
   }
 
   /** The survey run whose conversation is this session, if any. */

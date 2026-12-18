@@ -28,7 +28,7 @@ describe('rejoining a closed session gives its invitations back', () => {
   it('a participant rejoining a CLOSED session reopens it and restores its invitations', async () => {
     const { service, sessions, prisma } = setup('CLOSED');
     await service.handleParticipantActivity('s1', 'participant-123-abc');
-    expect(prisma.session.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'ACTIVE', closedAt: null } }));
+    expect(prisma.session.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'ACTIVE', closedAt: null, endReason: null } }));
     expect(sessions.restoreAutoRevokedInvitations).toHaveBeenCalledWith('s1');
   });
 

@@ -197,7 +197,7 @@ export class WebhooksService {
         const previousStatus = session.status;
         await this.prisma.session.update({
           where: { id: sessionId },
-          data: { status: 'ACTIVE', closedAt: null },
+          data: { status: 'ACTIVE', closedAt: null, endReason: null },
         });
         session.status = 'ACTIVE';
         session.closedAt = null;

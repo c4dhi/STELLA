@@ -22,6 +22,7 @@ describe('SurveyRunsService.startSession', () => {
       },
       projectSurveyVersion: { findUnique: jest.fn(async () => ({ content: fullSurvey() })) },
       invitation: { findFirst: jest.fn(async () => null) },
+      surveyRunEvent: { create: jest.fn(async () => ({})) },
     };
     let started = 0;
     const publicProjects: any = {
@@ -31,13 +32,14 @@ describe('SurveyRunsService.startSession', () => {
         return { sessionId: `s${started}` };
       }),
     };
-    return { service: new SurveyRunsService(prisma, publicProjects), run, publicProjects };
+    return { service: new SurveyRunsService(prisma, publicProjects), run, publicProjects, prisma };
   }
 
   it('starts one session for two concurrent clicks, and both get it', async () => {
-    const { service, run, publicProjects } = make();
+    const { service, run, publicProjects, prisma } = make();
     const [a, b] = await Promise.all([service.startSession('t1'), service.startSession('t1')]);
     expect(publicProjects.startJoinPublicProject).toHaveBeenCalledTimes(1);
+    expect(prisma.surveyRunEvent.create).toHaveBeenCalledTimes(1); // one session_started
     expect(run.sessionId).toBe('s1');
     expect((a as any).sessionId).toBe('s1');
     expect((b as any).sessionId).toBe('s1');

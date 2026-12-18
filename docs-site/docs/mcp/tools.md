@@ -622,7 +622,7 @@ The sessions in a project, newest first.
 
 **Returns:** `{ items, total, skip, take }`. Each item has these fields:
 
-- `id`, `name`, `status`, `createdAt`, `closedAt`;
+- `id`, `name`, `status`, `createdAt`, `closedAt`, `endReason` (why the server ended it: `completed`, `time_limit`, `closed_by_researcher` or `everyone_left`; null while it runs);
 - `closeWhenEmpty` (the session's own setting for when everyone has left; `null` follows the project) and `keptOpenAt` (when everyone left and the session was kept open; cleared when somebody joins);
 - `hasHumanParticipant`, `humanJoinedAt`, `humanLeftAt`, `firstAgentMessageAt`;
 - `agentCount`, `participantCount`, `messageCount`.
@@ -634,7 +634,7 @@ One session with its agents and the participants in it now.
 **Inputs:** `sessionId`.
 
 **Returns:**
-- `id`, `projectId`, `name`, `status`, `createdAt`, `closedAt`;
+- `id`, `projectId`, `name`, `status`, `createdAt`, `closedAt`, `endReason`;
 - `agentSpawnMode`, `hasHumanParticipant`, `maxSessionDurationSeconds`, `messageCount`;
 - `agents`, each as `agents_get` shows it;
 - `participants`, each with `id`, `name` and `joinedAt`.

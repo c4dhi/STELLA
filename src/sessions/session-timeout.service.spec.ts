@@ -70,11 +70,13 @@ describe('SessionTimeoutService (max-duration cap)', () => {
       data: { firstAgentMessageAt: expect.any(Date) },
     });
 
-    jest.advanceTimersByTime(119_000);
+    await jest.advanceTimersByTimeAsync(119_000);
     expect(sessionsService.beginGracefulClose).not.toHaveBeenCalled();
 
-    jest.advanceTimersByTime(1_000);
+    await jest.advanceTimersByTimeAsync(1_000);
     expect(sessionsService.beginGracefulClose).toHaveBeenCalledWith('s1', 'session_end');
+    // #1186: the time limit is recorded as the reason, unless one is already set.
+    expect(prisma.session.updateMany).toHaveBeenCalledWith({ where: { id: 's1', endReason: null }, data: { endReason: 'time_limit' } });
   });
 
   it('uses an existing anchor to compute remaining time (no re-stamp)', async () => {
@@ -87,9 +89,9 @@ describe('SessionTimeoutService (max-duration cap)', () => {
     expect(prisma.session.updateMany).not.toHaveBeenCalled();
 
     // 120s cap, 60s already elapsed → 60s remaining.
-    jest.advanceTimersByTime(59_000);
+    await jest.advanceTimersByTimeAsync(59_000);
     expect(sessionsService.beginGracefulClose).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(1_000);
+    await jest.advanceTimersByTimeAsync(1_000);
     expect(sessionsService.beginGracefulClose).toHaveBeenCalledWith('s1', 'session_end');
   });
 
@@ -99,7 +101,7 @@ describe('SessionTimeoutService (max-duration cap)', () => {
     });
 
     await service.onAgentMessage({ sessionId: 's1' });
-    jest.advanceTimersByTime(10_000_000);
+    await jest.advanceTimersByTimeAsync(10_000_000);
     expect(sessionsService.beginGracefulClose).not.toHaveBeenCalled();
   });
 
@@ -109,7 +111,7 @@ describe('SessionTimeoutService (max-duration cap)', () => {
     });
 
     await service.onAgentMessage({ sessionId: 's1' });
-    jest.advanceTimersByTime(200_000);
+    await jest.advanceTimersByTimeAsync(200_000);
     expect(sessionsService.beginGracefulClose).not.toHaveBeenCalled();
   });
 
@@ -134,7 +136,7 @@ describe('SessionTimeoutService (max-duration cap)', () => {
     await service.onAgentMessage({ sessionId: 's1' });
     service.onSessionClosed({ sessionId: 's1' });
 
-    jest.advanceTimersByTime(200_000);
+    await jest.advanceTimersByTimeAsync(200_000);
     expect(sessionsService.beginGracefulClose).not.toHaveBeenCalled();
   });
 
@@ -147,9 +149,9 @@ describe('SessionTimeoutService (max-duration cap)', () => {
     await service.onModuleInit();
 
     // 180s cap, 120s already elapsed → 60s remaining.
-    jest.advanceTimersByTime(59_000);
+    await jest.advanceTimersByTimeAsync(59_000);
     expect(sessionsService.beginGracefulClose).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(1_000);
+    await jest.advanceTimersByTimeAsync(1_000);
     expect(sessionsService.beginGracefulClose).toHaveBeenCalledWith('s1', 'session_end');
   });
 
@@ -221,7 +223,7 @@ describe('SessionTimeoutService (max-duration cap)', () => {
 
     // Initial arm via the first agent message: 120s cap from t0.
     await service.onAgentMessage({ sessionId: 's1' });
-    jest.advanceTimersByTime(60_000); // 60s elapsed
+    await jest.advanceTimersByTimeAsync(60_000); // 60s elapsed
     expect(sessionsService.beginGracefulClose).not.toHaveBeenCalled();
 
     // Cap changed to a shorter 90s, re-anchored to now (what InvitationsService persists).
@@ -234,9 +236,9 @@ describe('SessionTimeoutService (max-duration cap)', () => {
     await service.onCapChanged({ sessionId: 's1' });
 
     // The old 120s timer (would fire at t0+120) is gone; nothing fires before t0+60+90.
-    jest.advanceTimersByTime(89_000);
+    await jest.advanceTimersByTimeAsync(89_000);
     expect(sessionsService.beginGracefulClose).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(1_000);
+    await jest.advanceTimersByTimeAsync(1_000);
     expect(sessionsService.beginGracefulClose).toHaveBeenCalledTimes(1);
     expect(sessionsService.beginGracefulClose).toHaveBeenCalledWith('s1', 'session_end');
   });
@@ -249,7 +251,7 @@ describe('SessionTimeoutService (max-duration cap)', () => {
 
     await service.onCapChanged({ sessionId: 's1' });
 
-    jest.advanceTimersByTime(200_000);
+    await jest.advanceTimersByTimeAsync(200_000);
     expect(sessionsService.beginGracefulClose).not.toHaveBeenCalled();
   });
 
@@ -261,7 +263,7 @@ describe('SessionTimeoutService (max-duration cap)', () => {
     await service.onAgentMessage({ sessionId: 's1' });
     service.clear('s1');
 
-    jest.advanceTimersByTime(200_000);
+    await jest.advanceTimersByTimeAsync(200_000);
     expect(sessionsService.beginGracefulClose).not.toHaveBeenCalled();
   });
 });
