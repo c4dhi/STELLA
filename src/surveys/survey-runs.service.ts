@@ -441,15 +441,15 @@ export class SurveyRunsService {
     /** When the conversation really ended, if before now (the participant left then). */
     endedAt: Date = new Date(),
   ) {
-    const server = await this.serverEnding(run.sessionId);
-    const ending = resolveEnding(reported, server);
-    const answers = { ...(run.answers as Answers), [SESSION_ENDING_KEY]: ending };
-    const next = pageAfterSession(content, ending, answers);
     const started = await this.prisma.surveyRunEvent.findFirst({
       where: { runId: run.id, type: 'session_started' },
       orderBy: { at: 'desc' },
       select: { at: true },
     });
+    const server = await this.serverEnding(run.sessionId, started?.at ?? null, endedAt);
+    const ending = resolveEnding(reported, server);
+    const answers = { ...(run.answers as Answers), [SESSION_ENDING_KEY]: ending };
+    const next = pageAfterSession(content, ending, answers);
     const ended = {
       type: 'session_ended',
       data: asJson({
@@ -479,12 +479,26 @@ export class SurveyRunsService {
     }
   }
 
-  /** What the server knows about how a session ended: its end reason, or a failed agent. */
-  private async serverEnding(sessionId: string | null) {
+  /**
+   * What the server knows about how a session ended: its end reason, or an
+   * agent that failed during this participant's conversation. A failed spawn
+   * that was retried, or one from before they started, doesn't count; nor
+   * does a failure while another agent is still running for them.
+   */
+  private async serverEnding(sessionId: string | null, startedAt: Date | null, endedAt: Date) {
     if (!sessionId) return null;
     const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { endReason: true } });
-    const failed = await this.prisma.agentInstance.count({ where: { sessionId, status: 'FAILED' } });
-    return serverEndingOf(session?.endReason ?? null, failed > 0);
+    let agentFailed = false;
+    if (startedAt) {
+      const [failed, running] = await Promise.all([
+        this.prisma.agentInstance.count({
+          where: { sessionId, status: 'FAILED', stoppedAt: { gte: startedAt, lte: new Date(endedAt.getTime() + 60_000) } },
+        }),
+        this.prisma.agentInstance.count({ where: { sessionId, status: 'RUNNING' } }),
+      ]);
+      agentFailed = failed > 0 && running === 0;
+    }
+    return serverEndingOf(session?.endReason ?? null, agentFailed);
   }
 
   /**
@@ -502,6 +516,7 @@ export class SurveyRunsService {
   ) {
     const kept = answersOnPath(content, answers);
     const outcome = outcomeOf(content, ending);
+    // From the kept answers: a reason question hidden by its condition has no answer there.
     const stopReason = stopReasonOf(content, kept);
     const done = await this.prisma.surveyRun.updateMany({
       where: { id: runId, status: fromStatus },

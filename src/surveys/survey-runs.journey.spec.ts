@@ -16,7 +16,9 @@ function survey() {
 }
 
 /** Just enough of Prisma, in memory, for the run service. */
-function fakeDb(opts: { endReason?: string | null; agentFailed?: boolean } = {}) {
+function fakeDb(opts: { endReason?: string | null } = {}) {
+  // Agent instances: status and when they stopped (a failure is recorded as it happens).
+  const agents: { status: string; stoppedAt: Date | null }[] = [];
   let n = 0;
   const runs: any[] = [];
   const events: any[] = [];
@@ -65,9 +67,12 @@ function fakeDb(opts: { endReason?: string | null; agentFailed?: boolean } = {})
     projectSurveyVersion: { findUnique: async () => ({ content: survey() }) },
     invitation: { findFirst: async () => null },
     session: { findUnique: async () => ({ endReason: session.endReason }) },
-    agentInstance: { count: async () => (opts.agentFailed ? 1 : 0) },
+    agentInstance: {
+      count: async ({ where }: any) =>
+        agents.filter((a) => a.status === where.status && (!where.stoppedAt || (a.stoppedAt && a.stoppedAt >= where.stoppedAt.gte && a.stoppedAt <= where.stoppedAt.lte))).length,
+    },
   };
-  return { db, runs, events, session };
+  return { db, runs, events, session, agents };
 }
 
 async function toConversation(service: SurveyRunsService, db: any) {
@@ -150,11 +155,30 @@ describe('survey runs: each way a conversation ends (#1186)', () => {
   });
 
   it('agent error: a failed agent counts even if the browser said otherwise', async () => {
-    const { db, runs } = fakeDb({ endReason: 'everyone_left', agentFailed: true });
+    const { db, runs, agents } = fakeDb({ endReason: 'everyone_left' });
+    const service = new SurveyRunsService(db, {} as any);
+    const token = await toConversation(service, db);
+    agents.push({ status: 'FAILED', stoppedAt: new Date() });
+    await service.endSession(token, 'left');
+    expect(runs[0]).toMatchObject({ sessionEnding: 'agent_error', serverEnding: 'agent_error' });
+  });
+
+  it('a failure from before the conversation (a retried spawn) does not count', async () => {
+    const { db, runs, agents } = fakeDb({ endReason: 'everyone_left' });
+    agents.push({ status: 'FAILED', stoppedAt: new Date(Date.now() - 3_600_000) });
     const service = new SurveyRunsService(db, {} as any);
     const token = await toConversation(service, db);
     await service.endSession(token, 'left');
-    expect(runs[0]).toMatchObject({ sessionEnding: 'agent_error', serverEnding: 'agent_error' });
+    expect(runs[0]).toMatchObject({ sessionEnding: 'left', serverEnding: 'everyone_left' });
+  });
+
+  it('a failure while another agent is still running for them does not count', async () => {
+    const { db, runs, agents } = fakeDb();
+    const service = new SurveyRunsService(db, {} as any);
+    const token = await toConversation(service, db);
+    agents.push({ status: 'FAILED', stoppedAt: new Date() }, { status: 'RUNNING', stoppedAt: null });
+    await service.endSession(token, 'left');
+    expect(runs[0]).toMatchObject({ sessionEnding: 'left', serverEnding: null });
   });
 
   it('completed: outcome completed, and no reason asked', async () => {

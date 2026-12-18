@@ -97,7 +97,7 @@ During the conversation the participant has an **End** button. After they confir
 
 If the conversation is interrupted (the connection drops, the tab is closed, the page reloads), the session page's setting **A participant who reconnects resumes the session** decides what happens:
 
-- **On** (the default): reopening the link takes them back into the same conversation. The survey page also offers **Continue without it**, which counts as *left*.
+- **On** (the default): reopening the link within 2 minutes takes them back into the same conversation. The survey page also offers **Continue without it**, which counts as *left*. After 2 minutes away, or once the session has closed, the conversation counts as *connection lost*, and reopening the link continues the survey from the page set for that ending (see [What's recorded](#whats-recorded-for-each-participant)).
 - **Off:** the conversation counts as *connection lost*, and the survey goes on to the page set for that ending.
 
 With a survey, the screens STELLA shows before a conversation without one are skipped: the survey's own pages do the consent and the welcome. The microphone check stays.
