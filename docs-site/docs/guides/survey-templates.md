@@ -106,6 +106,27 @@ STELLA checks every answer when the participant presses **Continue**, never befo
 
 Once someone has started a survey, the project's copy can't be replaced or removed, so their answers keep the survey they belong to. You can still edit it; every save is a new version, and each participant stays on the version they started.
 
+## What's recorded for each participant
+
+Each participant's record holds their answers, their session, and the following.
+
+- **Journey.** Every step, with its time: opened the link, consented (with the version of the consent text they saw), each page, Back, session started, session ended, finished. Time spent on a page is the gap to the next step.
+- **How the conversation ended.** One of *completed*, *time limit*, *connection lost*, *agent error* or *participant left*. Two sources are kept:
+  - what the participant's browser reported when they came back;
+  - what the server knew: the plan reached its end, the time limit fired, the agent failed, a researcher closed the session, or everyone left.
+
+  The server wins where it is certain: completed, time limit and agent error. Otherwise the participant's report stands. A participant who never comes back is recorded when the session closes, as *connection lost*. Opening their link later continues the survey from the page that ending leads to.
+- **Outcome**, when they finish:
+  - *completed*: the conversation completed or reached its time limit;
+  - *screened out*: a condition ended the survey before the conversation;
+  - *failed*: connection lost or agent error;
+  - *dropped out*: they ended the conversation themselves;
+  - *declined consent*.
+
+  A participant who stops partway has no outcome; their last step shows where.
+- **Reason for stopping.** Mark one question as *This asks why they stopped*. It must be a single choice, multiple choice or free text question on a page after the session. Its answer is kept as the participant's reason. **Add page → "Why did you stop?"** adds a ready-made page: one optional question with neutral reasons, shown only when the conversation didn't complete or reach its time limit.
+- **Only the answers on the path taken.** If a participant goes Back and changes an answer, so that a page they already answered no longer applies, that page's answers are dropped when they finish.
+
 ## Over MCP
 
 Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*` and `survey_images_upload`. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).

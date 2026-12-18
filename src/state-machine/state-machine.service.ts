@@ -2745,6 +2745,8 @@ export class StateMachineService {
           where: { id: sessionId },
           data: { status: 'CLOSING', closedAt: null },
         });
+        // The plan reached its end (#1186), unless something else ended it first.
+        await this.prisma.session.updateMany({ where: { id: sessionId, endReason: null }, data: { endReason: 'completed' } });
 
         return {
           transitioned: true,

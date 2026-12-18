@@ -88,7 +88,7 @@ function createPrismaMock() {
   return {
     // Service only touches prisma.sessionState in these tests.
     // session.update is hit when the conversation reaches its end (CLOSING).
-    prisma: { sessionState, session: { update: jest.fn(async () => ({})) } } as unknown as PrismaService,
+    prisma: { sessionState, session: { update: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 1 })) } } as unknown as PrismaService,
   };
 }
 

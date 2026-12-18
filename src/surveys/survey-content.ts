@@ -64,7 +64,16 @@ interface QuestionBase extends ComponentBase {
   question: string;
   help?: string;
   answer: AnswerRule;
+  /**
+   * This question asks why the participant stopped (#1186). Its answer is kept
+   * on the participant's record as their reason. At most one per survey, on a
+   * page after the session; single choice, multiple choice or free text.
+   */
+  stopReason?: boolean;
 }
+
+/** Question types that can be marked as the reason for stopping. */
+export const STOP_REASON_TYPES = ['single_choice', 'multiple_choice', 'free_text'] as const;
 
 export interface TextComponent extends ComponentBase {
   type: 'text';
@@ -349,6 +358,7 @@ export function validateSurveyContent(content: unknown): string[] {
   /** Answerable ids seen so far, in participant order, with their component. */
   const seen = new Map<string, SurveyComponent | 'row'>();
   let sessionPages = 0;
+  let stopReasons = 0;
 
   const claimId = (path: string, id: unknown): id is string => {
     if (!isStr(id) || !ID_RE.test(id)) {
@@ -398,6 +408,17 @@ export function validateSurveyContent(content: unknown): string[] {
         if (!claimId(`${cp}.id`, c.id)) return;
         if (c.condition !== undefined) validateCondition(c.condition, `${cp}.condition`, seen, err);
         validateComponent(c, cp, err);
+        if (c.stopReason !== undefined) {
+          if (!isBool(c.stopReason)) err(`${cp}.stopReason`, 'must be true or false');
+          else if (c.stopReason) {
+            stopReasons++;
+            if (!(STOP_REASON_TYPES as readonly string[]).includes(c.type as string)) {
+              err(`${cp}.stopReason`, 'only a single choice, multiple choice or free text question can be the reason for stopping');
+            } else if (sessionPages === 0) {
+              err(`${cp}.stopReason`, 'the reason for stopping is asked on a page after the session');
+            }
+          }
+        }
         if (QUESTION_TYPES.includes(c.type as ComponentType) || c.type === 'consent') {
           seen.set(c.id as string, c as unknown as SurveyComponent);
           if (c.type === 'matrix' && Array.isArray(c.rows)) {
@@ -409,6 +430,7 @@ export function validateSurveyContent(content: unknown): string[] {
   });
 
   if (sessionPages > 1) err('pages', 'a survey has at most one session page');
+  if (stopReasons > 1) err('pages', 'only one question can be the reason for stopping');
 
   // Session routes may only point at pages after the session page, or 'next'/'end'.
   const pages = content.pages as unknown[];

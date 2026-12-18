@@ -24,7 +24,7 @@ import { useToastStore } from '../../../store/toastStore'
 import { useAuthStore } from '../../../store/authStore'
 import { isSurveySaveConflict, type ProjectSurvey, type SurveyTemplate } from '../../../lib/api-types'
 import ConfirmDialog from '../../modals/ConfirmDialog'
-import { validateSurveyContent, type ComponentType, type PageKind, type SurveyComponent, type SurveyContent, type SurveyPage } from './surveyContent'
+import { STOP_REASON_TYPES, validateSurveyContent, type ComponentType, type PageKind, type SurveyComponent, type SurveyContent, type SurveyPage } from './surveyContent'
 import {
   COMPONENT_LABELS,
   conditionTargets,
@@ -33,6 +33,7 @@ import {
   paletteComponent,
   questionNumbers,
   withConsentVersion,
+  stopReasonPage,
 } from './builderUtils'
 import PageList from './PageList'
 import PageCanvas, { CANVAS_END, ComponentPalette, PALETTE_PREFIX } from './PageCanvas'
@@ -147,6 +148,19 @@ export default function SurveyEditorModal({ template, project, onClose, onSaved,
     updatePage(page.id, (p) => ({ ...p, components: p.components.map((c) => (c.id === value.id ? value : c)) }))
   }
 
+  /** Marks one question as the reason for stopping, and no other (#1186). */
+  const setStopReason = (id: string, on: boolean) => {
+    setContent((c) => ({
+      ...c,
+      pages: c.pages.map((p) => ({
+        ...p,
+        components: p.components.map((x) =>
+          'question' in x && (x.id === id || x.stopReason) ? { ...x, stopReason: x.id === id && on ? true : undefined } : x,
+        ),
+      })),
+    }))
+  }
+
   /** Puts the template's version of a component back (saved on Save). */
   const resetComponent = (id: string) => {
     const original = baseContent && findComponent(baseContent, id)
@@ -172,6 +186,24 @@ export default function SurveyEditorModal({ template, project, onClose, onSaved,
   const addPage = (kind: PageKind) => {
     const p = newPage(kind)
     setContent((c) => ({ ...c, pages: [...c.pages, p] }))
+    setPageId(p.id)
+    setComponentId(null)
+    setPanel('page')
+  }
+
+  /** The ready-made reason page, after the last page; any earlier reason question stops being one. */
+  const addStopReasonPage = () => {
+    const p = stopReasonPage()
+    setContent((c) => ({
+      ...c,
+      pages: [
+        ...c.pages.map((x) => ({
+          ...x,
+          components: x.components.map((k) => ('stopReason' in k && k.stopReason ? { ...k, stopReason: undefined } : k)),
+        })),
+        p,
+      ],
+    }))
     setPageId(p.id)
     setComponentId(null)
     setPanel('page')
@@ -350,6 +382,12 @@ export default function SurveyEditorModal({ template, project, onClose, onSaved,
         onChange={updateComponent}
         onDelete={() => deleteComponent(component.id)}
         readOnly={readOnly}
+        canBeStopReason={
+          (STOP_REASON_TYPES as readonly string[]).includes(component.type) &&
+          content.pages.findIndex((p) => p.kind === 'session') >= 0 &&
+          content.pages.findIndex((p) => p.id === page.id) > content.pages.findIndex((p) => p.kind === 'session')
+        }
+        onStopReason={(on) => setStopReason(component.id, on)}
       />
     )
   } else if (page) {
@@ -486,6 +524,7 @@ export default function SurveyEditorModal({ template, project, onClose, onSaved,
               }}
               onReorder={(pages) => setContent((c) => ({ ...c, pages }))}
               onAdd={addPage}
+              onAddStopReason={addStopReasonPage}
               onOpenSettings={() => setPanel('survey')}
               settingsSelected={panel === 'survey'}
               readOnly={readOnly}

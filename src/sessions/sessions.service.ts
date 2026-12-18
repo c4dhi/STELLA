@@ -573,6 +573,11 @@ export class SessionsService {
         data: { status: 'CLOSING' },
       });
     }
+    // Why it ended (#1186), unless the time limit or the plan's end said so first.
+    await this.prisma.session.updateMany({
+      where: { id, endReason: null },
+      data: { endReason: cause === 'manual' ? 'closed_by_researcher' : 'everyone_left' },
+    });
 
     this.logger.log(`Closing session ${id} - stopping all agents`);
 

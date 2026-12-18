@@ -157,6 +157,12 @@ model Session {
   maxSessionDurationSeconds Int? // null = no cap
   firstAgentMessageAt       DateTime? // anchor for the max-duration cap timer
 
+  // Why the server ended the session (#1186): completed (the plan reached its end),
+  // time_limit, closed_by_researcher or everyone_left. Set once, by whichever came
+  // first; null while the session runs. Survey runs compare it with what the
+  // participant's browser reported.
+  endReason String?
+
   @@index([projectId])
   @@index([status])
   @@index([createdAt])
@@ -1263,7 +1269,8 @@ model SurveyRun {
   sessionId       String?
   session         Session?        @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   status          SurveyRunStatus @default(IN_PROGRESS)
-  // completed | declined_consent; why a run ended, recorded in full by #1186.
+  // Set when the run finishes (#1186): completed | screened_out | failed |
+  // dropped_out | declined_consent. A run without it is still going, or was abandoned.
   outcome         String?
   currentPageId   String?
   // Page ids shown, in order, so Back returns to the page actually seen.
@@ -1272,8 +1279,18 @@ model SurveyRun {
   answers         Json            @default("{}")
   // The option/row order this participant saw, per shuffled component.
   shownOrders     Json            @default("{}")
-  // How the session ended, as reported when the participant came back.
+  // How the session ended (#1186): the server's own reason when it is certain
+  // (completed, time_limit, agent_error), else what the participant's browser
+  // reported. Both sources are kept below, so results can show disagreement.
   sessionEnding   String?
+  // What the participant's browser reported; null if they never came back.
+  reportedEnding  String?
+  // What the server knew when the session step ended: Session.endReason, or
+  // agent_error when the agent failed; null if the session was still running.
+  serverEnding    String?
+  // The answer to the question marked as the reason for stopping, as text.
+  stopReason      String?
+  events          SurveyRunEvent[]
   deviceType      String?
   startedAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
@@ -1281,4 +1298,20 @@ model SurveyRun {
 
   @@index([projectId])
   @@index([sessionId])
+}
+
+/// One step of a participant's journey through a survey, in order (#1186):
+/// opened, consented, declined_consent, page, back, session_started,
+/// session_ended, finished. The results view and export read these directly.
+model SurveyRunEvent {
+  id     String    @id @default(uuid())
+  runId  String
+  run    SurveyRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  type   String
+  pageId String?
+  at     DateTime  @default(now())
+  // Per type: consent version, session id, endings and duration, outcome.
+  data   Json?
+
+  @@index([runId, at])
 }

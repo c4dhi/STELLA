@@ -44,6 +44,42 @@ export function newPage(kind: PageKind): SurveyPage {
   return { id, title: 'New page', kind, components: [] }
 }
 
+/**
+ * A ready-made "Why did you stop?" page (#1186), shown when the conversation
+ * didn't complete or hit its time limit. One optional question, marked as the
+ * reason for stopping, with neutral reasons. They keep the order entered, so
+ * "Something else" stays last (shuffling would move it); the researcher can
+ * switch to shuffled, and edits the page like any other.
+ */
+export function stopReasonPage(): SurveyPage {
+  return {
+    id: newId('page'),
+    title: 'Why did you stop?',
+    kind: 'questions',
+    condition: {
+      match: 'all',
+      rules: [
+        { questionId: SESSION_ENDING_KEY, op: 'not_equals', value: 'completed' },
+        { questionId: SESSION_ENDING_KEY, op: 'not_equals', value: 'time_limit' },
+      ],
+    },
+    components: [
+      {
+        ...(newComponent('single_choice', newId('q')) as Extract<SurveyComponent, { type: 'single_choice' }>),
+        question: 'The conversation ended early. Could you tell us why? This is optional.',
+        options: [
+          { id: 'uncomfortable', label: "I didn't feel comfortable" },
+          { id: 'not_understood', label: "The assistant didn't understand me" },
+          { id: 'connection', label: 'The connection dropped' },
+          { id: 'other', label: 'Something else' },
+        ],
+        order: 'as_entered',
+        stopReason: true,
+      },
+    ],
+  }
+}
+
 export const COMPONENT_LABELS: Record<ComponentType, string> = {
   text: 'Text',
   image: 'Image',
