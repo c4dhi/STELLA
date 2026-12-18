@@ -12,6 +12,7 @@ import { CreateInvitationDto } from './dto/create-invitation.dto.js';
 import { AcceptInvitationDto } from './dto/accept-invitation.dto.js';
 import { Public } from '../common/decorators/public.decorator.js';
 import { SessionAccessGuard } from '../auth/guards/session-access.guard.js';
+import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 
 @Controller()
 export class InvitationsController {
@@ -30,8 +31,9 @@ export class InvitationsController {
   create(
     @Param('sessionId') sessionId: string,
     @Body() createInvitationDto: CreateInvitationDto,
+    @CurrentUser() user: { userId: string },
   ) {
-    return this.invitationsService.create(sessionId, createInvitationDto);
+    return this.invitationsService.create(sessionId, createInvitationDto, user?.userId);
   }
 
   /**

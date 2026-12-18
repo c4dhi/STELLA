@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { useNavigate } from 'react-router-dom'
 import {
   Mic,
   MicOff,
@@ -12,6 +13,7 @@ import {
   Loader2,
   HelpCircle,
   Clock,
+  PhoneOff,
 } from 'lucide-react'
 import { Room, RoomEvent, Track, RemoteTrack, RemoteTrackPublication, RemoteParticipant, LocalTrackPublication, DisconnectReason } from 'livekit-client'
 import TranscriptOverlay from '../face/TranscriptOverlay'
@@ -42,6 +44,7 @@ import { applyAgentAudioSilencing } from '../../lib/agentAudio'
 import { applyAgentReply } from './agentMessages'
 import { announceInteractionMode, createClientChannel, setInteractionModeAttribute, type InteractionMode } from '../../lib/clientChannel'
 import type { DeliveryStatus } from '../../lib/types'
+import type { SurveySessionEnding } from '../../lib/api-types'
 
 // Message type for participant chat - extends basic message with delivery tracking
 export type ParticipantMessageType = 'message' | 'participant_event'
@@ -82,6 +85,12 @@ interface SessionData {
 
 interface ParticipantSessionViewProps {
   sessionData: SessionData
+  /**
+   * The survey run around this conversation (#1185). When set, the end of
+   * the conversation reports how it ended and moves the participant on in
+   * the survey instead of showing the end screens.
+   */
+  surveyRunToken?: string
 }
 
 /** A single switch row inside the transcript-settings menu (#343). */
@@ -127,7 +136,8 @@ const SESSION_TIMEOUT_WARNING_SECONDS = 30
 // never stranded on "Time is up" forever. Comfortably beyond the 45s backstop.
 const SESSION_TIMEUP_OVERLAY_FALLBACK_MS = 90_000
 
-export default function ParticipantSessionView({ sessionData }: ParticipantSessionViewProps) {
+export default function ParticipantSessionView({ sessionData, surveyRunToken }: ParticipantSessionViewProps) {
+  const navigate = useNavigate()
   // The codes are the participant's name, prefixed `t-` at the time limit, `c-`
   // on a connection error and `f-` for any other problem (Help & Support).
   const completionCode = sessionData.showParticipantCodes ? sessionData.participantName : undefined
@@ -143,6 +153,8 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
   // session closed) rather than a real connection failure - its own screen,
   // not the generic "Connection Error" one (#1047).
   const [conversationEnded, setConversationEnded] = useState(false)
+  // True when an established connection was lost (not a failure to connect at all).
+  const connectionLostRef = useRef(false)
 
   // Audio state
   const [isMuted, setIsMuted] = useState(true)
@@ -927,6 +939,8 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
       setConversationEnded(true)
       return
     }
+    // LiveKit has already tried to reconnect by the time it reports this.
+    connectionLostRef.current = true
     setConnectionError('Disconnected from session')
   }, [sessionTimedOut])
 
@@ -1449,6 +1463,63 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
     }
   }, [clearFaceSleepPending])
 
+  // With a survey, the participant can end the conversation themselves (#1185).
+  const [endConfirmOpen, setEndConfirmOpen] = useState(false)
+  const [leftByParticipant, setLeftByParticipant] = useState(false)
+
+  // With a survey (#1185), how the conversation ended moves the participant
+  // on. The same moments that show the end screens without a survey, so the
+  // agent's last words keep their time: the completed screen waits for them.
+  const surveyEnding: SurveySessionEnding | null = !surveyRunToken
+    ? null
+    : leftByParticipant
+      ? 'left'
+      : showCompletedScreen
+      ? 'completed'
+      : sessionTimedOut && !sessionCompleted
+        ? 'time_limit'
+        : conversationEnded
+          ? 'completed'
+          : connectionError && connectionLostRef.current
+            ? 'connection_lost'
+            : null
+  const surveyEndSentRef = useRef(false)
+  useEffect(() => {
+    if (!surveyRunToken || !surveyEnding || surveyEndSentRef.current) return
+    surveyEndSentRef.current = true
+    sessionCompletedRef.current = true // no further end handling from the room
+    room?.disconnect()
+    const goOn = () => navigate(`/s/${surveyRunToken}`, { replace: true })
+    // A lost connection isn't reported here: the survey page offers to go
+    // back into the conversation when the survey allows it, and otherwise
+    // reports it as connection_lost.
+    if (surveyEnding === 'connection_lost') {
+      goOn()
+      return
+    }
+    apiClient.endSurveySession(surveyRunToken, surveyEnding).then(goOn, (err) => {
+      // Go on anyway: the survey page shows wherever the run now is.
+      console.error('[Participant] Could not report how the session ended:', err)
+      goOn()
+    })
+  }, [surveyRunToken, surveyEnding, room, navigate])
+
+  if (surveyRunToken && surveyEnding) {
+    return (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        className="fixed inset-0 flex items-center justify-center z-10"
+        role="status"
+      >
+        <div className="text-center">
+          <Loader2 className="w-8 h-8 animate-spin text-violet-400 mx-auto mb-4" />
+          <p className="text-white/50 text-sm">One moment…</p>
+        </div>
+      </motion.div>
+    )
+  }
+
   if (isConnecting) {
     return (
       <motion.div
@@ -1507,6 +1578,7 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
       {/* The Text face: the whole conversation in writing (#92) */}
       {textFace && (
         <TextFace
+          onEnd={surveyRunToken ? () => setEndConfirmOpen(true) : undefined}
           messages={messages}
           room={room}
           participantName={sessionData.participantName}
@@ -1555,6 +1627,49 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
                 Click anywhere to enable audio playback and visualizer animations
               </p>
             </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Confirm ending the conversation (#1185) */}
+      <AnimatePresence>
+        {endConfirmOpen && (
+          <motion.div
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="end-conversation-title"
+              className="w-full max-w-sm rounded-2xl bg-neutral-900 border border-white/10 p-6 text-center"
+            >
+              <h2 id="end-conversation-title" className="text-white text-lg font-medium mb-2">
+                End the conversation?
+              </h2>
+              <p className="text-white/60 text-sm mb-6">You can't come back to it afterwards.</p>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setEndConfirmOpen(false)}
+                  className="flex-1 py-2.5 rounded-lg border border-white/20 text-white text-sm hover:bg-white/10"
+                >
+                  Keep talking
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEndConfirmOpen(false)
+                    setLeftByParticipant(true)
+                  }}
+                  className="flex-1 py-2.5 rounded-lg bg-white text-neutral-900 text-sm font-medium hover:bg-neutral-100"
+                >
+                  End conversation
+                </button>
+              </div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1648,6 +1763,20 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
             whileTap={{ scale: 0.95 }}
           >
             <LayoutGrid className="w-5 h-5" />
+          </motion.button>
+        )}
+
+        {/* End the conversation: only inside a survey, which goes on after it (#1185) */}
+        {surveyRunToken && (
+          <motion.button
+            onClick={() => setEndConfirmOpen(true)}
+            className="p-3 rounded-full bg-red-500/20 backdrop-blur-sm border border-red-400/40 text-red-300 transition-all duration-300 hover:bg-red-500/30 hover:scale-110"
+            title="End conversation"
+            aria-label="End conversation"
+            whileHover={{ scale: 1.1 }}
+            whileTap={{ scale: 0.95 }}
+          >
+            <PhoneOff className="w-5 h-5" />
           </motion.button>
         )}
 

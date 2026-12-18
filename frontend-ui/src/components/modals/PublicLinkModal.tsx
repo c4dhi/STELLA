@@ -5,6 +5,7 @@ import { useThemeStore } from '../../store/themeStore'
 import { apiClient } from '../../services/ApiClient'
 import PublicLinkDisplay from '../shared/PublicLinkDisplay'
 import { WELCOME_MESSAGE_MAX_LENGTH } from '../shared/WelcomeMessageStep'
+import PublicLinkSurveySection from './PublicLinkSurveySection'
 
 interface PublicLinkModalProps {
   isOpen: boolean
@@ -40,6 +41,8 @@ export default function PublicLinkModal({
   const [isSavingMessage, setIsSavingMessage] = useState(false)
   const [messageError, setMessageError] = useState<string | null>(null)
   const messageChanged = messageDraft.trim() !== savedMessage.trim()
+  // With a survey (#1185) the welcome message isn't shown; the survey's first page is.
+  const [hasSurvey, setHasSurvey] = useState(false)
 
   const handleSaveMessage = async () => {
     setIsSavingMessage(true)
@@ -204,6 +207,9 @@ export default function PublicLinkModal({
               {/* Link display, QR code above it, same as the participant connection screen */}
               <PublicLinkDisplay value={publicLink} isDark={isDark} copied={copied} onCopy={handleCopyLink} />
 
+              {/* Survey around the session (#1185) */}
+              <PublicLinkSurveySection projectId={projectId} isDark={isDark} onSurveyChange={setHasSurvey} />
+
               {/* Welcome message */}
               <div className="mb-4">
                 <label
@@ -216,12 +222,15 @@ export default function PublicLinkModal({
                   id="public-link-welcome-message"
                   value={messageDraft}
                   onChange={(e) => setMessageDraft(e.target.value)}
-                  placeholder="A message every participant sees on screen before their session starts..."
+                  placeholder={hasSurvey
+                    ? "Not used while a survey is set: put it on the survey's first page."
+                    : 'A message every participant sees on screen before their session starts...'}
+                  disabled={hasSurvey}
                   rows={3}
                   maxLength={WELCOME_MESSAGE_MAX_LENGTH}
                   className={`
                     w-full px-4 py-3 rounded-xl text-base sm:text-sm font-light resize-none
-                    focus:outline-none transition-all duration-200
+                    focus:outline-none transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed
                     ${isDark
                       ? 'bg-zinc-700/50 border border-zinc-600 text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500'
                       : 'bg-neutral-50 border border-neutral-200 text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-400/60 focus:bg-white'
@@ -231,10 +240,10 @@ export default function PublicLinkModal({
                 <div className={`mt-1 flex items-center justify-between text-xs font-light ${isDark ? 'text-zinc-500' : 'text-neutral-500'}`}>
                   {messageError
                     ? <span role="alert" className={isDark ? 'text-red-400' : 'text-red-600'}>{messageError}</span>
-                    : <span>Applies to participants who join from now on.</span>}
+                    : <span>{hasSurvey ? 'Not used while a survey is set.' : 'Applies to participants who join from now on.'}</span>}
                   <div className="flex items-center gap-3">
                     <span>{messageDraft.length}/{WELCOME_MESSAGE_MAX_LENGTH}</span>
-                    {messageChanged && (
+                    {messageChanged && !hasSurvey && (
                       <button
                         onClick={handleSaveMessage}
                         disabled={isSavingMessage}

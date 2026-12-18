@@ -99,7 +99,8 @@ model Project {
   projectInvitations ProjectInvitation[]
   connectorShares    ConnectorProjectShare[] // Connectors members may bind in this project
   agentTypeShares    AgentTypeProjectShare[] // Custom agents members may deploy in this project
-  survey             ProjectSurvey? // The project's own copy of a survey template (#1184)
+  surveys            ProjectSurvey[] // The project's own survey copy, plus one per invitation that has a survey (#1184, #1185)
+  surveyRuns         SurveyRun[] // Participants going through a survey (#1185)
 
   @@index([publicToken])
   @@index([isPublic, publicEnabled])
@@ -130,6 +131,7 @@ model Session {
   agents       AgentInstance[]
   participants Participant[]
   invitations  Invitation[]
+  surveyRuns   SurveyRun[] // Survey participants whose conversation is this session (#1185)
   messages     Message[]
   events       RoomEvent[]
   state        SessionState? // State machine execution state
@@ -418,6 +420,12 @@ model Invitation {
   // Link to created participant (set when invitation is accepted)
   participantId String?      @unique
   participant   Participant? @relation(fields: [participantId], references: [id])
+
+  // The survey this participant goes through around the session (#1185):
+  // its own copy, so editing it never touches the template or other invites.
+  surveyId  String?
+  survey    ProjectSurvey? @relation(fields: [surveyId], references: [id], onDelete: SetNull)
+  surveyRun SurveyRun?
 
   @@index([sessionId])
   @@index([token])
@@ -1172,10 +1180,19 @@ model SurveyTemplateShare {
 // A project's own copy. Edits to the template never reach a running study;
 // the copy records which template version it started from so the builder can
 // show what changed and offer to pull a newer version on purpose.
+// Whose copy a ProjectSurvey is: the project's own (used by its public link),
+// or one invitation's, picked in the invite dialog (#1185).
+enum SurveyCopyScope {
+  PROJECT
+  INVITATION
+}
+
 model ProjectSurvey {
   id              String          @id @default(uuid())
-  projectId       String          @unique
+  projectId       String
   project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // One PROJECT copy per project, enforced in ProjectSurveysService.
+  scope           SurveyCopyScope @default(PROJECT)
   templateId      String?
   template        SurveyTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   templateVersion Int?
@@ -1187,7 +1204,13 @@ model ProjectSurvey {
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
-  versions ProjectSurveyVersion[]
+  versions    ProjectSurveyVersion[]
+  invitations Invitation[]
+  runs        SurveyRun[]
+
+  @@index([projectId, scope])
+  // Also a partial unique index on projectId WHERE scope = 'PROJECT' (raw SQL in
+  // migration 20261218150000_one_project_survey_copy): one project copy per project.
 }
 
 // Every saved version of a project's copy, kept so each participant's answers
@@ -1215,4 +1238,47 @@ model SurveyImage {
   createdAt   DateTime @default(now())
 
   @@index([ownerId])
+}
+
+enum SurveyRunStatus {
+  IN_PROGRESS // on a page before or after the session
+  IN_SESSION // the conversation is under way
+  FINISHED // reached the end, or the survey ended early (outcome says why)
+}
+
+// One participant going through a survey: their answers, where they are,
+// and the session they ran (#1185). Reached by one link, /s/:token, which also
+// resumes them on the step they were on.
+model SurveyRun {
+  id              String          @id @default(uuid())
+  token           String          @unique @default(uuid())
+  projectId       String
+  project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectSurveyId String
+  projectSurvey   ProjectSurvey   @relation(fields: [projectSurveyId], references: [id], onDelete: Cascade)
+  // The ProjectSurveyVersion this participant sees, fixed when they start.
+  surveyVersion   Int
+  invitationId    String?         @unique
+  invitation      Invitation?     @relation(fields: [invitationId], references: [id], onDelete: SetNull)
+  sessionId       String?
+  session         Session?        @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  status          SurveyRunStatus @default(IN_PROGRESS)
+  // completed | declined_consent; why a run ended, recorded in full by #1186.
+  outcome         String?
+  currentPageId   String?
+  // Page ids shown, in order, so Back returns to the page actually seen.
+  history         Json            @default("[]")
+  // Answers keyed by component id (matrix rows by componentId.rowId).
+  answers         Json            @default("{}")
+  // The option/row order this participant saw, per shuffled component.
+  shownOrders     Json            @default("{}")
+  // How the session ended, as reported when the participant came back.
+  sessionEnding   String?
+  deviceType      String?
+  startedAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  finishedAt      DateTime?
+
+  @@index([projectId])
+  @@index([sessionId])
 }

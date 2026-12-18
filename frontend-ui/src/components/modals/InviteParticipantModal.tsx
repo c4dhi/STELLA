@@ -1,10 +1,10 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Check, Copy, Link2 } from 'lucide-react'
 import { useThemeStore } from '../../store/themeStore'
 import { apiClient } from '../../services/ApiClient'
-import type { CreateInvitationDto, CreateInvitationResponse } from '../../lib/api-types'
+import type { CreateInvitationDto, CreateInvitationResponse, SurveyTemplate } from '../../lib/api-types'
 import type { VisualizerType } from '../face/types'
 import { VisualizerSelectionStep, ExpirationSelectionStep, INVITATION_EXPIRATION_OPTIONS, SessionDurationSelectionStep } from '../shared'
 import { choiceCardClass, SelectedBadge } from '../shared/wizardChoice'
@@ -94,6 +94,25 @@ export default function InviteParticipantModal({
   const [visualizerLocked, setVisualizerLocked] = useState(false)
   const [expiresInHours, setExpiresInHours] = useState<number | undefined>(undefined)
   const [maxSessionDurationSeconds, setMaxSessionDurationSeconds] = useState<number | null>(null)
+  // A survey around the session (#1185): one of my usable templates, or none.
+  const [surveyTemplateId, setSurveyTemplateId] = useState('')
+  const [surveyTemplates, setSurveyTemplates] = useState<SurveyTemplate[]>([])
+
+  useEffect(() => {
+    if (!isOpen) return
+    let cancelled = false
+    apiClient
+      .listSurveyTemplates()
+      .then((list) => {
+        if (!cancelled) setSurveyTemplates(list.filter((t) => ['owner', 'edit', 'use'].includes(t.myRole)))
+      })
+      .catch(() => {
+        // No templates to offer; the invitation works without a survey.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen])
 
   // Result state
   const [result, setResult] = useState<CreateInvitationResponse | null>(null)
@@ -107,6 +126,7 @@ export default function InviteParticipantModal({
     setVisualizerLocked(false)
     setExpiresInHours(undefined)
     setMaxSessionDurationSeconds(null)
+    setSurveyTemplateId('')
     setResult(null)
     setError(null)
     setCopied(false)
@@ -122,7 +142,8 @@ export default function InviteParticipantModal({
     visualizerLocked,
     hasExpiresInHours: expiresInHours !== undefined,
     hasMaxSessionDuration: maxSessionDurationSeconds !== null,
-  }), [step, result, invitationType, participantName, customMessage, visualizerType, visualizerLocked, expiresInHours, maxSessionDurationSeconds])
+    hasSurvey: surveyTemplateId !== '',
+  }), [step, result, invitationType, participantName, customMessage, visualizerType, visualizerLocked, expiresInHours, maxSessionDurationSeconds, surveyTemplateId])
 
   const performClose = () => {
     resetForm()
@@ -168,11 +189,13 @@ export default function InviteParticipantModal({
 
       const dto: CreateInvitationDto = {
         participantName: participantName.trim() || undefined,
-        customMessage: customMessage.trim() || undefined,
+        // A survey's own pages greet the participant (#1185).
+        customMessage: surveyTemplateId ? undefined : customMessage.trim() || undefined,
         visualizerType: visualizerType || undefined,
         visualizerLocked,
         expiresInHours,
         maxSessionDurationSeconds: maxSessionDurationSeconds ?? undefined,
+        surveyTemplateId: surveyTemplateId || undefined,
       }
 
       const response = await apiClient.createInvitation(sessionId, dto)
@@ -441,6 +464,42 @@ export default function InviteParticipantModal({
                     </div>
                   </div>
 
+                  {surveyTemplates.length > 0 && (
+                    <div className="mb-4">
+                      <label
+                        htmlFor="invite-survey"
+                        className={`block text-xs font-light tracking-wider uppercase mb-2 ${isDark ? 'text-zinc-400' : 'text-neutral-600'}`}
+                      >
+                        Survey <span className={isDark ? 'text-zinc-500' : 'text-neutral-400'}>(Optional)</span>
+                      </label>
+                      <select
+                        id="invite-survey"
+                        value={surveyTemplateId}
+                        onChange={(e) => setSurveyTemplateId(e.target.value)}
+                        className={`
+                          w-full px-4 py-3 rounded-xl text-sm font-light
+                          focus:outline-none transition-all duration-200
+                          ${isDark
+                            ? 'bg-zinc-800 border border-zinc-700 text-zinc-100 focus:border-zinc-600'
+                            : 'bg-neutral-50/50 border border-neutral-200/60 text-neutral-900 focus:border-neutral-400/60 focus:bg-white'
+                          }
+                        `}
+                      >
+                        <option value="">No survey · session only, as today</option>
+                        {surveyTemplates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}{t.myRole === 'owner' ? ' · yours' : ` · ${t.owner.name || t.owner.email} · can ${t.myRole}`}
+                          </option>
+                        ))}
+                      </select>
+                      {surveyTemplateId && (
+                        <p className={`mt-2 text-xs font-light ${isDark ? 'text-zinc-500' : 'text-neutral-500'}`}>
+                          Uses the template as it is now; later edits to it don&apos;t reach this invitation. The participant goes through the survey before and after the conversation.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   <div>
                     <label
                       htmlFor="custom-message"
@@ -452,7 +511,10 @@ export default function InviteParticipantModal({
                       id="custom-message"
                       value={customMessage}
                       onChange={(e) => setCustomMessage(e.target.value)}
-                      placeholder="Add a personal message that will be shown to the participant when they join..."
+                      placeholder={surveyTemplateId
+                        ? "Not used while a survey is set: put it on the survey's first page."
+                        : 'Add a personal message that will be shown to the participant when they join...'}
+                      disabled={!!surveyTemplateId}
                       rows={4}
                       maxLength={500}
                       className={`

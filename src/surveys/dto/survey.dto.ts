@@ -89,3 +89,19 @@ export class SaveCopyAsTemplateDto {
   @MaxLength(255)
   name: string;
 }
+
+export class SubmitSurveyPageDto {
+  /** Answers keyed by component id (matrix rows by componentId.rowId). */
+  @IsObject()
+  answers: Record<string, unknown>;
+
+  /** True on the second Continue after a reminder. */
+  @IsOptional()
+  @IsIn([true, false])
+  acknowledged?: boolean;
+}
+
+export class EndSurveySessionDto {
+  @IsIn(['completed', 'time_limit', 'connection_lost', 'agent_error', 'left'])
+  ending: 'completed' | 'time_limit' | 'connection_lost' | 'agent_error' | 'left';
+}

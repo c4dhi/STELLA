@@ -21,6 +21,7 @@ function setup(session: SessionRow) {
       findUnique: jest.fn(async () => session),
       update: jest.fn(async () => ({})),
     },
+    surveyRun: { findFirst: jest.fn(async () => null) },
     invitation: {
       findFirst: jest.fn(async () => null),
       create: jest.fn(async ({ data }: any) => ({
@@ -156,7 +157,7 @@ describe('InvitationsService — who starts the conversation (#277)', () => {
       }),
     };
     const encryption: any = { decrypt: jest.fn((cipher: string) => JSON.parse(cipher)) };
-    const service = new InvitationsService(prisma, {} as any, {} as any, {} as any, {} as any, envVarTemplates, encryption);
+    const service = new InvitationsService(prisma, {} as any, {} as any, {} as any, {} as any, envVarTemplates, encryption, {} as any);
     return {
       envVarTemplates,
       startsFor: (id: string) => (service as any).conversationStartsFor(id) as Promise<string>,

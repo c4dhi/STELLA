@@ -15,6 +15,8 @@ export class PublicProjectInfoDto {
   maxSessionDurationSeconds?: number;
   isExpired: boolean;
   isEnabled: boolean;
+  /** The link starts with a survey (#1185): POST /p/:publicToken/survey, then /s/:token. */
+  hasSurvey: boolean;
 }
 
 /**

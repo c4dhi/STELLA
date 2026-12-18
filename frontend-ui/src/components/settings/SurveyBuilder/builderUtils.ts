@@ -6,6 +6,7 @@
 import {
   newComponent,
   QUESTION_TYPES,
+  SESSION_ENDING_KEY,
   SESSION_ENDINGS,
   type ComponentType,
   type ConditionOp,
@@ -71,6 +72,23 @@ export const ENDING_LABELS: Record<SessionEnding, string> = {
 
 export const ENDINGS = SESSION_ENDINGS
 
+/** Short labels for "How the session ended" in a condition (#1185). */
+export const CONDITION_ENDING_LABELS: Record<SessionEnding, string> = {
+  completed: 'Completed',
+  time_limit: 'Time limit',
+  connection_lost: 'Connection lost',
+  agent_error: 'Agent error',
+  left: 'Left',
+}
+
+/** The condition target for how the session ended; offered only after the session page. */
+export const SESSION_ENDING_TARGET: ConditionTarget = {
+  id: SESSION_ENDING_KEY,
+  label: 'How the session ended',
+  kind: 'session_ending',
+  choices: SESSION_ENDINGS.map((e) => ({ value: e, label: CONDITION_ENDING_LABELS[e] })),
+}
+
 export function isQuestion(c: SurveyComponent): boolean {
   return QUESTION_TYPES.includes(c.type)
 }
@@ -88,7 +106,7 @@ export interface ConditionTarget {
   /** The id used in a rule: component id, or `questionId.rowId` for a matrix row. */
   id: string
   label: string
-  kind: 'single_choice' | 'multiple_choice' | 'matrix_row' | 'free_text' | 'number' | 'slider' | 'consent'
+  kind: 'single_choice' | 'multiple_choice' | 'matrix_row' | 'free_text' | 'number' | 'slider' | 'consent' | 'session_ending'
   /** Choices for equals/includes; for a matrix row, the point index as value. */
   choices?: { value: string | number; label: string }[]
 }
@@ -158,6 +176,8 @@ export function conditionTargets(
   for (const p of content.pages) {
     if (p.kind !== 'questions') {
       if (p.id === pageId) break
+      // Pages and components after the session page may depend on how it ended.
+      if (p.kind === 'session') out.push(SESSION_ENDING_TARGET)
       continue
     }
     for (const c of p.components) {
@@ -191,6 +211,8 @@ export function opsFor(kind: ConditionTarget['kind']): ConditionOp[] {
       return ['includes', 'not_includes', 'answered', 'not_answered']
     case 'consent':
       return ['equals', 'answered', 'not_answered']
+    case 'session_ending':
+      return ['equals', 'not_equals']
     case 'matrix_row':
     case 'number':
     case 'slider':

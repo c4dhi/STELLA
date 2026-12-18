@@ -8,6 +8,8 @@ export function isInviteParticipantModalDirty(state: {
   visualizerLocked: boolean
   hasExpiresInHours: boolean
   hasMaxSessionDuration: boolean
+  /** A survey template is picked (#1185). */
+  hasSurvey?: boolean
 }): boolean {
   if (state.hasResult) return false
   return (
@@ -18,6 +20,7 @@ export function isInviteParticipantModalDirty(state: {
     state.hasVisualizerType ||
     state.visualizerLocked ||
     state.hasExpiresInHours ||
-    state.hasMaxSessionDuration
+    state.hasMaxSessionDuration ||
+    !!state.hasSurvey
   )
 }

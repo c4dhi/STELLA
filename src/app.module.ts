@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { SurveysModule } from './surveys/surveys.module.js';
+import { SurveyRunsModule } from './surveys/survey-runs.module.js';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { AppController } from './app.controller.js';
@@ -85,6 +86,7 @@ const envFilePath = process.env.NODE_ENV === 'production' ? '.env.production' : 
     ConnectorsModule,
     SecretRequestsModule,
     SurveysModule,
+    SurveyRunsModule,
   ],
   controllers: [AppController],
   providers: [

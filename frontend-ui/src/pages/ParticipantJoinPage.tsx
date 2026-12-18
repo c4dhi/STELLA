@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useParams } from 'react-router-dom';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertCircle, Loader2, Clock, RefreshCw, MessageSquareText, ArrowRight } from 'lucide-react';
 import { apiClient } from '../services/ApiClient';
@@ -53,6 +53,7 @@ interface SessionData {
 
 export default function ParticipantJoinPage() {
   const { token } = useParams<{ token: string }>();
+  const navigate = useNavigate();
 
   // State machine
   const [pageState, setPageState] = useState<PageState>('LOADING');
@@ -63,6 +64,15 @@ export default function ParticipantJoinPage() {
 
   // Session data (after accepting invitation)
   const [sessionData, setSessionData] = useState<SessionData | null>(null);
+
+  // The survey run around this conversation (#1185); when set, the end of
+  // the conversation moves the participant on in the survey.
+  const [surveyRunToken, setSurveyRunToken] = useState<string | null>(null);
+  // With a survey (#1185): the run token for callbacks made before a re-render,
+  // and whether to go straight on to the microphone check and joining.
+  const surveyRunRef = useRef<string | null>(null);
+  const [autoProceed, setAutoProceed] = useState(false);
+  const autoProceededRef = useRef(false);
 
   // Load invitation details
   useEffect(() => {
@@ -75,15 +85,32 @@ export default function ParticipantJoinPage() {
     const loadInvitation = async () => {
       try {
         const data = await apiClient.getPublicInvitation(token);
+
+        // A survey around the session (#1185): the conversation is joined only
+        // while it is the survey's current step; otherwise the survey goes on.
+        if (data.hasSurvey && data.surveyStep !== 'IN_SESSION') {
+          const run = data.surveyRunToken
+            ? { token: data.surveyRunToken }
+            : await apiClient.surveyRunForInvitation(token);
+          navigate(`/s/${run.token}`, { replace: true });
+          return;
+        }
+        setSurveyRunToken(data.hasSurvey ? data.surveyRunToken ?? null : null);
+        surveyRunRef.current = data.hasSurvey ? data.surveyRunToken ?? null : null;
         setInvitation(data);
 
         // Handle based on status
-        if (data.status === 'PENDING') {
+        if (data.status === 'PENDING' && data.hasSurvey) {
+          // Coming from the survey (#1185): its own pages did the consent and
+          // the instructions, and its session page the welcome, so straight on.
+          setAutoProceed(true);
+        } else if (data.status === 'PENDING') {
           // New invitation - show terms modal
           setPageState('TERMS_MODAL');
         } else if (data.status === 'ACCEPTED') {
-          // Already accepted - check if we can rejoin
-          if (data.participant?.isActive) {
+          // Already accepted - check if we can rejoin. With a survey, ask
+          // right away: the survey may not allow going back in at all (#1185).
+          if (data.participant?.isActive && !data.hasSurvey) {
             // Someone is currently using this session - wait
             setPageState('WAITING');
           } else {
@@ -116,7 +143,7 @@ export default function ParticipantJoinPage() {
     };
 
     loadInvitation();
-  }, [token]);
+  }, [token, navigate]);
 
   // Auto-poll when in WAITING state to check if participant becomes inactive
   useEffect(() => {
@@ -163,6 +190,9 @@ export default function ParticipantJoinPage() {
             // If rejoin fails because someone else joined, stay in waiting
             if (rejoinErr.message?.includes('currently in use')) {
               // Stay in WAITING state, poll will retry
+            } else if (surveyRunRef.current && rejoinErr.statusCode === 409) {
+              // The survey doesn't let the participant back in: it moves on (#1185).
+              navigate(`/s/${surveyRunRef.current}`, { replace: true });
             } else {
               console.error('Failed to auto-rejoin:', rejoinErr);
             }
@@ -182,7 +212,7 @@ export default function ParticipantJoinPage() {
     const intervalId = setInterval(checkAndRejoin, POLL_INTERVAL);
 
     return () => clearInterval(intervalId);
-  }, [pageState, token]);
+  }, [pageState, token, navigate]);
 
   // Accept invitation and join session
   const handleAcceptInvitation = useCallback(async () => {
@@ -222,7 +252,9 @@ export default function ParticipantJoinPage() {
     // asked for. If the participant may switch faces, the session asks for the
     // devices when they switch to a voice face.
     if (invitation && isTextFace(invitation.visualizerType)) {
-      setPageState('TEXT_READY');
+      // From a survey, its session page was the "ready" screen (#1185).
+      if (surveyRunRef.current || invitation.hasSurvey) await handleAcceptInvitation();
+      else setPageState('TEXT_READY');
       return;
     }
 
@@ -236,6 +268,12 @@ export default function ParticipantJoinPage() {
       setPageState('PERMISSIONS_CHECK');
     }
   }, [handleAcceptInvitation, invitation]);
+
+  useEffect(() => {
+    if (!autoProceed || !invitation || autoProceededRef.current) return;
+    autoProceededRef.current = true;
+    void checkAndProceed();
+  }, [autoProceed, invitation, checkAndProceed]);
 
   // Handle terms acceptance
   const handleTermsAccepted = useCallback(() => {
@@ -287,12 +325,16 @@ export default function ParticipantJoinPage() {
       // If participant is active, show waiting screen
       if (err.message?.includes('currently in use')) {
         setPageState('WAITING');
+      } else if (surveyRunRef.current && err.statusCode === 409) {
+        // The survey doesn't let the participant back into this conversation:
+        // the survey page moves them on (#1185).
+        navigate(`/s/${surveyRunRef.current}`, { replace: true });
       } else {
         setError(err.message || 'Failed to rejoin session');
         setPageState('ERROR');
       }
     }
-  }, [token]);
+  }, [token, navigate]);
 
   // Retry joining (for waiting screen)
   const handleRetryJoin = useCallback(() => {
@@ -474,7 +516,11 @@ export default function ParticipantJoinPage() {
 
       {/* SESSION_VIEW State */}
       {pageState === 'SESSION_VIEW' && sessionData && (
-        <ParticipantSessionView key="session" sessionData={sessionData} />
+        <ParticipantSessionView
+          key="session"
+          sessionData={sessionData}
+          surveyRunToken={surveyRunToken ?? undefined}
+        />
       )}
     </AnimatePresence>
   );

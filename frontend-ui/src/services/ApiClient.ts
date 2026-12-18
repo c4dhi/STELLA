@@ -50,6 +50,9 @@ import type { AgentShares,
   SurveyImageUpload,
   ProjectSurvey,
   PulledProjectSurvey,
+  SurveyRunView,
+  SurveySubmitResult,
+  SurveySessionEnding,
   CreatePlanTemplateDto,
   UpdatePlanTemplateDto,
   Persona,
@@ -1441,6 +1444,67 @@ class SessionManagementClient {
       throw errorData
     }
     return response.json()
+  }
+
+  // ============================================================================
+  // Survey runs: the participant side (#1185). No login; the run token in the
+  // link is the participant's credential. No organizer token is sent and a
+  // 401 never redirects to the login page.
+  // ============================================================================
+
+  private async participantRequest<T>(path: string, method: 'GET' | 'POST' = 'GET', body?: unknown): Promise<T> {
+    const response = await fetch(`${this.getBaseUrl()}${path}`, {
+      method,
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+    if (!response.ok) {
+      let errorData: unknown
+      try {
+        errorData = await response.json()
+      } catch {
+        errorData = { statusCode: response.status, message: response.statusText }
+      }
+      throw errorData
+    }
+    return response.json()
+  }
+
+  /** Starts a new survey run for a public link whose project has a survey. */
+  async startPublicSurveyRun(publicToken: string): Promise<{ token: string }> {
+    return this.participantRequest(`/p/${encodeURIComponent(publicToken)}/survey`, 'POST', {})
+  }
+
+  /** The invited participant's survey run; the same run every time. */
+  async surveyRunForInvitation(invitationToken: string): Promise<{ token: string }> {
+    return this.participantRequest(`/join/${encodeURIComponent(invitationToken)}/survey`, 'POST', {})
+  }
+
+  async getSurveyRun(token: string): Promise<SurveyRunView> {
+    return this.participantRequest(`/s/${encodeURIComponent(token)}`)
+  }
+
+  async submitSurveyPage(
+    token: string,
+    pageId: string,
+    answers: Record<string, unknown>,
+    acknowledged?: boolean,
+  ): Promise<SurveySubmitResult> {
+    const body: { answers: Record<string, unknown>; acknowledged?: boolean } = { answers }
+    if (acknowledged) body.acknowledged = true
+    return this.participantRequest(`/s/${encodeURIComponent(token)}/pages/${encodeURIComponent(pageId)}`, 'POST', body)
+  }
+
+  async surveyRunBack(token: string): Promise<SurveyRunView> {
+    return this.participantRequest(`/s/${encodeURIComponent(token)}/back`, 'POST', {})
+  }
+
+  async startSurveySession(token: string): Promise<SurveyRunView> {
+    return this.participantRequest(`/s/${encodeURIComponent(token)}/session/start`, 'POST', {})
+  }
+
+  async endSurveySession(token: string, ending: SurveySessionEnding): Promise<SurveyRunView> {
+    return this.participantRequest(`/s/${encodeURIComponent(token)}/session/end`, 'POST', { ending })
   }
 
   /** The public URL of a survey image. */

@@ -30,4 +30,13 @@ export class CreateInvitationDto {
   @Min(60)
   @Max(7200)
   maxSessionDurationSeconds?: number;
+
+  /**
+   * A survey template the participant goes through around the session (#1185).
+   * The invitation gets a fixed copy of the template's current version, so
+   * later template edits never reach a participant already invited.
+   */
+  @IsOptional()
+  @IsString()
+  surveyTemplateId?: string;
 }

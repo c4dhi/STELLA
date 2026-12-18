@@ -19,8 +19,8 @@ export class ProjectSurveysService {
   ) {}
 
   private async present(projectId: string) {
-    const s = await this.prisma.projectSurvey.findUnique({
-      where: { projectId },
+    const s = await this.prisma.projectSurvey.findFirst({
+      where: { projectId, scope: 'PROJECT' },
       include: { template: { select: { id: true, name: true, version: true } } },
     });
     if (!s) return null;
@@ -42,8 +42,9 @@ export class ProjectSurveysService {
   async useTemplate(projectId: string, userId: string, templateId: string) {
     const { template } = await this.templates.load(templateId, userId, 'use');
     const content = template.content as Prisma.InputJsonValue;
+    await this.assertNoRuns(projectId, 'replace');
     await this.prisma.$transaction(async (tx) => {
-      await tx.projectSurvey.deleteMany({ where: { projectId } });
+      await tx.projectSurvey.deleteMany({ where: { projectId, scope: 'PROJECT' } });
       await tx.projectSurvey.create({
         data: {
           projectId,
@@ -59,7 +60,7 @@ export class ProjectSurveysService {
   }
 
   private async require(projectId: string) {
-    const s = await this.prisma.projectSurvey.findUnique({ where: { projectId } });
+    const s = await this.prisma.projectSurvey.findFirst({ where: { projectId, scope: 'PROJECT' } });
     if (!s) throw new NotFoundException('This project has no survey');
     return s;
   }
@@ -114,8 +115,46 @@ export class ProjectSurveysService {
     return this.templates.create(userId, { name, content: s.content as Record<string, unknown> });
   }
 
+  /**
+   * A survey participants have started can't be replaced or removed: their
+   * runs and the versions they saw would go with it. Edit the copy instead;
+   * every save is kept as a version.
+   */
+  private async assertNoRuns(projectId: string, what: 'replace' | 'remove') {
+    const runs = await this.prisma.surveyRun.count({
+      where: { projectSurvey: { projectId, scope: 'PROJECT' } },
+    });
+    if (runs > 0) {
+      throw new ConflictException(
+        `${runs} participant${runs === 1 ? ' has' : 's have'} started this survey, so it can't be ${what === 'replace' ? 'replaced' : 'removed'}. Edit it instead; every save is kept as a version.`,
+      );
+    }
+  }
+
+  /**
+   * Copies a template for one invitation (#1185). The copy belongs to the
+   * project but only that invitation uses it, and nothing edits it: it is
+   * the template version as it was when the participant was invited.
+   */
+  async copyForInvitation(projectId: string, userId: string, templateId: string) {
+    const { template } = await this.templates.load(templateId, userId, 'use');
+    const content = template.content as Prisma.InputJsonValue;
+    return this.prisma.projectSurvey.create({
+      data: {
+        projectId,
+        scope: 'INVITATION',
+        templateId,
+        templateVersion: template.version,
+        baseContent: content,
+        content,
+        versions: { create: { version: 1, content } },
+      },
+    });
+  }
+
   async remove(projectId: string) {
-    await this.prisma.projectSurvey.deleteMany({ where: { projectId } });
+    await this.assertNoRuns(projectId, 'remove');
+    await this.prisma.projectSurvey.deleteMany({ where: { projectId, scope: 'PROJECT' } });
     return { message: 'Survey removed from this project' };
   }
 }

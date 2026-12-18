@@ -790,6 +790,7 @@ Create the join link for an active session. A session has at most one open invit
 | `visualizerLocked` | boolean, *optional* | |
 | `expiresInHours` | number 1–8760, *optional* | |
 | `maxSessionDurationSeconds` | number 60–7200, *optional* | Caps the conversation, counted from the agent's first message |
+| `surveyTemplateId` | id, *optional* | A survey template from `survey_templates_list`. The invitation gets a fixed copy of the template as it is now, and the link opens the survey; the conversation is its session page (#1185) |
 
 **Returns:** the invitation, as `session_invitations_list` shows each one, including its `joinUrl`.
 

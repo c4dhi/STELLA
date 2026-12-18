@@ -45,6 +45,7 @@ export class SessionsTools implements McpToolProvider {
       visualizerType: invitation.visualizerType,
       visualizerLocked: invitation.visualizerLocked,
       maxSessionDurationSeconds: invitation.maxSessionDurationSeconds,
+      hasSurvey: !!invitation.surveyId,
       createdAt: invitation.createdAt,
       expiresAt: invitation.expiresAt,
       acceptedAt: invitation.acceptedAt,
@@ -225,7 +226,9 @@ export class SessionsTools implements McpToolProvider {
         description:
           'Create the link a participant opens to join an active session, without an account. A session has at ' +
           'most one open invitation: revoke it first to make a new one. maxSessionDurationSeconds (60 to 7200) ' +
-          'caps the conversation from the first agent message.',
+          'caps the conversation from the first agent message. surveyTemplateId (one of yours, or shared ' +
+          'with you to use or edit) puts a study survey around the conversation: the invitation gets a fixed ' +
+          'copy of the template as it is now, and the link opens the survey; the conversation is its session page.',
         scope: 'mcp:write',
         input: {
           sessionId,
@@ -241,6 +244,7 @@ export class SessionsTools implements McpToolProvider {
           visualizerLocked: z.boolean().optional(),
           expiresInHours: z.number().min(1).max(8760).optional(),
           maxSessionDurationSeconds: z.number().min(60).max(7200).optional(),
+          surveyTemplateId: z.string().optional().describe('A survey template, from survey_templates_list'),
         },
         annotations: CREATES,
         handler: async ({ sessionId, ...fields }, ctx) => {
@@ -248,6 +252,7 @@ export class SessionsTools implements McpToolProvider {
           const { invitation } = await this.invitations.create(
             sessionId,
             await ctx.validate(CreateInvitationDto, fields),
+            ctx.auth.user.userId,
           );
           return this.invitationSummary(invitation);
         },
