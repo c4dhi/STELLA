@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   NotFoundException,
   BadRequestException,
@@ -20,6 +21,7 @@ import {
 import { EnvVarTemplatesService } from '../env-var-templates/env-var-templates.service.js';
 import { EncryptionService } from '../env-var-templates/encryption.service.js';
 import { interactionModeAttributes } from '../livekit/interaction-mode-attribute.js';
+import { ProjectSurveysService } from '../surveys/project-surveys.service.js';
 
 @Injectable()
 export class InvitationsService {
@@ -33,12 +35,33 @@ export class InvitationsService {
     private eventEmitter: EventEmitter2,
     private envVarTemplates: EnvVarTemplatesService,
     private encryption: EncryptionService,
+    private projectSurveys: ProjectSurveysService,
   ) {}
 
   /**
    * Create a new invitation for a session
    */
-  async create(sessionId: string, dto: CreateInvitationDto) {
+  /**
+   * With dto.surveyTemplateId (#1185), the caller's template is checked and
+   * copied first, so a link never goes out without its survey; the copy is
+   * removed again if the invitation can't be made. userId is the caller,
+   * needed to check they may use the template.
+   */
+  async create(sessionId: string, dto: CreateInvitationDto, userId?: string) {
+    if (!dto.surveyTemplateId) return this.createInvitation(sessionId, dto, null);
+    if (!userId) throw new BadRequestException('A survey template needs a signed-in organizer');
+    const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { projectId: true } });
+    if (!session) throw new NotFoundException(`Session with ID ${sessionId} not found`);
+    const copy = await this.projectSurveys.copyForInvitation(session.projectId, userId, dto.surveyTemplateId);
+    try {
+      return await this.createInvitation(sessionId, dto, copy.id);
+    } catch (e) {
+      await this.prisma.projectSurvey.delete({ where: { id: copy.id } }).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  private async createInvitation(sessionId: string, dto: CreateInvitationDto, surveyId: string | null) {
     // Verify session exists and is active
     const session = await this.prisma.session.findUnique({
       where: { id: sessionId },
@@ -89,6 +112,7 @@ export class InvitationsService {
         visualizerLocked: dto.visualizerLocked ?? false,
         maxSessionDurationSeconds: dto.maxSessionDurationSeconds ?? null,
         expiresAt,
+        surveyId,
       },
     });
 
@@ -126,6 +150,34 @@ export class InvitationsService {
       invitation,
       joinUrl: this.joinUrl(invitation.token),
     };
+  }
+
+  /**
+   * The survey run around this invitation's conversation, if any (#1185):
+   * an invited participant's run, or a public-link participant's run whose
+   * session this is.
+   */
+  private surveyRunFor(invitation: { id: string; sessionId: string }) {
+    return this.prisma.surveyRun.findFirst({
+      where: { OR: [{ invitationId: invitation.id }, { sessionId: invitation.sessionId }] },
+      select: { token: true, status: true },
+    });
+  }
+
+  /**
+   * With a survey, the conversation can only be joined while it is the
+   * survey's current step: not before the pages before it, and not again
+   * after it ended, so the conversation can't be redone after the fact.
+   */
+  private async assertSurveyAtSession(invitation: { id: string; sessionId: string; surveyId: string | null }) {
+    const run = await this.surveyRunFor(invitation);
+    if (!run && !invitation.surveyId) return;
+    if (run?.status === 'IN_SESSION') return;
+    throw new ConflictException(
+      !run || run.status === 'IN_PROGRESS'
+        ? 'This conversation is a step of a survey. Continue the survey to reach it.'
+        : 'This survey has finished.',
+    );
   }
 
   /** The link a participant opens to join, on the public frontend. */
@@ -302,8 +354,16 @@ export class InvitationsService {
       Date.now() - new Date(invitation.participant.lastSeenAt).getTime() <
         ACTIVE_THRESHOLD_MS;
 
+    const run = await this.surveyRunFor(invitation);
+
     // Return information needed for the participant join page
     return {
+      // A survey around the session (#1185): the join page sends the
+      // participant to /s/:surveyRunToken unless the conversation is the
+      // current step. surveyRunToken is null until the survey is first opened.
+      hasSurvey: !!invitation.surveyId || !!run,
+      surveyRunToken: run?.token ?? null,
+      surveyStep: run?.status ?? null,
       participantName: invitation.participantName,
       customMessage: invitation.customMessage,
       // A public-link participant's name is generated, so the join page
@@ -348,6 +408,7 @@ export class InvitationsService {
 
     // Validate the invitation
     this.validateInvitation(invitation);
+    await this.assertSurveyAtSession(invitation);
 
     if (!invitation.session.room) {
       throw new BadRequestException('Session does not have an associated room');
@@ -440,6 +501,7 @@ export class InvitationsService {
     if (!invitation) {
       throw new NotFoundException('Invitation not found');
     }
+    await this.assertSurveyAtSession(invitation);
 
     // Can only rejoin ACCEPTED invitations
     if (invitation.status !== 'ACCEPTED') {

@@ -37,8 +37,14 @@ export type ConditionOp =
   | 'lt'
   | 'lte';
 
+/**
+ * A condition on how the session ended, for pages after the session page:
+ * `{ questionId: SESSION_ENDING_KEY, op: 'equals' | 'not_equals', value: <ending> }`.
+ */
+export const SESSION_ENDING_KEY = 'session.ending';
+
 export interface ConditionRule {
-  /** Component id of an earlier question; `questionId.rowId` for a matrix row. */
+  /** Component id of an earlier question; `questionId.rowId` for a matrix row; or SESSION_ENDING_KEY. */
   questionId: string;
   op: ConditionOp;
   value?: string | number;
@@ -376,6 +382,8 @@ export function validateSurveyContent(content: unknown): string[] {
     }
     if (kind === 'session') {
       sessionPages++;
+      // Pages after this one may depend on how the session ended.
+      seen.set(SESSION_ENDING_KEY, 'row');
       if (page.condition !== undefined) err(`${pp}.condition`, 'the session page is always shown');
       if (page.components.length) err(`${pp}.components`, 'the session page has no components');
       validateSessionConfig(page.session, `${pp}.session`, err);
@@ -555,5 +563,9 @@ function validateCondition(
     const needsValue = r.op !== 'answered' && r.op !== 'not_answered';
     if (needsValue && !isStr(r.value) && !isNum(r.value)) err(`${rp}.value`, 'needs a value');
     if (['gt', 'gte', 'lt', 'lte'].includes(r.op as string) && !isNum(r.value)) err(`${rp}.value`, 'must be a number');
+    if (r.questionId === SESSION_ENDING_KEY) {
+      if (r.op !== 'equals' && r.op !== 'not_equals') err(`${rp}.op`, 'how the session ended takes equals or not_equals');
+      else if (!(SESSION_ENDINGS as readonly string[]).includes(r.value as string)) err(`${rp}.value`, 'must be a session ending');
+    }
   });
 }

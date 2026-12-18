@@ -39,6 +39,8 @@ Each question has an **Answer** setting: *Optional*, *Reminder* (asks once, then
 
 A page or a question can be shown only when earlier answers match, for example "show *Which ones?* only if *Used a voice assistant?* is *Yes*". A condition can check answers given **before** it: on an earlier page, or earlier on the same page. That way a participant's path never depends on something they haven't seen yet. Combine several rules with *all* or *any*.
 
+Pages after the session page can also depend on **how the session ended**: completed, time limit, connection lost, agent error or left. For example, show *Why did you stop?* only when it didn't end as completed.
+
 ## Neutral by default
 
 The survey tool shouldn't steer participants. Everything it adds by itself starts neutral, and you change a default only on purpose:
@@ -80,6 +82,19 @@ A project uses its own **copy** of a template. Later edits to the template never
 
 Every save of a project's copy is kept as a version, so answers can always be traced to the exact survey a participant saw.
 
+## Participants: one link
+
+A participant gets one link and goes through everything from it: the pages before the conversation, the conversation, and the pages after it.
+
+- **Public link:** pick a template in the public link settings. Everyone who opens the link gets the project's copy. The agent starts only when a participant reaches the session page, so people who stop earlier don't cost a conversation. The welcome message isn't used while a survey is set; the session page's intro takes its place.
+- **Invitation:** pick a template when you invite someone. That invitation gets its own copy, which you can change without touching the template or the project's copy.
+
+Opening the link again continues where the participant stopped. They can't skip ahead to the conversation, and they can't go back into it once it has ended: how it ended (completed, time limit, connection lost, agent error, left) picks the next page, as set on the session page, and **Back** never goes past the conversation. Declining the consent ends the survey there.
+
+STELLA checks every answer when the participant presses **Continue**, never before. Shuffled options and rows are shuffled once per participant, and the order each participant saw is kept with their answers, as is the kind of device they used (phone, tablet or desktop).
+
+Once someone has started a survey, the project's copy can't be replaced or removed, so their answers keep the survey they belong to. You can still edit it; every save is a new version, and each participant stays on the version they started.
+
 ## Over MCP
 
-Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*` and `survey_images_upload`. See the [tool reference](../mcp/tools.md#study-surveys).
+Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*` and `survey_images_upload`. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).

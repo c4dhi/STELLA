@@ -37,6 +37,7 @@ describe('the participant carries its interaction mode as a LiveKit attribute (#
       participant,
     };
     const prisma: any = {
+      surveyRun: { findFirst: jest.fn(async () => null) },
       invitation: {
         findUnique: jest.fn(async () => invitation),
         update: jest.fn(async () => ({})),
@@ -51,7 +52,7 @@ describe('the participant carries its interaction mode as a LiveKit attribute (#
       getPublicServerUrl: jest.fn(() => 'wss://lk'),
     };
     const authService: any = { generateParticipantToken: jest.fn(() => 'jwt') };
-    const service = new InvitationsService(prisma, livekit, authService, {} as any, { emit: jest.fn() } as any, {} as any, {} as any);
+    const service = new InvitationsService(prisma, livekit, authService, {} as any, { emit: jest.fn() } as any, {} as any, {} as any, {} as any);
     // Who starts the conversation is #277's concern, not this one.
     (service as any).conversationStartsFor = jest.fn(async () => 'participant');
     return { service, livekit };

@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -166,7 +167,24 @@ export class PublicProjectsService {
       maxSessionDurationSeconds: project.publicMaxSessionDurationSeconds ?? undefined,
       isExpired,
       isEnabled: project.publicEnabled,
+      hasSurvey: await this.hasSurvey(project.id),
     };
+  }
+
+  /** Whether the public link starts with the project's survey (#1185). */
+  private async hasSurvey(projectId: string): Promise<boolean> {
+    const n = await this.prisma.projectSurvey.count({ where: { projectId, scope: 'PROJECT' } });
+    return n > 0;
+  }
+
+  /**
+   * With a survey, a session is started only from its session page, so the
+   * pages before it can't be skipped by calling the join endpoints directly.
+   */
+  private async assertNoSurvey(projectId: string, viaSurvey: boolean) {
+    if (!viaSurvey && (await this.hasSurvey(projectId))) {
+      throw new ConflictException('This link starts with a survey. Open the link to begin.');
+    }
   }
 
   /**
@@ -213,6 +231,7 @@ export class PublicProjectsService {
     if (!project.publicAgentTypeId && !project.publicAgentType) {
       throw new BadRequestException('Public project has no agent configured');
     }
+    await this.assertNoSurvey(project.id, false);
 
     // Get the owner's user ID for env var template access
     const ownerId = project.memberships[0]?.userId;
@@ -290,8 +309,10 @@ export class PublicProjectsService {
    */
   async startJoinPublicProject(
     publicToken: string,
+    opts: { viaSurvey?: boolean } = {},
   ): Promise<StartJoinPublicProjectResponseDto> {
     const project = await this.validatePublicProject(publicToken);
+    await this.assertNoSurvey(project.id, opts.viaSurvey === true);
 
     const ownerId = project.memberships[0]?.userId;
     if (!ownerId) {
