@@ -116,4 +116,13 @@ describe('ParticipantJoinPage with a survey (#1185)', () => {
     renderJoin()
     expect(await screen.findByText('Survey run run1')).toBeTruthy()
   })
+
+  it('with a survey, asks to rejoin at once even while the old tab still counts as active', async () => {
+    api.getPublicInvitation.mockResolvedValue(
+      invitation({ status: 'ACCEPTED', participant: { id: 'pa1', isActive: true }, hasSurvey: true, surveyRunToken: 'run1', surveyStep: 'IN_SESSION' }),
+    )
+    api.rejoinInvitation.mockRejectedValue(Object.assign(new Error('This conversation has ended. Continue the survey.'), { statusCode: 409 }))
+    renderJoin()
+    expect(await screen.findByText('Survey run run1')).toBeTruthy()
+  })
 })

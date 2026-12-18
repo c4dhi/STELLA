@@ -108,8 +108,9 @@ export default function ParticipantJoinPage() {
           // New invitation - show terms modal
           setPageState('TERMS_MODAL');
         } else if (data.status === 'ACCEPTED') {
-          // Already accepted - check if we can rejoin
-          if (data.participant?.isActive) {
+          // Already accepted - check if we can rejoin. With a survey, ask
+          // right away: the survey may not allow going back in at all (#1185).
+          if (data.participant?.isActive && !data.hasSurvey) {
             // Someone is currently using this session - wait
             setPageState('WAITING');
           } else {
@@ -189,6 +190,9 @@ export default function ParticipantJoinPage() {
             // If rejoin fails because someone else joined, stay in waiting
             if (rejoinErr.message?.includes('currently in use')) {
               // Stay in WAITING state, poll will retry
+            } else if (surveyRunRef.current && rejoinErr.statusCode === 409) {
+              // The survey doesn't let the participant back in: it moves on (#1185).
+              navigate(`/s/${surveyRunRef.current}`, { replace: true });
             } else {
               console.error('Failed to auto-rejoin:', rejoinErr);
             }
@@ -208,7 +212,7 @@ export default function ParticipantJoinPage() {
     const intervalId = setInterval(checkAndRejoin, POLL_INTERVAL);
 
     return () => clearInterval(intervalId);
-  }, [pageState, token]);
+  }, [pageState, token, navigate]);
 
   // Accept invitation and join session
   const handleAcceptInvitation = useCallback(async () => {
