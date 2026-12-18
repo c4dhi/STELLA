@@ -86,6 +86,11 @@ class RoomManager:
         self._outbound_task: Optional[asyncio.Task] = None
         self._audio_track: Optional[rtc.LocalAudioTrack] = None
         self._connected = False
+        # Set only while disconnect() runs. The audio readers stop on this, not
+        # on _connected: LiveKit can hand over a track that was already
+        # published (someone in the room before the agent) while connect() is
+        # still publishing the agent's own audio, before _connected is True.
+        self._disconnecting = False
 
         # Audio stream management. Bounded: when nothing drains it (the STT
         # stream gave up, or is reconnecting), it keeps the newest audio and
@@ -201,6 +206,8 @@ class RoomManager:
         # Generate JWT token with display name
         token = self.token_for(room_name, identity, name)
 
+        self._disconnecting = False
+
         # Create room instance
         self._room = rtc.Room()
 
@@ -248,6 +255,7 @@ class RoomManager:
             return
 
         logger.info("Disconnecting from LiveKit room")
+        self._disconnecting = True
 
         # Stop the ordered-publish drain and drop anything still queued —
         # the room is going away, so those envelopes have nowhere to land.
@@ -277,6 +285,7 @@ class RoomManager:
         self._audio_source = None
         self._audio_track = None
         self._connected = False
+        self._disconnecting = False
 
         logger.info("Disconnected from room")
 
@@ -382,7 +391,7 @@ class RoomManager:
             print(f"[ROOM] Starting audio stream reader for {identity}")
             logger.info(f"Starting audio stream reader for {identity}")
             async for frame_event in stream:
-                if not self._connected:
+                if self._disconnecting:
                     print(f"[ROOM] Room disconnected, stopping audio stream for {identity}")
                     logger.info(f"Room disconnected, stopping audio stream for {identity}")
                     break
@@ -413,6 +422,13 @@ class RoomManager:
         finally:
             print(f"[ROOM] Audio stream reader ended for {identity} after {frame_count} frames")
             logger.info(f"Audio stream reader ended for {identity} after {frame_count} frames")
+            # A reader that ended on its own must not leave the identity marked
+            # as tracked: _on_track_subscribed would then skip that person's
+            # next track as a duplicate, and they would never be heard again.
+            if self._audio_streams.get(identity) is stream:
+                self._audio_streams.pop(identity, None)
+                self._subscribed_tracks.pop(identity, None)
+                self._stream_tasks.pop(identity, None)
 
     def _on_track_unsubscribed(
         self,
