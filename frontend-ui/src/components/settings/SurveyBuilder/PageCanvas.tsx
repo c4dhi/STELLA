@@ -78,7 +78,7 @@ function summary(c: SurveyComponent): string {
 
 function Preview({ c, showNoAnswer }: { c: SurveyComponent; showNoAnswer: boolean }) {
   const isDark = useIsDark()
-  const noAnswer = 'answer' in c && c.answer === 'optional' && showNoAnswer
+  const noAnswer = 'answer' in c && c.answer !== 'required' && showNoAnswer
   const dot = `inline-block w-3.5 h-3.5 border rounded-full ${isDark ? 'border-zinc-500' : 'border-neutral-400'}`
   const box = `inline-block w-3.5 h-3.5 border rounded ${isDark ? 'border-zinc-500' : 'border-neutral-400'}`
   const empty = (s: string) => <span className={`italic ${faint(isDark)}`}>{s}</span>
@@ -125,7 +125,7 @@ function Preview({ c, showNoAnswer }: { c: SurveyComponent; showNoAnswer: boolea
           ))}
           {noAnswer && (
             <li className={`flex items-center gap-2 text-body-sm italic ${faint(isDark)}`}>
-              <span className={`${dot} border-dashed`} /> No answer · added because the question is optional
+              <span className={`${dot} border-dashed`} /> No answer · added because the question isn't required
             </li>
           )}
         </ul>
@@ -163,7 +163,7 @@ function Preview({ c, showNoAnswer }: { c: SurveyComponent; showNoAnswer: boolea
           </table>
           {noAnswer && (
             <p className={`text-caption italic mt-1 ${faint(isDark)}`}>
-              Participants also get a "No answer" choice on each row, because the question is optional.
+              Participants also get a "No answer" choice on each row, because the question isn't required.
             </p>
           )}
         </div>

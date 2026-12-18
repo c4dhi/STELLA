@@ -133,7 +133,8 @@ export class ProjectSurveysService {
 
   /**
    * Copies a template for one invitation (#1185). The copy belongs to the
-   * project but only that invitation uses it.
+   * project but only that invitation uses it, and nothing edits it: it is
+   * the template version as it was when the participant was invited.
    */
   async copyForInvitation(projectId: string, userId: string, templateId: string) {
     const { template } = await this.templates.load(templateId, userId, 'use');

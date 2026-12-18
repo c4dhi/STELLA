@@ -33,7 +33,8 @@ export class CreateInvitationDto {
 
   /**
    * A survey template the participant goes through around the session (#1185).
-   * The invitation gets its own copy, so editing it never touches the template.
+   * The invitation gets a fixed copy of the template's current version, so
+   * later template edits never reach a participant already invited.
    */
   @IsOptional()
   @IsString()

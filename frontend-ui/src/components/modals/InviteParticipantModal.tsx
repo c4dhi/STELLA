@@ -494,7 +494,7 @@ export default function InviteParticipantModal({
                       </select>
                       {surveyTemplateId && (
                         <p className={`mt-2 text-xs font-light ${isDark ? 'text-zinc-500' : 'text-neutral-500'}`}>
-                          Uses a copy for this invitation. The participant goes through the survey before and after the conversation.
+                          Uses the template as it is now; later edits to it don&apos;t reach this invitation. The participant goes through the survey before and after the conversation.
                         </p>
                       )}
                     </div>

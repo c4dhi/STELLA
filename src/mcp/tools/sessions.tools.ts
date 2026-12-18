@@ -227,8 +227,8 @@ export class SessionsTools implements McpToolProvider {
           'Create the link a participant opens to join an active session, without an account. A session has at ' +
           'most one open invitation: revoke it first to make a new one. maxSessionDurationSeconds (60 to 7200) ' +
           'caps the conversation from the first agent message. surveyTemplateId (one of yours, or shared ' +
-          'with you to use or edit) puts a study survey around the conversation: the invitation gets its own ' +
-          'copy, and the link opens the survey; the conversation is its session page.',
+          'with you to use or edit) puts a study survey around the conversation: the invitation gets a fixed ' +
+          'copy of the template as it is now, and the link opens the survey; the conversation is its session page.',
         scope: 'mcp:write',
         input: {
           sessionId,

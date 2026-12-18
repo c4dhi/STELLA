@@ -1209,6 +1209,8 @@ model ProjectSurvey {
   runs        SurveyRun[]
 
   @@index([projectId, scope])
+  // Also a partial unique index on projectId WHERE scope = 'PROJECT' (raw SQL in
+  // migration 20261218150000_one_project_survey_copy): one project copy per project.
 }
 
 // Every saved version of a project's copy, kept so each participant's answers

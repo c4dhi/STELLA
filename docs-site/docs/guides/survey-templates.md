@@ -35,6 +35,8 @@ Drag pages in the page list to reorder them.
 
 Each question has an **Answer** setting: *Optional*, *Reminder* (asks once, then lets the participant go on) or *Required*.
 
+Use uploaded images in surveys. Text can also show an image from another website, but then each participant's browser loads it from that site, which sees their IP address.
+
 ## Conditions
 
 A page or a question can be shown only when earlier answers match, for example "show *Which ones?* only if *Used a voice assistant?* is *Yes*". A condition can check answers given **before** it: on an earlier page, or earlier on the same page. That way a participant's path never depends on something they haven't seen yet. Combine several rules with *all* or *any*.
@@ -48,7 +50,7 @@ The survey tool shouldn't steer participants. Everything it adds by itself start
 - New questions are **optional**, and nothing is pre-selected.
 - A **slider has no handle and no value** until the participant touches it. A slider that was never moved is stored as "not moved", never as a number. A slider can't be given a start value.
 - Options and matrix rows keep **the order you entered**, because validated scales need it. You can shuffle them per question; each participant then keeps their own order on reload, and that order is stored for analysis.
-- Optional questions show a **"No answer"** choice, on every matrix row too.
+- Questions that aren't required (optional and reminder) show a **"No answer"** choice, on every matrix row too.
 - The **progress bar is off**.
 - **Back** works within the pages before the session and within the pages after it, never across the session, so the conversation can't change earlier answers.
 - The **agent doesn't see survey answers** unless you turn that on.
@@ -87,7 +89,7 @@ Every save of a project's copy is kept as a version, so answers can always be tr
 A participant gets one link and goes through everything from it: the pages before the conversation, the conversation, and the pages after it.
 
 - **Public link:** pick a template in the public link settings. Everyone who opens the link gets the project's copy. The agent starts only when a participant reaches the session page, so people who stop earlier don't cost a conversation. The welcome message isn't used while a survey is set; the session page's intro takes its place.
-- **Invitation:** pick a template when you invite someone. That invitation gets its own copy, which you can change without touching the template or the project's copy.
+- **Invitation:** pick a template when you invite someone. The invitation gets a fixed copy of the template as it is at that moment: later edits to the template don't reach it, and the copy itself can't be edited. To change the survey for someone you invited, change the template and invite them again.
 
 Opening the link again continues where the participant stopped. They can't skip ahead to the conversation, and they can't go back into it once it has ended: how it ended (completed, time limit, connection lost, agent error, left) picks the next page, as set on the session page, and **Back** never goes past the conversation. Declining the consent ends the survey there.
 

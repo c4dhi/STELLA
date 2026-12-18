@@ -260,17 +260,43 @@ export class SurveyRunsService {
     const { run, content } = await this.load(token);
     const page = content.pages.find((p) => p.id === run.currentPageId);
     if (!page || page.kind !== 'session') throw new ConflictException('The conversation is not the current step');
-    if (run.status === 'IN_SESSION' && run.sessionId) return this.view(token);
+    if (run.status === 'IN_SESSION') return this.waitForSession(token, run.id);
+
+    // Claim the start first, so two clicks (or two tabs) start one session.
+    const claimed = await this.prisma.surveyRun.updateMany({
+      where: { id: run.id, status: 'IN_PROGRESS', currentPageId: page.id },
+      data: { status: 'IN_SESSION', sessionId: run.invitation?.sessionId ?? null },
+    });
+    if (claimed.count === 0) return this.waitForSession(token, run.id);
 
     let sessionId: string;
     if (run.invitation) {
       sessionId = run.invitation.sessionId;
     } else {
-      if (!run.project.publicToken) throw new BadRequestException('This project has no public link');
-      ({ sessionId } = await this.publicProjects.startJoinPublicProject(run.project.publicToken, { viaSurvey: true }));
+      try {
+        if (!run.project.publicToken) throw new BadRequestException('This project has no public link');
+        ({ sessionId } = await this.publicProjects.startJoinPublicProject(run.project.publicToken, { viaSurvey: true }));
+      } catch (e) {
+        // Couldn't start: give the participant the button back.
+        await this.prisma.surveyRun.update({ where: { id: run.id }, data: { status: 'IN_PROGRESS', sessionId: null } });
+        throw e;
+      }
+      await this.prisma.surveyRun.update({ where: { id: run.id }, data: { sessionId } });
     }
-    await this.prisma.surveyRun.update({ where: { id: run.id }, data: { status: 'IN_SESSION', sessionId } });
     this.logger.log(`Survey run ${run.id} started session ${sessionId}`);
+    return this.view(token);
+  }
+
+  /**
+   * Another request is starting this run's session: wait briefly for it to
+   * be recorded, so this caller is sent to the same conversation.
+   */
+  private async waitForSession(token: string, runId: string) {
+    for (let i = 0; i < 20; i++) {
+      const r = await this.prisma.surveyRun.findUnique({ where: { id: runId }, select: { sessionId: true, status: true } });
+      if (!r || r.sessionId || r.status !== 'IN_SESSION') break;
+      await new Promise((res) => setTimeout(res, 250));
+    }
     return this.view(token);
   }
 
