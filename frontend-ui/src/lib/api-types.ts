@@ -1,5 +1,5 @@
 import type { DeclaredEnv } from './agentSettings'
-import type { SurveyContent } from '../components/settings/SurveyBuilder/surveyContent'
+import type { SurveyContent, SurveyPage } from '../components/settings/SurveyBuilder/surveyContent'
 // TypeScript types for Session Management Server API
 // Based on session-management-server/docs/TYPESCRIPT_TYPES.md
 
@@ -573,6 +573,8 @@ export interface CreateInvitationDto {
   // Max session duration in seconds (measured from first agent message).
   // null/undefined = no limit (default). Max 7200 (2h).
   maxSessionDurationSeconds?: number | null
+  /** A survey template around the session (#1185); the invitation gets its own copy. */
+  surveyTemplateId?: string
 }
 
 export interface CreateInvitationResponse {
@@ -590,6 +592,12 @@ export interface InvitationDetails {
   maxSessionDurationSeconds?: number | null
   sessionName?: string | null
   status: InvitationStatus
+  /** A survey around the session (#1185). */
+  hasSurvey?: boolean
+  /** The participant's survey run, null until the survey is first opened. */
+  surveyRunToken?: string | null
+  /** Where the run is; the conversation can be joined only while IN_SESSION. */
+  surveyStep?: SurveyRunStatus | null
   // Participant info for rejoin scenarios
   participant?: {
     id: string
@@ -1137,6 +1145,62 @@ export interface PulledProjectSurvey extends ProjectSurvey {
   notCarriedOver: SurveyNotCarriedOver[]
 }
 
+// ============================================================================
+// Survey runs: the participant side (#1185)
+// ============================================================================
+
+export type SurveyRunStatus = 'IN_PROGRESS' | 'IN_SESSION' | 'FINISHED'
+
+/** How a STELLA session ended, as reported by the participant's browser. */
+export type SurveySessionEnding = 'completed' | 'time_limit' | 'connection_lost' | 'agent_error' | 'left'
+
+/** One answer as sent: option id(s), point index, text, number, consent, or '__no_answer__'. */
+export type SurveyAnswerValue = string | number | boolean | string[]
+export type SurveyAnswers = Record<string, SurveyAnswerValue>
+
+export interface SurveyRunTexts {
+  reminder: string
+  required: string
+  noAnswer: string
+  continue: string
+  back: string
+}
+
+/** Where the participant is in their survey (GET /s/:token). */
+export type SurveyRunView =
+  | {
+      step: 'page'
+      token: string
+      page: SurveyPage
+      answers: SurveyAnswers
+      canGoBack: boolean
+      texts: SurveyRunTexts
+      showNoAnswer: boolean
+      /** Earlier answers that a same-page condition also checks. */
+      conditionAnswers?: SurveyAnswers
+      progress: null
+    }
+  | {
+      step: 'session'
+      token: string
+      /** The session page's title. */
+      title?: string
+      /** Markdown shown before the conversation; may be empty. */
+      intro?: string
+      sessionId: string | null
+      /** '/join/<invitationToken>' for an invited participant. */
+      joinPath: string | null
+      /** Set for a public-link participant. */
+      publicToken: string | null
+    }
+  | { step: 'finished'; token: string; outcome: 'completed' | 'declined_consent' | string | null }
+
+export type SurveyAnswerProblem = 'required' | 'invalid'
+
+export type SurveySubmitResult =
+  | { ok: false; errors: Record<string, SurveyAnswerProblem>; reminders: string[] }
+  | { ok: true; view: SurveyRunView }
+
 export interface SurveyImageUpload {
   id: string
   mimeType: string
@@ -1315,6 +1379,8 @@ export interface PublicProjectInfo {
   maxSessionDurationSeconds?: number | null
   isExpired: boolean
   isEnabled: boolean
+  /** The link starts with a survey (#1185): POST /p/:publicToken/survey, then /s/:token. */
+  hasSurvey?: boolean
 }
 
 /**

@@ -9,6 +9,7 @@ import OAuthConsentPage from './pages/OAuthConsentPage'
 import SecretRequestPage from './pages/SecretRequestPage'
 import ParticipantJoinPage from './pages/ParticipantJoinPage'
 import PublicProjectJoinPage from './pages/PublicProjectJoinPage'
+import SurveyRunPage from './pages/SurveyRunPage'
 import StatusPage from './pages/StatusPage'
 import ProtectedRoute from './components/auth/ProtectedRoute'
 import FacePreviewPage from './pages/FacePreviewPage'
@@ -59,6 +60,7 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/join/:token" element={<ParticipantJoinPage />} />
         <Route path="/p/:publicToken" element={<PublicProjectJoinPage />} />
+        <Route path="/s/:token" element={<SurveyRunPage />} />
         <Route path="/status" element={<StatusPage />} />
         {/* Face preview (#face-emotions): compare expressions without a session. */}
         <Route path="/face-preview" element={<FacePreviewPage />} />

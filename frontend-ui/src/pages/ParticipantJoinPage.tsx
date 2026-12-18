@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertCircle, Loader2, Clock, RefreshCw, MessageSquareText, ArrowRight } from 'lucide-react';
 import { apiClient } from '../services/ApiClient';
@@ -53,6 +53,7 @@ interface SessionData {
 
 export default function ParticipantJoinPage() {
   const { token } = useParams<{ token: string }>();
+  const navigate = useNavigate();
 
   // State machine
   const [pageState, setPageState] = useState<PageState>('LOADING');
@@ -63,6 +64,10 @@ export default function ParticipantJoinPage() {
 
   // Session data (after accepting invitation)
   const [sessionData, setSessionData] = useState<SessionData | null>(null);
+
+  // The survey run around this conversation (#1185); when set, the end of
+  // the conversation moves the participant on in the survey.
+  const [surveyRunToken, setSurveyRunToken] = useState<string | null>(null);
 
   // Load invitation details
   useEffect(() => {
@@ -75,6 +80,17 @@ export default function ParticipantJoinPage() {
     const loadInvitation = async () => {
       try {
         const data = await apiClient.getPublicInvitation(token);
+
+        // A survey around the session (#1185): the conversation is joined only
+        // while it is the survey's current step; otherwise the survey goes on.
+        if (data.hasSurvey && data.surveyStep !== 'IN_SESSION') {
+          const run = data.surveyRunToken
+            ? { token: data.surveyRunToken }
+            : await apiClient.surveyRunForInvitation(token);
+          navigate(`/s/${run.token}`, { replace: true });
+          return;
+        }
+        setSurveyRunToken(data.hasSurvey ? data.surveyRunToken ?? null : null);
         setInvitation(data);
 
         // Handle based on status
@@ -116,7 +132,7 @@ export default function ParticipantJoinPage() {
     };
 
     loadInvitation();
-  }, [token]);
+  }, [token, navigate]);
 
   // Auto-poll when in WAITING state to check if participant becomes inactive
   useEffect(() => {
@@ -474,7 +490,11 @@ export default function ParticipantJoinPage() {
 
       {/* SESSION_VIEW State */}
       {pageState === 'SESSION_VIEW' && sessionData && (
-        <ParticipantSessionView key="session" sessionData={sessionData} />
+        <ParticipantSessionView
+          key="session"
+          sessionData={sessionData}
+          surveyRunToken={surveyRunToken ?? undefined}
+        />
       )}
     </AnimatePresence>
   );

@@ -27,6 +27,39 @@ type PageState =
 // Polling configuration
 const POLL_INTERVAL_MS = 500;
 
+/** Where this browser remembers its survey run for a public link (#1185). */
+export const surveyRunStorageKey = (publicToken: string) =>
+  `stella-survey-run:${publicToken}`;
+
+/**
+ * The survey run for this browser on a public link with a survey: the one it
+ * started before if the server still knows it, else a new one.
+ */
+async function resumeOrStartSurveyRun(publicToken: string): Promise<string> {
+  const key = surveyRunStorageKey(publicToken);
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(key);
+  } catch {
+    // Storage blocked: every visit starts a new run.
+  }
+  if (saved) {
+    try {
+      await apiClient.getSurveyRun(saved);
+      return saved;
+    } catch {
+      // Unknown or gone: start a new one below.
+    }
+  }
+  const { token } = await apiClient.startPublicSurveyRun(publicToken);
+  try {
+    localStorage.setItem(key, token);
+  } catch {
+    // Not remembered; the participant can still go on in this tab.
+  }
+  return token;
+}
+
 export default function PublicProjectJoinPage() {
   const { publicToken } = useParams<{ publicToken: string }>();
   const navigate = useNavigate();
@@ -95,6 +128,16 @@ export default function PublicProjectJoinPage() {
         if (info.isExpired) {
           setError('This public project link has expired.');
           setPageState('ERROR');
+          return;
+        }
+
+        // A survey around the session (#1185): the participant goes through
+        // the survey, which starts the conversation from its session page.
+        // The welcome message is not used then.
+        if (info.hasSurvey) {
+          const runToken = await resumeOrStartSurveyRun(publicToken);
+          setPageState('REDIRECTING');
+          navigate(`/s/${runToken}`, { replace: true });
           return;
         }
 

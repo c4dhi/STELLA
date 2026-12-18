@@ -101,7 +101,8 @@ describe('builder helpers', () => {
     const forAge = conditionTargets(c, 'p2', 'age').map((t) => t.id)
     expect(forAge).toEqual(['consent', 'used', 'which'])
     const forPage5 = conditionTargets(c, 'p5').map((t) => t.id)
-    expect(forPage5).toEqual(['consent', 'used', 'which', 'age', 'sus.r1', 'sus.r2'])
+    // After the session page, how it ended is a target too (#1185).
+    expect(forPage5).toEqual(['consent', 'used', 'which', 'age', 'sus.r1', 'sus.r2', 'session.ending'])
   })
 
   it('bumps the consent version once when the text changes, and back when restored', () => {

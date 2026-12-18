@@ -19,6 +19,7 @@ import type {
   TtsCapabilities,
   Persona,
   AvailableConnector,
+  SurveyTemplate,
 } from '../../lib/api-types'
 import { deployNeeds, effectiveMode } from '../../lib/deployNeeds'
 import { publicSetupSteps } from '../../lib/publicSetupSteps'
@@ -160,6 +161,23 @@ export default function ProjectModal({
   // Max session duration (seconds); null = no limit (default)
   const [maxSessionDurationSeconds, setMaxSessionDurationSeconds] = useState<number | null>(null)
   const [welcomeMessage, setWelcomeMessage] = useState('')
+  // Optional survey around the session for a new public project (#1185).
+  const [surveyTemplateId, setSurveyTemplateId] = useState('')
+  const [surveyTemplates, setSurveyTemplates] = useState<SurveyTemplate[]>([])
+  const [surveyError, setSurveyError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!isOpen || project) return
+    let alive = true
+    apiClient
+      .listSurveyTemplates()
+      .then((list) => alive && setSurveyTemplates(list.filter((t) => ['owner', 'edit', 'use'].includes(t.myRole))))
+      .catch(() => {
+        // No templates to offer; the project works without a survey.
+      })
+    return () => {
+      alive = false
+    }
+  }, [isOpen, project])
 
   // Submission
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -353,6 +371,8 @@ export default function ProjectModal({
         setExpiresInHours(undefined)
         setMaxSessionDurationSeconds(null)
         setWelcomeMessage('')
+        setSurveyTemplateId('')
+        setSurveyError(null)
       }
     }
   }, [isOpen, project])
@@ -576,6 +596,19 @@ export default function ProjectModal({
           }
 
           await apiClient.updateProjectPublicConfig(newProject.id, publicConfig)
+
+          // The survey copy is added last: the project and its link exist
+          // either way, and a failure here is said, not retried by a resubmit.
+          if (surveyTemplateId) {
+            try {
+              await apiClient.useSurveyTemplateInProject(newProject.id, surveyTemplateId)
+            } catch (err) {
+              const m = (err as { message?: unknown } | null)?.message
+              setSurveyError(
+                `The project was created, but the survey could not be added${typeof m === 'string' && m ? `: ${m}` : ''}. Add it from "Invite Participants".`,
+              )
+            }
+          }
 
           // Get the public link
           const linkResponse = await apiClient.getProjectPublicLink(newProject.id)
@@ -1319,7 +1352,13 @@ export default function ProjectModal({
                   transition={{ duration: 0.2 }}
                   className="p-6"
                 >
-                  <WelcomeMessageStep value={welcomeMessage} onChange={setWelcomeMessage} />
+                  <WelcomeMessageStep
+                    value={welcomeMessage}
+                    onChange={setWelcomeMessage}
+                    surveyTemplates={surveyTemplates}
+                    surveyTemplateId={surveyTemplateId}
+                    onSurveyTemplateChange={setSurveyTemplateId}
+                  />
                 </motion.div>
               )}
 
@@ -1366,6 +1405,12 @@ export default function ProjectModal({
                       <path d="M18 6L6 18M6 6l12 12" />
                     </svg>
                   </button>
+
+                  {surveyError && (
+                    <p role="alert" className={`mb-4 text-sm ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                      {surveyError}
+                    </p>
+                  )}
 
                   {/* Success icon */}
                   <div className="relative w-20 h-20 mx-auto mb-6">

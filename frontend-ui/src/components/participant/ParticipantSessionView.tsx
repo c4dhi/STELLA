@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { useNavigate } from 'react-router-dom'
 import {
   Mic,
   MicOff,
@@ -42,6 +43,7 @@ import { applyAgentAudioSilencing } from '../../lib/agentAudio'
 import { applyAgentReply } from './agentMessages'
 import { announceInteractionMode, createClientChannel, setInteractionModeAttribute, type InteractionMode } from '../../lib/clientChannel'
 import type { DeliveryStatus } from '../../lib/types'
+import type { SurveySessionEnding } from '../../lib/api-types'
 
 // Message type for participant chat - extends basic message with delivery tracking
 export type ParticipantMessageType = 'message' | 'participant_event'
@@ -82,6 +84,12 @@ interface SessionData {
 
 interface ParticipantSessionViewProps {
   sessionData: SessionData
+  /**
+   * The survey run around this conversation (#1185). When set, the end of
+   * the conversation reports how it ended and moves the participant on in
+   * the survey instead of showing the end screens.
+   */
+  surveyRunToken?: string
 }
 
 /** A single switch row inside the transcript-settings menu (#343). */
@@ -127,7 +135,8 @@ const SESSION_TIMEOUT_WARNING_SECONDS = 30
 // never stranded on "Time is up" forever. Comfortably beyond the 45s backstop.
 const SESSION_TIMEUP_OVERLAY_FALLBACK_MS = 90_000
 
-export default function ParticipantSessionView({ sessionData }: ParticipantSessionViewProps) {
+export default function ParticipantSessionView({ sessionData, surveyRunToken }: ParticipantSessionViewProps) {
+  const navigate = useNavigate()
   // The codes are the participant's name, prefixed `t-` at the time limit, `c-`
   // on a connection error and `f-` for any other problem (Help & Support).
   const completionCode = sessionData.showParticipantCodes ? sessionData.participantName : undefined
@@ -143,6 +152,8 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
   // session closed) rather than a real connection failure - its own screen,
   // not the generic "Connection Error" one (#1047).
   const [conversationEnded, setConversationEnded] = useState(false)
+  // True when an established connection was lost (not a failure to connect at all).
+  const connectionLostRef = useRef(false)
 
   // Audio state
   const [isMuted, setIsMuted] = useState(true)
@@ -927,6 +938,8 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
       setConversationEnded(true)
       return
     }
+    // LiveKit has already tried to reconnect by the time it reports this.
+    connectionLostRef.current = true
     setConnectionError('Disconnected from session')
   }, [sessionTimedOut])
 
@@ -1448,6 +1461,50 @@ export default function ParticipantSessionView({ sessionData }: ParticipantSessi
       })
     }
   }, [clearFaceSleepPending])
+
+  // With a survey (#1185), how the conversation ended moves the participant
+  // on. The same moments that show the end screens without a survey, so the
+  // agent's last words keep their time: the completed screen waits for them.
+  const surveyEnding: SurveySessionEnding | null = !surveyRunToken
+    ? null
+    : showCompletedScreen
+      ? 'completed'
+      : sessionTimedOut && !sessionCompleted
+        ? 'time_limit'
+        : conversationEnded
+          ? 'completed'
+          : connectionError && connectionLostRef.current
+            ? 'connection_lost'
+            : null
+  const surveyEndSentRef = useRef(false)
+  useEffect(() => {
+    if (!surveyRunToken || !surveyEnding || surveyEndSentRef.current) return
+    surveyEndSentRef.current = true
+    sessionCompletedRef.current = true // no further end handling from the room
+    room?.disconnect()
+    const goOn = () => navigate(`/s/${surveyRunToken}`, { replace: true })
+    apiClient.endSurveySession(surveyRunToken, surveyEnding).then(goOn, (err) => {
+      // Go on anyway: the survey page shows wherever the run now is.
+      console.error('[Participant] Could not report how the session ended:', err)
+      goOn()
+    })
+  }, [surveyRunToken, surveyEnding, room, navigate])
+
+  if (surveyRunToken && surveyEnding) {
+    return (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        className="fixed inset-0 flex items-center justify-center z-10"
+        role="status"
+      >
+        <div className="text-center">
+          <Loader2 className="w-8 h-8 animate-spin text-violet-400 mx-auto mb-4" />
+          <p className="text-white/50 text-sm">One moment…</p>
+        </div>
+      </motion.div>
+    )
+  }
 
   if (isConnecting) {
     return (
