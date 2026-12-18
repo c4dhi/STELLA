@@ -115,7 +115,7 @@ Each participant's record holds their answers, their session, and the following.
   - what the participant's browser reported when they came back;
   - what the server knew: the plan reached its end, the time limit fired, the agent failed, a researcher closed the session, or everyone left.
 
-  The server wins where it is certain: completed, time limit and agent error. Otherwise the participant's report stands. A participant who never comes back is recorded when the session closes, as *connection lost*. Opening their link later continues the survey from the page that ending leads to.
+  The server wins where it is certain: completed, time limit and agent error. Otherwise the participant's report stands. A participant who leaves the conversation without coming back to the survey is recorded as *connection lost* once they have been gone for 2 minutes, or when the session closes, whichever is first. Opening their link later continues the survey from the page that ending leads to.
 - **Outcome**, when they finish:
   - *completed*: the conversation completed or reached its time limit;
   - *screened out*: a condition ended the survey before the conversation;

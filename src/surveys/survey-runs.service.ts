@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
+import { Cron } from '@nestjs/schedule';
 import { Prisma, SurveyRun } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PublicProjectsService } from '../public-projects/public-projects.service.js';
@@ -388,7 +389,7 @@ export class SurveyRunsService {
       const runs = await this.prisma.surveyRun.findMany({ where: { sessionId: payload.sessionId, status: 'IN_SESSION' } });
       for (const run of runs) {
         const content = await this.contentOf(run.projectSurveyId, run.surveyVersion);
-        await this.endSessionStep(run, content, null);
+        await this.endSessionStep(run, content, null, 'session_closed');
         this.logger.log(`Survey run ${run.id}: session ${payload.sessionId} closed without a report; ended by the server`);
       }
     } catch (e) {
@@ -396,8 +397,50 @@ export class SurveyRunsService {
     }
   }
 
+  /** How long a participant may be gone from the conversation before the server records it as lost (mockup 10). */
+  static readonly GONE_GRACE_MS = 2 * 60 * 1000;
+
+  /**
+   * Participants who left the conversation without coming back to the survey,
+   * while the session stays open (it is kept for them, and a paused agent
+   * doesn't close it). After the grace period the server ends their step as
+   * connection_lost. A sweep rather than timers, so a restart loses nothing.
+   */
+  @Cron('*/30 * * * * *')
+  async endStepsOfParticipantsWhoLeft(now = new Date()): Promise<void> {
+    try {
+      const cutoff = new Date(now.getTime() - SurveyRunsService.GONE_GRACE_MS);
+      const runs = await this.prisma.surveyRun.findMany({
+        where: { status: 'IN_SESSION', session: { hasHumanParticipant: false, humanLeftAt: { lte: cutoff } } },
+        include: { session: { select: { humanLeftAt: true } } },
+      });
+      for (const run of runs) {
+        // Only a leave after this participant's conversation started counts.
+        const started = await this.prisma.surveyRunEvent.findFirst({
+          where: { runId: run.id, type: 'session_started' },
+          orderBy: { at: 'desc' },
+          select: { at: true },
+        });
+        if (!started || !run.session?.humanLeftAt || run.session.humanLeftAt < started.at) continue;
+        const content = await this.contentOf(run.projectSurveyId, run.surveyVersion);
+        await this.endSessionStep(run, content, null, 'participant_gone', run.session.humanLeftAt);
+        this.logger.log(`Survey run ${run.id}: participant gone from session ${run.sessionId} for 2 min; ended by the server`);
+      }
+    } catch (e) {
+      this.logger.error(`Sweeping survey runs whose participant left failed: ${(e as Error).message}`);
+    }
+  }
+
   /** Ends the conversation step once, whoever comes first: the participant's report or the session closing. */
-  private async endSessionStep(run: SurveyRun, content: SurveyContent, reported: SessionEnding | null) {
+  private async endSessionStep(
+    run: SurveyRun,
+    content: SurveyContent,
+    reported: SessionEnding | null,
+    /** Why the server ended it, when the participant didn't report. */
+    serverCause?: 'session_closed' | 'participant_gone',
+    /** When the conversation really ended, if before now (the participant left then). */
+    endedAt: Date = new Date(),
+  ) {
     const server = await this.serverEnding(run.sessionId);
     const ending = resolveEnding(reported, server);
     const answers = { ...(run.answers as Answers), [SESSION_ENDING_KEY]: ending };
@@ -414,7 +457,9 @@ export class SurveyRunsService {
         reported,
         server,
         source: reported ? 'participant' : 'server',
-        durationSeconds: started ? Math.round((Date.now() - started.at.getTime()) / 1000) : null,
+        ...(serverCause && { serverCause }),
+        durationSeconds: started ? Math.max(0, Math.round((endedAt.getTime() - started.at.getTime()) / 1000)) : null,
+        endedAt: endedAt.toISOString(),
       }),
     };
     const endings = { sessionEnding: ending, reportedEnding: reported, serverEnding: server };

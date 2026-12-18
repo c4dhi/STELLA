@@ -20,7 +20,7 @@ function fakeDb(opts: { endReason?: string | null; agentFailed?: boolean } = {})
   let n = 0;
   const runs: any[] = [];
   const events: any[] = [];
-  const session = { id: 's1', endReason: opts.endReason ?? null };
+  const session: any = { id: 's1', endReason: opts.endReason ?? null, hasHumanParticipant: true, humanLeftAt: null as Date | null };
   const clock = { t: Date.now() - 600_000 };
   const now = () => new Date((clock.t += 1000));
   const match = (r: any, where: any) => Object.entries(where).every(([k, v]) => r[k] === v);
@@ -37,7 +37,13 @@ function fakeDb(opts: { endReason?: string | null; agentFailed?: boolean } = {})
         const r = runs.find((x) => match(x, where));
         return r ? { ...r, invitation: { token: 'inv', sessionId: 's1' }, project: { publicToken: null } } : null;
       },
-      findMany: async ({ where }: any) => runs.filter((x) => match(x, where)).map((r) => ({ ...r })),
+      findMany: async ({ where }: any) => {
+        const { session: sw, ...rest } = where;
+        return runs
+          .filter((x) => match(x, rest))
+          .filter(() => !sw || (session.hasHumanParticipant === sw.hasHumanParticipant && session.humanLeftAt && session.humanLeftAt <= sw.humanLeftAt.lte))
+          .map((r) => ({ ...r, session: { humanLeftAt: session.humanLeftAt } }));
+      },
       update: async ({ where, data }: any) => {
         const r = runs.find((x) => match(x, where));
         const { events: ev, ...rest } = data;
@@ -115,6 +121,32 @@ describe('survey runs: each way a conversation ends (#1186)', () => {
     expect(runs[0].sessionEnding).toBe('connection_lost');
     await service.submit(token, 'p6', { why: 'net' }, false);
     expect(runs[0]).toMatchObject({ outcome: 'failed', stopReason: 'The connection dropped' });
+  });
+
+  it('gone from a session that stays open: ended after 2 minutes, not before', async () => {
+    const { db, runs, events, session } = fakeDb();
+    const service = new SurveyRunsService(db, {} as any);
+    await toConversation(service, db);
+    session.hasHumanParticipant = false;
+    session.humanLeftAt = new Date(Date.now() + 1000);
+    await service.endStepsOfParticipantsWhoLeft(new Date(Date.now() + 60_000));
+    expect(runs[0].status).toBe('IN_SESSION');
+    await service.endStepsOfParticipantsWhoLeft(new Date(Date.now() + 3 * 60_000));
+    expect(runs[0]).toMatchObject({ status: 'IN_PROGRESS', sessionEnding: 'connection_lost', currentPageId: 'p6' });
+    expect(events.find((e) => e.type === 'session_ended').data).toMatchObject({ source: 'server', serverCause: 'participant_gone' });
+    // The conversation lasted until they left, not until the sweep noticed.
+    const started = events.find((e) => e.type === 'session_started').at.getTime();
+    expect(events.find((e) => e.type === 'session_ended').data.durationSeconds).toBe(Math.round((session.humanLeftAt.getTime() - started) / 1000));
+  });
+
+  it('a leave from before this conversation started does not count', async () => {
+    const { db, runs, session } = fakeDb();
+    session.hasHumanParticipant = false;
+    session.humanLeftAt = new Date(Date.now() - 3_600_000);
+    const service = new SurveyRunsService(db, {} as any);
+    await toConversation(service, db);
+    await service.endStepsOfParticipantsWhoLeft(new Date(Date.now() + 3 * 60_000));
+    expect(runs[0].status).toBe('IN_SESSION');
   });
 
   it('agent error: a failed agent counts even if the browser said otherwise', async () => {
