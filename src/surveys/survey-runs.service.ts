@@ -24,7 +24,7 @@ import {
 
 /** What the participant's browser is told about where they are. */
 export type RunView =
-  | { step: 'page'; token: string; page: unknown; answers: Answers; canGoBack: boolean; texts: SurveyContent['settings']['texts']; showNoAnswer: boolean; progress: null }
+  | { step: 'page'; token: string; page: unknown; answers: Answers; canGoBack: boolean; texts: SurveyContent['settings']['texts']; showNoAnswer: boolean; conditionAnswers: Answers; progress: null }
   | { step: 'session'; token: string; title: string; intro: string; sessionId: string | null; joinPath: string | null; publicToken: string | null }
   | { step: 'finished'; token: string; outcome: string | null };
 
@@ -149,7 +149,7 @@ export class SurveyRunsService {
     }
     const answers = run.answers as Answers;
     const known = run.shownOrders as ShownOrders;
-    const { page: shown, shownOrders } = renderPage(page, answers, run.id, known);
+    const { page: shown, shownOrders, conditionAnswers } = renderPage(page, answers, run.id, known);
     // Store the order this participant sees the first time they see it.
     const fresh = Object.keys(shownOrders).filter((k) => !known[k]);
     if (fresh.length) {
@@ -167,6 +167,8 @@ export class SurveyRunsService {
       canGoBack: backTarget(content, run.history as string[]) !== null,
       texts: content.settings.texts,
       showNoAnswer: content.settings.showNoAnswer,
+      // Earlier answers a same-page condition also checks (see renderPage).
+      conditionAnswers,
       // Never a page count: conditions can hide pages (#1184).
       progress: null,
     };

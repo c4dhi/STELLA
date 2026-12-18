@@ -55,10 +55,23 @@ describe('survey run: pages in order', () => {
 });
 
 describe('survey run: what the participant sees', () => {
-  it('leaves out hidden components', () => {
+  it('leaves out components hidden by earlier pages, and leaves same-page conditions to the browser', () => {
     const page = survey().pages[1];
-    expect(renderPage(page, { used: 'no' }, 'run1', {}).page.components.map((c) => c.id)).not.toContain('which');
-    expect(renderPage(page, { used: 'yes' }, 'run1', {}).page.components.map((c) => c.id)).toContain('which');
+    // "which" depends on "used", asked on the same page: sent, marked live.
+    const which = renderPage(page, {}, 'run1', {}).page.components.find((c) => c.id === 'which') as any;
+    expect(which.liveCondition).toBe(true);
+    const later = survey().pages[4];
+    later.components[0].condition = { match: 'all', rules: [{ questionId: 'used', op: 'equals', value: 'yes' }] };
+    expect(renderPage(later, { used: 'no' }, 'run1', {}).page.components).toHaveLength(0);
+    expect(renderPage(later, { used: 'yes' }, 'run1', {}).page.components).toHaveLength(1);
+  });
+
+  it('sends the earlier answers a same-page condition also needs', () => {
+    const page = survey().pages[1];
+    const which = page.components.find((c) => c.id === 'which')!;
+    which.condition = { match: 'all', rules: [{ questionId: 'used', op: 'equals', value: 'yes' }, { questionId: 'consent', op: 'equals', value: 'true' }] };
+    const r = renderPage(page, { consent: true, other: 'x' }, 'run1', {});
+    expect(r.conditionAnswers).toEqual({ consent: true });
   });
 
   it('shuffles per participant, returns the order shown, and keeps a stored order', () => {
@@ -130,6 +143,13 @@ describe('survey run: checking a page on Continue', () => {
     expect(checkPage(s, p1, {}, {}, false).errors).toEqual({ consent: 'required' });
     expect(checkPage(s, p1, {}, { consent: false }, false).declinedConsent).toBe(true);
     expect(checkPage(s, p1, {}, { consent: true }, false)).toMatchObject({ declinedConsent: false, errors: {} });
+  });
+
+  it('lets a participant decline even when the page has a required question', () => {
+    const req = survey();
+    req.pages[0].components.push({ id: 'name', type: 'free_text', question: 'Name', answer: 'required' } as any);
+    expect(checkPage(req, req.pages[0], {}, { consent: false }, false)).toMatchObject({ declinedConsent: true, errors: {} });
+    expect(checkPage(req, req.pages[0], {}, { consent: true }, false).errors).toEqual({ name: 'required' });
   });
 
   it('checks a slider against its range and step', () => {

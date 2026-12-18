@@ -90,24 +90,37 @@ export function renderPage(
   answers: Answers,
   runId: string,
   known: ShownOrders,
-): { page: SurveyPage; shownOrders: ShownOrders } {
+): { page: SurveyPage; shownOrders: ShownOrders; conditionAnswers: Answers } {
   const shown: ShownOrders = {};
-  const components: SurveyComponent[] = [];
+  const components: (SurveyComponent & { liveCondition?: true })[] = [];
+  const onPage = new Set(pageAnswerKeys(page));
+  const conditionAnswers: Answers = {};
   for (const c of page.components) {
-    if (!evaluateCondition(c.condition, answers)) continue;
+    // A condition on an answer given on this same page is checked in the
+    // browser as the participant answers; the earlier answers it also needs
+    // are sent along. Any other condition is settled here.
+    const live = !!c.condition?.rules.some((r) => onPage.has(r.questionId));
+    if (live) {
+      for (const r of c.condition!.rules) {
+        if (!onPage.has(r.questionId) && answers[r.questionId] !== undefined) conditionAnswers[r.questionId] = answers[r.questionId];
+      }
+    } else if (!evaluateCondition(c.condition, answers)) {
+      continue;
+    }
+    const extra = live ? { liveCondition: true as const } : {};
     if ((c.type === 'single_choice' || c.type === 'multiple_choice') && c.order === 'shuffle') {
       const options = known[c.id] ? reorder(c.options, known[c.id]) : shownOrder(c.options, 'shuffle', `${runId}:${c.id}`);
       shown[c.id] = options.map((o) => o.id);
-      components.push({ ...c, options });
+      components.push({ ...c, options, ...extra });
     } else if (c.type === 'matrix' && c.rowOrder === 'shuffle') {
       const rows = known[c.id] ? reorder(c.rows, known[c.id]) : shownOrder(c.rows, 'shuffle', `${runId}:${c.id}`);
       shown[c.id] = rows.map((r) => r.id);
-      components.push({ ...c, rows });
+      components.push({ ...c, rows, ...extra });
     } else {
-      components.push(c);
+      components.push({ ...c, ...extra });
     }
   }
-  return { page: { ...page, components }, shownOrders: shown };
+  return { page: { ...page, components }, shownOrders: shown, conditionAnswers };
 }
 
 /** Puts items in a stored order; items the order doesn't name go last, as entered. */
@@ -235,6 +248,8 @@ export function checkPage(
       }
     }
   }
+  // Not agreeing ends the survey, whatever else on the page is unanswered.
+  if (declinedConsent) return { accepted, errors: {}, reminders: [], declinedConsent };
   return { accepted, errors, reminders: Object.keys(errors).length ? [] : reminders, declinedConsent };
 }
 
