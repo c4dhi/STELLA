@@ -5,7 +5,7 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { useAuthStore } from '../../store/authStore'
 import { useFeatureFlagsStore } from '../../store/featureFlagsStore'
 
-export type SettingsSection = 'profile' | 'preferences' | 'personas' | 'plan-builder' | 'agent-configs' | 'env-vars' | 'agent-library' | 'inbox' | 'analytics' | 'admin' | 'platform' | 'mcp' | 'connectors' | 'agent-review'
+export type SettingsSection = 'profile' | 'preferences' | 'personas' | 'plan-builder' | 'survey-templates' | 'agent-configs' | 'env-vars' | 'agent-library' | 'inbox' | 'analytics' | 'admin' | 'platform' | 'mcp' | 'connectors' | 'agent-review'
 
 interface SettingsSidebarProps {
   activeSection: SettingsSection
@@ -101,6 +101,17 @@ const sections: SectionItem[] = [
         <polygon points="12 2 2 7 12 12 22 7 12 2" />
         <polyline points="2 17 12 22 22 17" />
         <polyline points="2 12 12 17 22 12" />
+      </svg>
+    ),
+  },
+  {
+    id: 'survey-templates',
+    label: 'Survey Templates',
+    description: 'Study pages around a session',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <rect x="4" y="3" width="16" height="18" rx="2" />
+        <path d="M8 8h8M8 12h8M8 16h5" />
       </svg>
     ),
   },

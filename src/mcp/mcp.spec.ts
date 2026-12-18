@@ -46,6 +46,7 @@ import { CreateEnvVarTemplateDto } from '../env-var-templates/dto/create-env-var
 import { UpdateEnvVarTemplateDto } from '../env-var-templates/dto/update-env-var-template.dto.js';
 import { GeneratePlanTemplateDto } from '../plan-templates/dto/generate-plan-template.dto.js';
 import { QueryMessagesDto } from '../user-messages/dto/user-message.dto.js';
+import { SurveysTools } from './tools/surveys.tools.js';
 
 const USER = {
   userId: 'u1',
@@ -950,6 +951,28 @@ function setup() {
       id: 'cap2',
     })),
   };
+  const surveyTemplate = { id: 'st1', name: 'Survey', description: null, version: 2, myRole: 'owner', owner: { id: 'u1' }, updatedAt: 'now', content: {}, shares: [] };
+  const surveyTemplates = {
+    list: jest.fn(async (_u: string) => [surveyTemplate]),
+    get: jest.fn(async (_id: string, _u: string) => surveyTemplate),
+    create: jest.fn(async (_u: string, dto: any) => ({ ...surveyTemplate, ...dto })),
+    update: jest.fn(async (_id: string, _u: string, dto: any) => ({ ...surveyTemplate, ...dto })),
+    duplicate: jest.fn(async () => ({ ...surveyTemplate, id: 'st2' })),
+    remove: jest.fn(async () => ({ message: 'Survey template deleted' })),
+    share: jest.fn(async () => surveyTemplate),
+    unshare: jest.fn(async () => ({ message: 'Access removed' })),
+  };
+  const projectSurveys = {
+    get: jest.fn(async (_p: string) => ({ id: 'ps1', version: 1 })),
+    useTemplate: jest.fn(async () => ({ id: 'ps1' })),
+    update: jest.fn(async () => ({ id: 'ps1' })),
+    pullTemplate: jest.fn(async () => ({ id: 'ps1', notCarriedOver: [] })),
+    saveAsTemplate: jest.fn(async () => ({ ...surveyTemplate, id: 'st3' })),
+    remove: jest.fn(async () => ({ message: 'Survey removed from this project' })),
+  };
+  const surveyImages = {
+    upload: jest.fn(async (_u: string, buf: Buffer) => ({ id: 'img1', sizeBytes: buf.length, path: '/survey-images/img1' })),
+  };
   const providers = [
     new CatalogTools(agentImages as any, tts as any),
     new PersonasTools(personas as any),
@@ -982,6 +1005,7 @@ function setup() {
     new SecretRequestsTools(secretRequests as any, urls as any),
     new AgentUploadsTools(agentUploadService as any),
     new UserMessagesTools(userMessages as any),
+    new SurveysTools(surveyTemplates as any, projectSurveys as any, surveyImages as any, access),
     new AdminTools(admin as any, capacity as any),
   ];
   const factory = new McpServerFactory(providers, audit as any);
@@ -1010,6 +1034,9 @@ function setup() {
     userMessages,
     admin,
     capacity,
+    surveyTemplates,
+    projectSurveys,
+    surveyImages,
     audit,
     tool,
   };
@@ -1057,9 +1084,12 @@ describe('MCP server over the SDK client', () => {
       'env_var_templates_delete',
       'personas_delete',
       'plan_templates_delete',
+      'project_survey_delete',
       'projects_delete',
       'session_invitations_delete',
       'sessions_delete',
+      'survey_template_shares_delete',
+      'survey_templates_delete',
       'user_messages_delete',
     ]);
   });
@@ -1982,9 +2012,11 @@ describe('One shape for every tool', () => {
       'env_var_templates_update',
       'personas_update',
       'plan_templates_update',
+      'project_survey_update',
       'projects_public_update',
       'projects_update',
       'sessions_update',
+      'survey_templates_update',
     ]);
     for (const t of updates) {
       const keys = Object.keys(t.inputSchema.properties ?? {});
@@ -4577,5 +4609,43 @@ describe('MCP whoami reports the server version and tool count (#240)', () => {
     const { factory } = setup();
     const client = await connect(factory, READ);
     expect(client.getInstructions()).toMatch(/toolCount.*reconnect/s);
+  });
+});
+
+describe('MCP survey tools (#1184)', () => {
+  it('lists templates as summaries without content', async () => {
+    const { factory, tool } = setup();
+    const r: any = await factory.run(tool('survey_templates_list'), {}, READ);
+    expect(r.structuredContent.items[0]).toEqual(expect.objectContaining({ id: 'st1', myRole: 'owner', version: 2 }));
+    expect(r.structuredContent.items[0]).not.toHaveProperty('content');
+  });
+
+  it('validates writes with the REST DTOs and passes the caller', async () => {
+    const { factory, tool, surveyTemplates } = setup();
+    const bad: any = await factory.run(tool('survey_templates_update'), { surveyTemplateId: 'st1', name: 'x' }, READ_WRITE);
+    expect(parse(bad).error.status).toBe(400); // baseVersion missing
+    await factory.run(tool('survey_templates_update'), { surveyTemplateId: 'st1', baseVersion: 2, name: 'x' }, READ_WRITE);
+    expect(surveyTemplates.update).toHaveBeenCalledWith('st1', 'u1', expect.objectContaining({ baseVersion: 2, name: 'x' }));
+    await factory.run(tool('survey_template_shares_set'), { surveyTemplateId: 'st1', email: 'lea@example.org', role: 'EDIT' }, READ_WRITE);
+    expect(surveyTemplates.share).toHaveBeenCalledWith('st1', 'u1', { email: 'lea@example.org', role: 'EDIT' });
+  });
+
+  it("refuses a project's survey to non-members, as ProjectAccessGuard does", async () => {
+    const { factory, tool, projectSurveys } = setup();
+    const r: any = await factory.run(tool('project_survey_get'), { projectId: 'other' }, READ);
+    expect(parse(r).error.status).toBe(404);
+    expect(projectSurveys.get).not.toHaveBeenCalled();
+    const ok: any = await factory.run(tool('project_survey_set'), { projectId: 'p1', surveyTemplateId: 'st1' }, READ_WRITE);
+    expect(ok.isError).toBeFalsy();
+    expect(projectSurveys.useTemplate).toHaveBeenCalledWith('p1', 'u1', 'st1');
+  });
+
+  it('uploads a base64 image and refuses one over 5 MB before decoding', async () => {
+    const { factory, tool, surveyImages } = setup();
+    const ok: any = await factory.run(tool('survey_images_upload'), { dataBase64: Buffer.from('png').toString('base64') }, READ_WRITE);
+    expect(ok.structuredContent).toMatchObject({ id: 'img1' });
+    const big: any = await factory.run(tool('survey_images_upload'), { dataBase64: 'A'.repeat(7_100_000) }, READ_WRITE);
+    expect(parse(big).error.status).toBe(400);
+    expect(surveyImages.upload).toHaveBeenCalledTimes(1);
   });
 });

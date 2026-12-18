@@ -1,4 +1,5 @@
 import type { DeclaredEnv } from './agentSettings'
+import type { SurveyContent } from '../components/settings/SurveyBuilder/surveyContent'
 // TypeScript types for Session Management Server API
 // Based on session-management-server/docs/TYPESCRIPT_TYPES.md
 
@@ -1033,6 +1034,115 @@ export interface UpdatePlanTemplateDto {
   name?: string
   description?: string
   content?: PlanContent
+}
+
+// ============================================================================
+// Survey Template Types (#1184)
+// ============================================================================
+
+/** The caller's access to a template: owner, can edit, or can use (read-only). */
+export type SurveyTemplateRole = 'owner' | 'edit' | 'use'
+export type SurveyShareRole = 'EDIT' | 'USE'
+
+export interface SurveyUserRef {
+  id: string
+  name: string | null
+  email: string
+}
+
+export interface SurveyTemplateShare {
+  id: string
+  templateId: string
+  userId: string
+  role: SurveyShareRole
+  createdAt: string
+  user: SurveyUserRef
+}
+
+export interface SurveyTemplate {
+  id: string
+  ownerId: string
+  owner: SurveyUserRef
+  name: string
+  description: string | null
+  content: SurveyContent
+  /** Bumped on every save; a save names the version it was based on. */
+  version: number
+  updatedById: string | null
+  createdAt: string
+  updatedAt: string
+  myRole: SurveyTemplateRole
+  /** Only filled for the owner. */
+  shares: SurveyTemplateShare[]
+}
+
+export interface CreateSurveyTemplateDto {
+  name: string
+  description?: string
+  /** Omit for an empty survey with neutral defaults. */
+  content?: SurveyContent
+}
+
+export interface UpdateSurveyTemplateDto {
+  baseVersion: number
+  name?: string
+  description?: string
+  content?: SurveyContent
+}
+
+/** A save refused because someone saved a newer version (HTTP 409). */
+export interface SurveySaveConflict {
+  statusCode: 409
+  message: string
+  currentVersion?: number
+  updatedById?: string | null
+}
+
+export function isSurveySaveConflict(error: unknown): error is SurveySaveConflict {
+  return !!error && typeof error === 'object' && (error as { statusCode?: unknown }).statusCode === 409
+}
+
+/** A change a project's copy made to its template version. */
+export interface SurveyCopyChange {
+  kind: 'page' | 'component' | 'settings'
+  id: string
+  change: 'added' | 'removed' | 'changed'
+}
+
+/** A project's own copy of a survey template. */
+export interface ProjectSurvey {
+  id: string
+  projectId: string
+  templateId: string | null
+  templateVersion: number | null
+  /** The template content the copy started from (or was last updated to). */
+  baseContent: SurveyContent | null
+  content: SurveyContent
+  version: number
+  createdAt?: string
+  updatedAt?: string
+  template: { id: string; name: string; version: number } | null
+  changes: SurveyCopyChange[]
+  templateHasNewerVersion: boolean
+}
+
+/** A project change that could not be kept when pulling a newer template version. */
+export interface SurveyNotCarriedOver {
+  kind: 'page' | 'component'
+  id: string
+  reason: string
+}
+
+export interface PulledProjectSurvey extends ProjectSurvey {
+  notCarriedOver: SurveyNotCarriedOver[]
+}
+
+export interface SurveyImageUpload {
+  id: string
+  mimeType: string
+  sizeBytes: number
+  /** Relative to the API base URL. */
+  path: string
 }
 
 // ============================================================================

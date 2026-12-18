@@ -166,6 +166,142 @@ Draft a plan from a plain-language description, using the plan generator. Nothin
 
 Answers `500` if the platform has no `OPENAI_PLAN_GENERATOR_API_KEY` configured — the generator is disabled, not refusing this particular request.
 
+## Study surveys
+
+Survey templates, sharing them with other users, a project's own copy, and images. See [Survey templates](../guides/survey-templates.md). Template writes check the content like the builder does. A survey document is `{ schemaVersion: 1, settings, pages }`; read one with `survey_templates_get` before writing one.
+
+### `survey_templates_list` · `mcp:read`
+
+The user's survey templates and those shared with them.
+
+**Inputs:** none.
+
+**Returns:** `{ items }`. Each item has `id`, `name`, `description`, `version`, `myRole` (`owner`, `edit` or `use`), `owner` and `updatedAt`, but not the content.
+
+### `survey_templates_get` · `mcp:read`
+
+One survey template in full.
+
+**Inputs:** `surveyTemplateId`.
+
+**Returns:** the template, including `content`, `version` and `myRole`. For the owner, `shares` lists who it is shared with; for anyone else it is empty.
+
+### `survey_templates_create` · `mcp:write`
+
+Create a survey template owned by the user.
+
+**Inputs:**
+
+| Input | Type | Notes |
+|---|---|---|
+| `name` | string, 1–255 | |
+| `description` | string, ≤ 2000, *optional* | |
+| `content` | object, *optional* | The survey. Left out, the template starts empty, with neutral settings |
+
+**Returns:** the new template, as `survey_templates_get` shows it.
+
+### `survey_templates_update` · `mcp:write`
+
+Change a survey template the user owns or can edit.
+
+**Inputs:** `surveyTemplateId`, `baseVersion` (the `version` the change is based on), plus any fields of `survey_templates_create`. A new `content` replaces the whole survey.
+
+**Returns:** the template, as `survey_templates_get` shows it. If someone saved since `baseVersion`, the call fails with `409`: get the template again and reapply the change.
+
+### `survey_templates_duplicate` · `mcp:write`
+
+Copy a survey template the user can see into a new one they own, named "`<name>` (Copy)".
+
+**Inputs:** `surveyTemplateId`.
+
+**Returns:** the new template, as `survey_templates_get` shows it.
+
+### `survey_templates_delete` · `mcp:delete`
+
+Delete a survey template. Only its owner can. Projects that use it keep their own copy.
+
+**Inputs:** `surveyTemplateId`.
+
+**Returns:** `{ message }`.
+
+### `survey_template_shares_set` · `mcp:write`
+
+Share a survey template the user owns with another STELLA user, or change their role.
+
+**Inputs:**
+
+| Input | Type | Notes |
+|---|---|---|
+| `surveyTemplateId` | string | |
+| `email` | string | The other user's exact email address |
+| `role` | `EDIT` or `USE` | `EDIT` changes pages and components; `USE` uses and duplicates it, read-only |
+
+**Returns:** the template, as `survey_templates_get` shows it.
+
+### `survey_template_shares_delete` · `mcp:delete`
+
+Remove a user's access to a survey template. The owner can remove anyone; a user can remove themself.
+
+**Inputs:** `surveyTemplateId`, `userId` (from the template's `shares`).
+
+**Returns:** `{ message }`.
+
+### `project_survey_get` · `mcp:read`
+
+The project's own copy of a survey.
+
+**Inputs:** `projectId`.
+
+**Returns:** `{ survey }`, or `{ survey: null }` when the project has none. The survey has `content`, `version`, `templateId`, `templateVersion`, `changes` (what the project changed relative to the template, by page or component) and `templateHasNewerVersion`.
+
+### `project_survey_set` · `mcp:write`
+
+Give the project its own copy of a survey template the user can use. It replaces any survey the project had. Later template edits never reach the copy.
+
+**Inputs:** `projectId`, `surveyTemplateId`.
+
+**Returns:** `{ survey }`, as `project_survey_get` shows it.
+
+### `project_survey_update` · `mcp:write`
+
+Change the project's copy. The template is untouched.
+
+**Inputs:** `projectId`, `baseVersion`, `content`. `content` replaces the whole survey.
+
+**Returns:** `{ survey }`. A stale `baseVersion` fails with `409`.
+
+### `project_survey_pull_template` · `mcp:write`
+
+Move the project's copy onto its template's current version, keeping the project's own changes.
+
+**Inputs:** `projectId`, `baseVersion`.
+
+**Returns:** the survey, plus `notCarriedOver`: the project's changes that couldn't be kept because the new version removed their page or component, each with `kind`, `id` and `reason`.
+
+### `project_survey_save_as_template` · `mcp:write`
+
+Save the project's copy as a new survey template owned by the user.
+
+**Inputs:** `projectId`, `name`.
+
+**Returns:** the new template, as `survey_templates_get` shows it.
+
+### `project_survey_delete` · `mcp:delete`
+
+Remove the survey from the project. Its template is untouched.
+
+**Inputs:** `projectId`.
+
+**Returns:** `{ message }`.
+
+### `survey_images_upload` · `mcp:write`
+
+Upload an image for an image component. Participants see it without logging in.
+
+**Inputs:** `dataBase64`: a PNG, JPEG, GIF or WebP file, base64-encoded, at most 5 MB. The type is read from the file itself; SVG is refused.
+
+**Returns:** `{ id, mimeType, sizeBytes, path }`. Put `id` in the component's `imageId`.
+
 ## Agent types and configurations
 
 An agent configuration holds the pipeline settings for one agent type, as sparse overrides of that type's defaults.

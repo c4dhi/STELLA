@@ -23,6 +23,7 @@ const sidebars: SidebarsConfig = {
         'guides/authentication',
         'guides/text-sessions',
         'guides/public-projects',
+        'guides/survey-templates',
       ],
     },
     {

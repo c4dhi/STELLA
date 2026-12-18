@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { SurveysModule } from './surveys/surveys.module.js';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { AppController } from './app.controller.js';
@@ -83,6 +84,7 @@ const envFilePath = process.env.NODE_ENV === 'production' ? '.env.production' : 
     McpOAuthModule,
     ConnectorsModule,
     SecretRequestsModule,
+    SurveysModule,
   ],
   controllers: [AppController],
   providers: [

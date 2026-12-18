@@ -18,6 +18,7 @@ import { ProjectInvitationsModule } from '../project-invitations/project-invitat
 import { ProjectsModule } from '../projects/projects.module.js';
 import { SecretRequestsModule } from '../secret-requests/secret-requests.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
+import { SurveysModule } from '../surveys/surveys.module.js';
 import { StateMachineModule } from '../state-machine/state-machine.module.js';
 import { UserMessagesModule } from '../user-messages/user-messages.module.js';
 import { McpEnabledGuard } from './guards/mcp-enabled.guard.js';
@@ -42,6 +43,7 @@ import { PlatformSettingsTools } from './tools/platform-settings.tools.js';
 import { ProjectsTools } from './tools/projects.tools.js';
 import { SessionsTools } from './tools/sessions.tools.js';
 import { UserMessagesTools } from './tools/user-messages.tools.js';
+import { SurveysTools } from './tools/surveys.tools.js';
 
 // Adding a domain: write a *.tools.ts provider and list it here.
 const TOOL_PROVIDERS = [
@@ -59,6 +61,7 @@ const TOOL_PROVIDERS = [
   SecretRequestsTools,
   AgentUploadsTools,
   UserMessagesTools,
+  SurveysTools,
   AdminTools,
 ];
 
@@ -77,6 +80,7 @@ import { TtsModule } from '../tts/tts.module.js';
     ProjectsModule,
     ProjectInvitationsModule,
     SessionsModule,
+    SurveysModule,
     StateMachineModule,
     InvitationsModule,
     AgentsModule,

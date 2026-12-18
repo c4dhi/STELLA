@@ -14,6 +14,7 @@ import ShareProjectModal from '../components/modals/ShareProjectModal'
 import ProfileButton from '../components/layout/ProfileButton'
 import { ProjectOverviewBanner } from '../components/dashboard/ProjectOverviewBanner'
 import { ProjectTitle } from '../components/dashboard/ProjectTitle'
+import ProjectSurveyPanel from '../components/dashboard/ProjectSurveyPanel'
 import ProjectModal from '../components/modals/ProjectModal'
 import { useToastStore } from '../store/toastStore'
 import { usePageVisibility } from '../hooks/usePageVisibility'
@@ -386,6 +387,9 @@ export default function SessionsDashboard() {
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-6 py-8">
+        {/* The project's survey copy (#1184) */}
+        <ProjectSurveyPanel projectId={projectId} />
+
         {/* Actions Bar */}
         <motion.div
           className="mb-6 flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between"
