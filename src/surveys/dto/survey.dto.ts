@@ -105,3 +105,11 @@ export class EndSurveySessionDto {
   @IsIn(['completed', 'time_limit', 'connection_lost', 'agent_error', 'left'])
   ending: 'completed' | 'time_limit' | 'connection_lost' | 'agent_error' | 'left';
 }
+
+/** Starting a survey run: the query of the link the participant opened (#1187). */
+export class StartSurveyRunDto {
+  /** URL parameters as given; only the names the survey keeps are stored. */
+  @IsObject()
+  @IsOptional()
+  query?: Record<string, unknown>;
+}

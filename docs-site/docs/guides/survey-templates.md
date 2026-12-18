@@ -43,6 +43,10 @@ A page or a question can be shown only when earlier answers match, for example "
 
 Pages after the session page can also depend on **how the session ended**: completed, time limit, connection lost, agent error or left. For example, show *Why did you stop?* only when it didn't end as completed.
 
+### Screening
+
+A questions page before the session page can **end the survey after this page**, for example "when *How old are you?* is less than 18". In the page's settings, set *End the survey after this page* to *When…* and add the rules. They can use questions on that page and before it. A participant who matches finishes there, without the conversation, as *screened out*. Everyone else goes on as usual.
+
 ## Neutral by default
 
 The survey tool shouldn't steer participants. Everything it adds by itself starts neutral, and you change a default only on purpose:
@@ -118,7 +122,7 @@ Each participant's record holds their answers, their session, and the following.
   The server wins where it is certain: completed, time limit and agent error. Otherwise the participant's report stands. A participant who leaves the conversation without coming back to the survey is recorded as *connection lost* once they have been gone for 2 minutes, or when the session closes, whichever is first. Opening their link later continues the survey from the page that ending leads to.
 - **Outcome**, when they finish:
   - *completed*: the conversation completed or reached its time limit;
-  - *screened out*: a condition ended the survey before the conversation;
+  - *screened out*: a screening page ended the survey before the conversation (see [Screening](#screening));
   - *failed*: connection lost or agent error;
   - *dropped out*: they ended the conversation themselves;
   - *declined consent*.
@@ -126,6 +130,23 @@ Each participant's record holds their answers, their session, and the following.
   A participant who stops partway has no outcome; their last step shows where.
 - **Reason for stopping.** Mark one question as *This asks why they stopped*. It must be a single choice, multiple choice or free text question on a page after the session. Its answer is kept as the participant's reason. **Add page → "Why did you stop?"** adds a ready-made page: one optional question with neutral reasons, shown only when the conversation didn't complete or reach its time limit.
 - **Only the answers on the path taken.** If a participant goes Back and changes an answer, so that a page they already answered no longer applies, that page's answers are dropped when they finish.
+
+## Panels such as Prolific
+
+In **Survey settings**, under *Panels such as Prolific*:
+
+- **URL parameters to keep.** Name the parameters the panel adds to your link. STELLA stores them on the participant, next to their answers. Parameters not on the list are ignored. **Add Prolific parameters** adds `PROLIFIC_PID`, `STUDY_ID` and `SESSION_ID`. The panel then shows what to append to the survey link you give the panel. For Prolific that is `?PROLIFIC_PID={{%PROLIFIC_PID%}}&STUDY_ID={{%STUDY_ID%}}&SESSION_ID={{%SESSION_ID%}}`.
+- **Where participants go.** Set one web address per outcome. The end page shows *Thank you* and moves on after a moment. A *Continue* link stays in case the redirect is blocked. Leave an outcome empty to keep the thank-you page.
+  - *Completed*: finished the survey.
+  - *Screened out*: a [screening](#screening) page ended the survey early, or they did not consent.
+  - *Failed*: connection lost, agent error, or they left the conversation.
+
+  A redirect can contain a kept parameter as `{PROLIFIC_PID}` and the participant code as `{code}`. Both are filled in for each participant.
+- **Also show the participant code.** For panels that ask participants to paste a code. The code has 8 characters. It starts with `s-` when screened out and `f-` when failed, as STELLA's session codes do. With a code shown, the page waits for the participant to copy it and click *Continue*.
+
+On a public link, a browser that opens the link again with the same parameters continues where it was. A link with other parameters starts a new participant, for example a second panel participant on a shared computer.
+
+The template carries these settings as defaults, and a project's copy can change them.
 
 ## Over MCP
 

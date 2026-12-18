@@ -113,3 +113,42 @@ describe('builder helpers', () => {
     expect(withConsentVersion({ ...saved, consentVersion: 4 }, saved).consentVersion).toBe(3)
   })
 })
+
+describe('panel settings in the mirror (#1187)', () => {
+  it('accepts Prolific settings and refuses a bad redirect, the same as the server', () => {
+    const c = emptySurveyContent()
+    c.settings.panel = {
+      keepParams: ['PROLIFIC_PID', 'STUDY_ID', 'SESSION_ID'],
+      redirects: { completed: 'https://app.prolific.com/submissions/complete?cc=C1' },
+      showCode: false,
+    }
+    expect(validateSurveyContent(c)).toEqual([])
+    c.settings.panel = { keepParams: ['bad name'], redirects: { failed: 'javascript:alert(1)' }, showCode: false }
+    expect(validateSurveyContent(c).map((e) => e.split(':')[0]).sort()).toEqual([
+      'settings.panel.keepParams[0]', 'settings.panel.redirects.failed',
+    ])
+  })
+})
+
+describe('screening in the builder (#1187)', () => {
+  it('only a questions page before the session can screen, on its own questions and earlier ones', async () => {
+    const { canScreen, screeningTargets } = await import('./builderUtils')
+    const c = fullSurvey()
+    const session = c.pages.findIndex((p) => p.kind === 'session')
+    const qs = c.pages.slice(0, session).filter((p) => p.kind === 'questions')
+    const before = qs[qs.length - 1]
+    expect(canScreen(c, before.id)).toBe(true)
+    expect(canScreen(c, c.pages[session].id)).toBe(false)
+    expect(canScreen(c, c.pages[session + 1].id)).toBe(false)
+    const ids = screeningTargets(c, before.id).map((t) => t.id)
+    for (const comp of before.components) if (comp.type !== 'text' && comp.type !== 'image') expect(ids.join()).toContain(comp.id)
+  })
+
+  it('the mirror refuses screening after the session, as the server does', () => {
+    const c = fullSurvey()
+    const session = c.pages.findIndex((p) => p.kind === 'session')
+    const q = c.pages[0].components.find((x) => x.type !== 'text' && x.type !== 'image')!
+    c.pages[session + 1].endSurveyIf = { match: 'all', rules: [{ questionId: q.id, op: 'answered' }] }
+    expect(validateSurveyContent(c).join()).toContain('only a questions page before the session')
+  })
+})

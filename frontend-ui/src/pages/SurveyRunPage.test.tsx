@@ -325,3 +325,49 @@ describe('coming back to a conversation that was started', () => {
     expect(screen.queryByRole('button', { name: 'Return to the conversation' })).toBeNull()
   })
 })
+
+describe('the end page with a panel (#1187)', () => {
+  const finished = (over: Record<string, unknown>) => ({ step: 'finished', token: 'run1', outcome: 'completed', ...over })
+
+  it('redirects to the outcome URL after a short pause, with a link if it does not', async () => {
+    const assign = vi.fn()
+    const original = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign } })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.getSurveyRun.mockResolvedValue(finished({ redirectUrl: 'https://app.prolific.com/submissions/complete?cc=C1' }))
+      renderAt()
+      await screen.findByText('You have finished. Taking you back…')
+      expect(screen.getByRole('link', { name: 'Continue' }).getAttribute('href')).toBe('https://app.prolific.com/submissions/complete?cc=C1')
+      expect(assign).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1600)
+      expect(assign).toHaveBeenCalledWith('https://app.prolific.com/submissions/complete?cc=C1')
+    } finally {
+      vi.useRealTimers()
+      Object.defineProperty(window, 'location', { configurable: true, value: original })
+    }
+  })
+
+  it('shows the code and waits for the participant when there is one to copy', async () => {
+    const assign = vi.fn()
+    const original = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign } })
+    try {
+      api.getSurveyRun.mockResolvedValue(finished({ outcome: 'screened_out', redirectUrl: 'https://panel.example/r', participantCode: 's-ABCD2345' }))
+      renderAt()
+      expect((await screen.findByTestId('participant-code')).textContent).toBe('s-ABCD2345')
+      expect(screen.getByRole('link', { name: 'Continue' }).getAttribute('href')).toBe('https://panel.example/r')
+      await new Promise((r) => setTimeout(r, 1700))
+      expect(assign).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original })
+    }
+  })
+
+  it('without a redirect the thank-you page stays as before', async () => {
+    api.getSurveyRun.mockResolvedValue(finished({ redirectUrl: null, participantCode: null }))
+    renderAt()
+    expect(await screen.findByText('You have finished. You can close this page.')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Continue' })).toBeNull()
+  })
+})
