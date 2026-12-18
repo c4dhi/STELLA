@@ -11,7 +11,8 @@ interface Props {
   targets: ConditionTarget[]
   onChange: (c: Condition | undefined) => void
   /** "question" or "page", for the wording. */
-  subject: 'question' | 'page'
+  /** 'screening': when the survey ends after this page (#1187). */
+  subject: 'question' | 'page' | 'screening'
 }
 
 const NUMERIC_OPS: ConditionOp[] = ['gt', 'gte', 'lt', 'lte']
@@ -26,10 +27,13 @@ export default function ConditionEditor({ condition, targets, onChange, subject 
   const isDark = useIsDark()
   const mode = condition ? 'if' : 'always'
 
+  const screening = subject === 'screening'
   if (targets.length === 0 && !condition) {
     return (
       <p className={`text-caption ${faint(isDark)}`}>
-        Always shown. A condition can only use questions shown before this {subject}, and there are none yet.
+        {screening
+          ? 'Never. Screening uses questions on this page or before it, and there are none yet.'
+          : `Always shown. A condition can only use questions shown before this ${subject}, and there are none yet.`}
       </p>
     )
   }
@@ -40,11 +44,11 @@ export default function ConditionEditor({ condition, targets, onChange, subject 
   return (
     <div>
       <Segmented
-        ariaLabel={`Show this ${subject}`}
+        ariaLabel={screening ? 'End the survey after this page' : `Show this ${subject}`}
         value={mode}
         options={[
-          { value: 'always', label: 'Always' },
-          { value: 'if', label: 'Only if…' },
+          { value: 'always', label: screening ? 'Never' : 'Always' },
+          { value: 'if', label: screening ? 'When…' : 'Only if…' },
         ]}
         onChange={(v) => {
           if (v === 'always') onChange(undefined)

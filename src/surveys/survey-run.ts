@@ -46,6 +46,11 @@ function nextVisibleFrom(content: SurveyContent, fromIndex: number, answers: Ans
   return null;
 }
 
+/** Screening (#1187): this page ends the survey for these answers. */
+export function screensOut(page: SurveyPage, answers: Answers): boolean {
+  return page.kind === 'questions' && !!page.endSurveyIf && page.endSurveyIf.rules.length > 0 && evaluateCondition(page.endSurveyIf, answers);
+}
+
 /** The page after `currentId` for this participant, or null when the survey is done. */
 export function nextPageId(content: SurveyContent, currentId: string, answers: Answers): string | null {
   return nextVisibleFrom(content, pageIndex(content, currentId), answers);
@@ -333,6 +338,8 @@ export function pathPageIds(content: SurveyContent, answers: Answers): string[] 
     if (page.kind === 'session') {
       if (!ending) break;
       id = pageAfterSession(content, ending, answers);
+    } else if (screensOut(page, answers)) {
+      break;
     } else {
       id = nextPageId(content, id, answers);
     }

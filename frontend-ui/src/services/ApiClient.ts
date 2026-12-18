@@ -1471,13 +1471,13 @@ class SessionManagementClient {
   }
 
   /** Starts a new survey run for a public link whose project has a survey. */
-  async startPublicSurveyRun(publicToken: string): Promise<{ token: string }> {
-    return this.participantRequest(`/p/${encodeURIComponent(publicToken)}/survey`, 'POST', {})
+  async startPublicSurveyRun(publicToken: string, query: Record<string, string> = {}): Promise<{ token: string }> {
+    return this.participantRequest(`/p/${encodeURIComponent(publicToken)}/survey`, 'POST', { query })
   }
 
   /** The invited participant's survey run; the same run every time. */
-  async surveyRunForInvitation(invitationToken: string): Promise<{ token: string }> {
-    return this.participantRequest(`/join/${encodeURIComponent(invitationToken)}/survey`, 'POST', {})
+  async surveyRunForInvitation(invitationToken: string, query: Record<string, string> = {}): Promise<{ token: string }> {
+    return this.participantRequest(`/join/${encodeURIComponent(invitationToken)}/survey`, 'POST', { query })
   }
 
   async getSurveyRun(token: string): Promise<SurveyRunView> {

@@ -1197,7 +1197,15 @@ export type SurveyRunView =
       /** Set for a public-link participant. */
       publicToken: string | null
     }
-  | { step: 'finished'; token: string; outcome: 'completed' | 'declined_consent' | string | null }
+  | {
+      step: 'finished'
+      token: string
+      outcome: 'completed' | 'declined_consent' | string | null
+      /** Where the survey sends this outcome, e.g. back to Prolific (#1187). */
+      redirectUrl?: string | null
+      /** Shown when the survey shows participant codes. */
+      participantCode?: string | null
+    }
 
 export type SurveyAnswerProblem = 'required' | 'invalid'
 

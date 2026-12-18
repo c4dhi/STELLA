@@ -1,5 +1,7 @@
 /** Right panel: page settings and survey-wide settings (#1184). */
-import type { SessionEnding, SurveyContent, SurveyPage, SurveySettings } from './surveyContent'
+import type { PanelOutcome, PanelSettings, SessionEnding, SurveyContent, SurveyPage, SurveySettings } from './surveyContent'
+import { DEFAULT_PANEL, MAX_PARAMS, PARAM_NAME, PROLIFIC_PARAMS, isRedirectUrl } from './surveyContent'
+import { useState } from 'react'
 import { ENDINGS, ENDING_LABELS, PAGE_KIND_LABELS, type ConditionTarget } from './builderUtils'
 import ConditionEditor from './ConditionEditor'
 import { Field, Toggle, faint, strong, useIsDark } from './fields'
@@ -7,12 +9,15 @@ import { Field, Toggle, faint, strong, useIsDark } from './fields'
 export function PageSettings({
   page,
   targets,
+  screenTargets,
   onChange,
   onDelete,
   readOnly,
 }: {
   page: SurveyPage
   targets: ConditionTarget[]
+  /** Questions on this page and before it; set only where the page may screen participants out (#1187). */
+  screenTargets?: ConditionTarget[]
   onChange: (p: SurveyPage) => void
   onDelete: () => void
   readOnly: boolean
@@ -36,6 +41,20 @@ export function PageSettings({
               targets={targets}
               onChange={(condition) => onChange({ ...page, condition })}
             />
+          </div>
+        )}
+        {screenTargets && (
+          <div className="mb-4">
+            <span className={`block text-body-sm font-medium mb-1.5 ${strong(isDark)}`}>End the survey after this page</span>
+            <ConditionEditor
+              subject="screening"
+              condition={page.endSurveyIf}
+              targets={screenTargets}
+              onChange={(endSurveyIf) => onChange({ ...page, endSurveyIf })}
+            />
+            <p className={`text-caption mt-2 ${faint(isDark)}`}>
+              For screening: who matches finishes here as screened out, without the conversation.
+            </p>
           </div>
         )}
         {page.kind === 'fulltext' && (
@@ -200,7 +219,112 @@ export function SurveySettingsPanel({
             />
           </Field>
         ))}
+        <PanelSection panel={settings.panel ?? DEFAULT_PANEL} onChange={(panel) => set({ panel })} />
       </fieldset>
     </div>
+  )
+}
+
+const REDIRECT_LABELS: Record<PanelOutcome, { label: string; hint: string }> = {
+  completed: { label: 'Completed', hint: 'Finished the survey.' },
+  screened_out: { label: 'Screened out', hint: 'A screening page ended the survey early, or they did not consent.' },
+  failed: { label: 'Failed', hint: 'Connection lost, agent error, or they left the conversation.' },
+}
+
+/** URL parameters, a redirect per outcome and participant codes, for panels such as Prolific (#1187). */
+function PanelSection({ panel, onChange }: { panel: PanelSettings; onChange: (p: PanelSettings) => void }) {
+  const isDark = useIsDark()
+  const [draft, setDraft] = useState('')
+  const draftOk = PARAM_NAME.test(draft) && !panel.keepParams.includes(draft) && panel.keepParams.length < MAX_PARAMS
+  const add = (names: readonly string[]) =>
+    onChange({ ...panel, keepParams: [...panel.keepParams, ...names.filter((n) => !panel.keepParams.includes(n))].slice(0, MAX_PARAMS) })
+  const isProlific = PROLIFIC_PARAMS.every((n) => panel.keepParams.includes(n))
+  const linkSuffix = panel.keepParams.length
+    ? '?' + panel.keepParams.map((n) => `${n}={{%${n}%}}`).join('&')
+    : ''
+  return (
+    <>
+      <div className={`text-caption font-medium uppercase tracking-wider mt-6 mb-2 ${faint(isDark)}`}>
+        Panels such as Prolific
+      </div>
+      <Field label="URL parameters to keep" hint="Stored on the participant and shown in results and export. Others are ignored.">
+        <div className="flex flex-wrap gap-1.5 mb-2">
+          {panel.keepParams.map((n) => (
+            <span key={n} className="inline-flex items-center gap-1 rounded-md border border-border dark:border-border-dark px-2 py-0.5 text-body-sm font-mono">
+              {n}
+              <button
+                type="button"
+                aria-label={`Remove ${n}`}
+                className={faint(isDark)}
+                onClick={() => onChange({ ...panel, keepParams: panel.keepParams.filter((x) => x !== n) })}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <input
+            className="input-field font-mono"
+            placeholder="PARAMETER_NAME"
+            aria-label="New URL parameter"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value.trim())}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && draftOk) {
+                e.preventDefault()
+                add([draft])
+                setDraft('')
+              }
+            }}
+          />
+          <button type="button" className="btn-secondary" disabled={!draftOk} onClick={() => (add([draft]), setDraft(''))}>
+            Add
+          </button>
+        </div>
+        <button type="button" className="btn-secondary mt-2" disabled={isProlific} onClick={() => add(PROLIFIC_PARAMS)}>
+          {isProlific ? 'Prolific parameters added ✓' : 'Add Prolific parameters'}
+        </button>
+        {linkSuffix && (
+          <p className={`text-caption mt-2 break-all ${faint(isDark)}`}>
+            Add this to the end of the survey link you give the panel:{' '}
+            <code className="font-mono">{linkSuffix}</code>
+          </p>
+        )}
+      </Field>
+      {(Object.keys(REDIRECT_LABELS) as PanelOutcome[]).map((o) => {
+        const v = panel.redirects[o] ?? ''
+        const bad = v !== '' && !isRedirectUrl(v)
+        return (
+          <Field
+            key={o}
+            label={`Where participants go: ${REDIRECT_LABELS[o].label}`}
+            hint={bad ? <span className="text-red-600">Must be a full web address starting with https://</span> : REDIRECT_LABELS[o].hint}
+          >
+            <input
+              className="input-field"
+              type="url"
+              placeholder="No redirect: the thank-you page stays"
+              value={v}
+              onChange={(e) => {
+                const redirects = { ...panel.redirects }
+                if (e.target.value.trim()) redirects[o] = e.target.value.trim()
+                else delete redirects[o]
+                onChange({ ...panel, redirects })
+              }}
+            />
+          </Field>
+        )
+      })}
+      <p className={`text-caption mb-3 ${faint(isDark)}`}>
+        A redirect can use a kept parameter as {'{PROLIFIC_PID}'} and the participant code as {'{code}'}.
+      </p>
+      <Toggle
+        label="Also show the participant code"
+        checked={panel.showCode}
+        onChange={(showCode) => onChange({ ...panel, showCode })}
+        hint="For panels that ask participants to paste a code. It starts with s- when screened out and f- when failed."
+      />
+    </>
   )
 }

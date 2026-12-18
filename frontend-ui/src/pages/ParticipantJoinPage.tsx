@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertCircle, Loader2, Clock, RefreshCw, MessageSquareText, ArrowRight } from 'lucide-react';
+import { linkQuery } from '../lib/linkQuery';
 import { apiClient } from '../services/ApiClient';
 import type {
   InvitationDetails,
@@ -91,7 +92,7 @@ export default function ParticipantJoinPage() {
         if (data.hasSurvey && data.surveyStep !== 'IN_SESSION') {
           const run = data.surveyRunToken
             ? { token: data.surveyRunToken }
-            : await apiClient.surveyRunForInvitation(token);
+            : await apiClient.surveyRunForInvitation(token, linkQuery(window.location.search));
           navigate(`/s/${run.token}`, { replace: true });
           return;
         }
