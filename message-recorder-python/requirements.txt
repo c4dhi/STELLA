@@ -1,6 +1,6 @@
 # LiveKit SDK for real-time communication
 livekit==1.3.0
-livekit-api==1.2.2
+livekit-api==2.0.1
 
 # HTTP client for API communication
 aiohttp==3.14.5
