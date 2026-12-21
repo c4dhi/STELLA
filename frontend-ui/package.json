@@ -39,7 +39,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/mocker": "^5.1.1",
     "autoprefixer": "^10.7.0",
-    "jsdom": "^29.1.1",
+    "jsdom": "^31.0.1",
     "oxlint": "1.94.0",
     "postcss": "^8.5.18",
     "prettier": "^3.10.1",
