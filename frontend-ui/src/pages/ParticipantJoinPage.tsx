@@ -215,8 +215,12 @@ export default function ParticipantJoinPage() {
   }, [pageState, token, navigate]);
 
   // Accept invitation and join session
+  // Once only: the button stays clickable while its screen fades out, and a
+  // second accept is a second participant, which starts a second agent.
+  const acceptingRef = useRef(false);
   const handleAcceptInvitation = useCallback(async () => {
-    if (!token) return;
+    if (!token || acceptingRef.current) return;
+    acceptingRef.current = true;
 
     setPageState('LOADING');
 
@@ -240,6 +244,7 @@ export default function ParticipantJoinPage() {
 
       setPageState('SESSION_VIEW');
     } catch (err: any) {
+      acceptingRef.current = false;
       console.error('Failed to accept invitation:', err);
       setError(err.message || 'Failed to join session');
       setPageState('ERROR');
