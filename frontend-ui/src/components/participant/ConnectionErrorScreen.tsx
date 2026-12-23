@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import ParticipantCode from './ParticipantCode'
+import ProlificWarning from './ProlificWarning'
 
 /**
  * Replaces the session screen when the participant can't connect or is cut off.
@@ -28,10 +29,11 @@ export default function ConnectionErrorScreen({ message, code }: ConnectionError
         <p className="text-white/50 text-sm">{message}</p>
         {code && (
           <div className="mt-6">
-            <p className="text-white/60 text-sm mb-3">
-              Please enter the following code in your survey to report the problem:
+            <p className="text-white/80 text-base mb-3">
+              To report the problem, copy the code below, go back to the survey tab in your browser and paste the code there.
             </p>
             <ParticipantCode label="Your Connection Error Code" code={code} />
+            <ProlificWarning />
           </div>
         )}
       </div>

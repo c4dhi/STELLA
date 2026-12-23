@@ -1,5 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import ParticipantCode from './ParticipantCode'
+import ProlificWarning from './ProlificWarning'
 import { Clock } from 'lucide-react'
 
 /** Shown to the participant when the session ends at its time limit. */
@@ -47,11 +48,18 @@ export default function SessionTimeoutOverlay({ isVisible, code }: SessionTimeou
               initial={{ y: 10, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               transition={{ delay: 0.8, duration: 0.4 }}
-              className="text-white/60 text-sm leading-relaxed"
+              className={code ? 'text-white/80 text-base leading-relaxed' : 'text-white/60 text-sm leading-relaxed'}
             >
-              {code
-                ? 'Your session reached its time limit. Please return to your survey and enter the code below.'
-                : 'Your session reached its time limit. Thank you for participating! You can close this window now.'}
+              {code ? (
+                <>
+                  <strong className="block mb-2 font-medium text-white">
+                    Your session reached its time limit. Please return to the survey to continue.
+                  </strong>
+                  Copy the code below, go back to the survey tab in your browser and paste the code there.
+                </>
+              ) : (
+                'Your session reached its time limit. Thank you for participating! You can close this window now.'
+              )}
             </motion.p>
 
             {code && (
@@ -62,6 +70,7 @@ export default function SessionTimeoutOverlay({ isVisible, code }: SessionTimeou
                 className="mt-6"
               >
                 <ParticipantCode label="Your Time Limit Code" code={code} />
+                <ProlificWarning />
               </motion.div>
             )}
           </motion.div>

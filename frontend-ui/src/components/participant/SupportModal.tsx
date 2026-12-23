@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import { HelpCircle, X } from 'lucide-react'
 import ParticipantCode from './ParticipantCode'
+import ProlificWarning from './ProlificWarning'
 
 interface SupportModalProps {
   isOpen: boolean
@@ -21,7 +22,7 @@ export default function SupportModal({ isOpen, onClose, failureCode }: SupportMo
           onClick={onClose}
         >
           <motion.div
-            className="w-full max-w-md mx-4 rounded-2xl bg-gray-900/95 border border-white/10 backdrop-blur-md shadow-2xl overflow-hidden"
+            className="w-full max-w-md mx-4 rounded-2xl bg-gray-900/95 border border-white/10 backdrop-blur-md shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto"
             initial={{ scale: 0.9, opacity: 0, y: 20 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.9, opacity: 0, y: 20 }}
@@ -74,9 +75,10 @@ export default function SupportModal({ isOpen, onClose, failureCode }: SupportMo
               {failureCode && (
                 <div className="mt-4 p-4 rounded-xl bg-violet-500/10 border border-violet-400/20">
                   <p className="text-xs text-white/60 mb-3">
-                    If a technical issue prevented you from completing the session, please enter the following code in your survey to report the problem:
+                    If a technical issue prevented you from completing the session, copy the code below, go back to the survey tab in your browser and paste the code there to report the problem.
                   </p>
                   <ParticipantCode label="Your Failure Code" code={failureCode} />
+                  <ProlificWarning />
                 </div>
               )}
             </div>

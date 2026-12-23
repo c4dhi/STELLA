@@ -1,5 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import ParticipantCode from './ParticipantCode'
+import ProlificWarning from './ProlificWarning'
 import { CheckCircle2 } from 'lucide-react'
 
 /** Shown to the participant when the agent completes the session. */
@@ -40,18 +41,25 @@ export default function SessionCompletedOverlay({ isVisible, code }: SessionComp
               transition={{ delay: 0.6, duration: 0.4 }}
               className="text-2xl font-light text-white mb-3"
             >
-              Session Complete
+              {code ? 'Interview complete' : 'Session Complete'}
             </motion.h2>
 
             <motion.p
               initial={{ y: 10, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               transition={{ delay: 0.8, duration: 0.4 }}
-              className="text-white/60 text-sm leading-relaxed"
+              className={code ? 'text-white/80 text-base leading-relaxed' : 'text-white/60 text-sm leading-relaxed'}
             >
-              {code
-                ? 'Thank you for participating! Please copy the code below and paste it into your survey to confirm your participation.'
-                : 'Thank you for participating! You can close this window now.'}
+              {code ? (
+                <>
+                  <strong className="block mb-2 font-medium text-white">
+                    Please return to the survey to continue. The study is not finished yet.
+                  </strong>
+                  Copy the code below, go back to the survey tab in your browser, paste the code there and click “Next”.
+                </>
+              ) : (
+                'Thank you for participating! You can close this window now.'
+              )}
             </motion.p>
 
             {code && (
@@ -61,7 +69,8 @@ export default function SessionCompletedOverlay({ isVisible, code }: SessionComp
                 transition={{ delay: 1.0, duration: 0.4 }}
                 className="mt-6"
               >
-                <ParticipantCode label="Your Completion Code" code={code} />
+                <ParticipantCode label="Your Interview Code" code={code} />
+                <ProlificWarning />
               </motion.div>
             )}
           </motion.div>
