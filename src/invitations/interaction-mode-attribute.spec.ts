@@ -40,8 +40,9 @@ describe('the participant carries its interaction mode as a LiveKit attribute (#
       surveyRun: { findFirst: jest.fn(async () => null) },
       invitation: {
         findUnique: jest.fn(async () => invitation),
-        update: jest.fn(async () => ({})),
+        updateMany: jest.fn(async () => ({ count: 1 })),
       },
+      $transaction: async (fn: any) => fn(prisma),
       participant: {
         create: jest.fn(async ({ data }: any) => ({ id: 'part1', ...data })),
         update: jest.fn(async () => ({})),

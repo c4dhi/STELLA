@@ -236,7 +236,8 @@ describe('InvitationsService — participant codes setting', () => {
       participant: { id: 'p1', identity: 'i1', name: 'user-12345', leftAt: new Date(), lastSeenAt: null },
     };
     prisma.invitation.findUnique = jest.fn(async () => invitation);
-    prisma.invitation.update = jest.fn(async () => ({}));
+    prisma.invitation.updateMany = jest.fn(async () => ({ count: 1 }));
+    prisma.$transaction = async (fn: any) => fn(prisma);
     prisma.participant = {
       create: jest.fn(async () => ({ id: 'p1', identity: 'i1', name: 'user-12345' })),
       update: jest.fn(async () => ({})),
@@ -246,8 +247,15 @@ describe('InvitationsService — participant codes setting', () => {
       authService: { generateParticipantToken: () => 'jwt' },
       conversationStartsFor: jest.fn(async () => 'participant'),
     });
-    return { service, invitation };
+    return { service, invitation, prisma };
   }
+
+  it('refuses the slower of two accepts at the same moment', async () => {
+    const { service, prisma } = joining(null);
+    // The invitation was PENDING when read, but somebody else has it by now.
+    prisma.invitation.updateMany.mockImplementation(async () => ({ count: 0 }));
+    await expect(service.accept('tok', {} as any)).rejects.toThrow('already been used');
+  });
 
   it.each([true, false])('tells a joining participant the project setting (%s)', async (shows) => {
     const { service } = joining({ showParticipantCodes: shows });

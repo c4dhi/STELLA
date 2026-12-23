@@ -30,6 +30,7 @@ import ConnectionErrorScreen from './ConnectionErrorScreen'
 import SessionCompletedOverlay from './SessionCompletedOverlay'
 import { COMPLETION_SCREEN_CAP_MS, completionReadingTimeMs } from '../../lib/completionScreen'
 import SessionTimeoutOverlay from './SessionTimeoutOverlay'
+import { createAgentReadyGate } from '../../lib/agentReadyGate'
 import ConversationEndedOverlay from './ConversationEndedOverlay'
 import { TEXT_FACE, VisualizerType, isTextFace } from '../face/types'
 import PermissionsModal from './PermissionsModal'
@@ -307,6 +308,10 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const localStreamRef = useRef<MediaStream | null>(null)
   const publishedAudioTrackRef = useRef<LocalTrackPublication | null>(null)
+  // The microphone is first published once the agent can hear it.
+  const agentGate = useMemo(() => createAgentReadyGate(), [])
+  useEffect(() => () => agentGate.close(), [agentGate])
+  const publishingMicRef = useRef(false)
   const audioContextRef = useRef<AudioContext | null>(null)
   const analyserRef = useRef<AnalyserNode | null>(null)
   const pendingAudioElementRef = useRef<HTMLAudioElement | null>(null)  // Audio element waiting for user interaction
@@ -345,6 +350,9 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
         // never fires for it. Tell any agent already here the room's mode too.
         for (const participant of newRoom.remoteParticipants.values()) {
           if (participant.identity.startsWith('agent-')) {
+            // Both join times are the server's, so the device's clock is not involved.
+            const joinedAt = newRoom.localParticipant.joinedAt?.getTime() ?? 0
+            agentGate.agentJoined(joinedAt - (participant.joinedAt?.getTime() ?? joinedAt))
             setTimeout(() => void announceInteractionMode(clientChannel, interactionModeRef.current), 1000)
           }
         }
@@ -642,7 +650,8 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
   // Handle data received (transcripts, agent_text, etc.)
   // Format matches PeerTransport handling for consistency
   const handleDataReceived = useCallback(
-    (payload: Uint8Array) => {
+    (payload: Uint8Array, sender?: RemoteParticipant) => {
+      if (sender?.identity.startsWith('agent-')) agentGate.agentSpokeUp()
       try {
         const decoder = new TextDecoder()
         const envelope = JSON.parse(decoder.decode(payload))
@@ -914,7 +923,7 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
         console.error('Error parsing data:', error)
       }
     },
-    [pendingCorrelationIds, sessionData.identity, sessionData.participantName, sessionData.maxSessionDurationSeconds, applySpeechProgress, noteTeleprompterText, noteEmotionCues, clearTeleprompterText, clientChannel]
+    [pendingCorrelationIds, sessionData.identity, sessionData.participantName, sessionData.maxSessionDurationSeconds, applySpeechProgress, noteTeleprompterText, noteEmotionCues, clearTeleprompterText, clientChannel, agentGate]
   )
 
   // Handle room disconnection
@@ -950,6 +959,7 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
     // attribute before it speaks (#281). Tell it over the channel too, once it
     // has had a moment to start listening, for an agent on an older SDK.
     if (participant.identity.startsWith('agent-')) {
+      agentGate.agentJoined()
       setTimeout(() => void announceInteractionMode(clientChannel, interactionModeRef.current), 1000)
     }
     // Skip agents and the message recorder
@@ -966,10 +976,11 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
       eventType: 'joined',
       participantName: participant.name || participant.identity,
     }])
-  }, [clientChannel])
+  }, [clientChannel, agentGate])
 
   // Handle participant left (for real-time notifications)
   const handleParticipantDisconnected = useCallback((participant: RemoteParticipant) => {
+    if (participant.identity.startsWith('agent-')) agentGate.agentLeft()
     // Skip agents and the message recorder
     if (participant.identity.startsWith('agent-') || participant.identity === 'message-recorder') {
       return
@@ -984,7 +995,7 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
       eventType: 'left',
       participantName: participant.name || participant.identity,
     }])
-  }, [])
+  }, [agentGate])
 
   // Calculate RMS (Root Mean Square) amplitude from audio samples
   const calculateRMS = (timeData: Uint8Array): number => {
@@ -1130,6 +1141,8 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
       console.warn('[Participant] Cannot toggle microphone - room not connected')
       return
     }
+    // A mute now would miss the track that is just being published.
+    if (publishingMicRef.current) return
 
     // Enable audio on user interaction (browser requirement)
     await enableAudio()
@@ -1170,13 +1183,28 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
           return
         }
 
-        // Publish the audio track to LiveKit (same as PeerTransport.publishAudioTrack)
-        console.log('[Participant] 📤 Publishing audio track...')
-        const publication = await room.localParticipant.publishTrack(audioTrack)
-        publishedAudioTrackRef.current = publication
-        console.log('[Participant] ✓ Audio track published:', publication.trackSid)
-
+        // Publish the audio track to LiveKit (same as PeerTransport.publishAudioTrack),
+        // once the agent is ready: see lib/agentReadyGate.ts.
         setIsMuted(false)
+        agentGate.whenReady(() => {
+          console.log('[Participant] 📤 Publishing audio track...')
+          publishingMicRef.current = true
+          room.localParticipant.publishTrack(audioTrack).then((publication) => {
+            publishedAudioTrackRef.current = publication
+            console.log('[Participant] ✓ Audio track published:', publication.trackSid)
+          }).catch((error) => {
+            console.error('[Participant] ✗ Error publishing microphone:', error)
+            audioTrack.stop()
+            setIsMuted(true)
+          }).finally(() => {
+            publishingMicRef.current = false
+          })
+        })
+      } else if (agentGate.cancelHeld()) {
+        // Muted again before the agent was ready: nothing was published yet
+        localStreamRef.current?.getTracks().forEach(track => track.stop())
+        localStreamRef.current = null
+        setIsMuted(true)
       } else {
         // Soft mute: keep the track published and the mic acquired, go silent
         console.log('[Participant] 🔇 Muting microphone...')
@@ -1188,7 +1216,7 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
     } catch (error) {
       console.error('[Participant] ✗ Error toggling microphone:', error)
     }
-  }, [room, isMuted, enableAudio, sendMuteSignal])
+  }, [room, isMuted, enableAudio, sendMuteSignal, agentGate])
 
   // Sleeping mutes the mic; waking gives it back if sleep is what took it.
   useSleepMicrophone({
@@ -1256,6 +1284,7 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
 
   // Cleanup audio resources
   const cleanupAudio = () => {
+    agentGate.cancelHeld()
     // Cancel audio analysis animation frame
     if (audioAnalysisFrameRef.current) {
       cancelAnimationFrame(audioAnalysisFrameRef.current)
@@ -1289,6 +1318,7 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
   // Mute microphone when session completes or times out
   useEffect(() => {
     if ((sessionCompleted || sessionTimedOut) && (!isMuted || publishedAudioTrackRef.current) && room) {
+      agentGate.cancelHeld()
       // Unpublish audio track
       if (publishedAudioTrackRef.current?.track) {
         room.localParticipant.unpublishTrack(publishedAudioTrackRef.current.track)
@@ -1300,7 +1330,7 @@ export default function ParticipantSessionView({ sessionData, surveyRunToken }: 
       }
       setIsMuted(true)
     }
-  }, [sessionCompleted, sessionTimedOut, isMuted, room])
+  }, [sessionCompleted, sessionTimedOut, isMuted, room, agentGate])
 
   // The completion screen waits until the agent's last message has been heard
   // and read (lib/completionScreen.ts); the microphone above stops at once.
