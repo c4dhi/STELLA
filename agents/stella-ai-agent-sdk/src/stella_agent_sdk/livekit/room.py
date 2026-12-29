@@ -271,8 +271,9 @@ class RoomManager:
             task.cancel()
         self._stream_tasks.clear()
 
-        # Close audio streams
-        for stream in self._audio_streams.values():
+        # Close audio streams. Over a copy: a track can be unsubscribed while a
+        # close awaits, which removes its entry.
+        for stream in list(self._audio_streams.values()):
             await stream.aclose()
         self._audio_streams.clear()
         self._subscribed_tracks.clear()
@@ -425,10 +426,12 @@ class RoomManager:
             # A reader that ended on its own must not leave the identity marked
             # as tracked: _on_track_subscribed would then skip that person's
             # next track as a duplicate, and they would never be heard again.
-            if self._audio_streams.get(identity) is stream:
+            # While disconnecting, disconnect() does the cleanup.
+            if not self._disconnecting and self._audio_streams.get(identity) is stream:
                 self._audio_streams.pop(identity, None)
                 self._subscribed_tracks.pop(identity, None)
                 self._stream_tasks.pop(identity, None)
+                self._close_audio_stream(stream)
 
     def _on_track_unsubscribed(
         self,
