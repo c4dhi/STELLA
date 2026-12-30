@@ -1,3 +1,4 @@
+import { missingEnvVars } from '../../agent-package/env-var-settings.js'
 import { withEnvDefaults } from '../../agents/deploy-request.js'
 import type { AgentRequirements } from '../../agents/agent-requirements.js'
 
@@ -188,7 +189,7 @@ export function buildPodInjectionFromAgentTypeAndConfiguration(
     secretStringData,
     agentConfig,
     agentConfigJson: secretStringData.AGENT_CONFIG,
-    missingRequiredEnvVars: declared.required.filter((name) => resolvedEnvVars[name] === undefined),
+    missingRequiredEnvVars: missingEnvVars(declared, resolvedEnvVars),
     appliedOptionalDefaults: appliedDefaults,
   }
 }

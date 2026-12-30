@@ -59,7 +59,7 @@ Press **Enter** to accept. The wizard walks you through a few chapters:
 
 | Chapter | What it does |
 |---------|--------------|
-| Credentials | Collects `OPENAI_API_KEY` and **auto-generates** `POSTGRES_PASSWORD`, `JWT_SECRET` and `ENV_VAR_ENCRYPTION_KEY` for you |
+| Credentials | Asks which language model to use (`OPENAI_API_KEY`, or your own server) and **auto-generates** `POSTGRES_PASSWORD`, `JWT_SECRET` and `ENV_VAR_ENCRYPTION_KEY` for you |
 | Optional Settings | STT/TTS providers, GPU, data root — safe to skip |
 | Admin | Bootstraps an initial system-admin login, so you can sign in right away (skippable) |
 

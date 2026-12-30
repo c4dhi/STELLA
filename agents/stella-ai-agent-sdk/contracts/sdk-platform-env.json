@@ -2,6 +2,38 @@
   "description": "Environment variables stella-ai-agent-sdk reads for every agent. Generated from stella_agent_sdk.platform_env; do not edit by hand.",
   "env": [
     {
+      "name": "LLM_PROVIDER",
+      "description": "Which language model service the agent uses: 'openai' (needs OPENAI_API_KEY) or 'custom' (needs CUSTOM_LLM_BASE_URL and CUSTOM_LLM_MODEL).",
+      "default": "openai",
+      "group": "llm"
+    },
+    {
+      "name": "CUSTOM_LLM_BASE_URL",
+      "description": "Address of a server that speaks the OpenAI chat completions API, usually ending in /v1. Used when LLM_PROVIDER is 'custom'.",
+      "group": "llm"
+    },
+    {
+      "name": "CUSTOM_LLM_API_KEY",
+      "description": "Key for the custom server. Leave it unset when the server needs none; OPENAI_API_KEY is never sent there.",
+      "group": "llm"
+    },
+    {
+      "name": "CUSTOM_LLM_MODEL",
+      "description": "Model name on the custom server. It replaces the model of every call the agent makes.",
+      "group": "llm"
+    },
+    {
+      "name": "CUSTOM_LLM_REASONING_EFFORT",
+      "description": "How much a custom reasoning model may think, e.g. 'none' or 'low'. Unset sends nothing.",
+      "group": "llm"
+    },
+    {
+      "name": "CUSTOM_LLM_EXTRA_TOKENS",
+      "description": "Tokens added to the limit of every call to a custom model, for models that think before they answer.",
+      "default": "0",
+      "group": "llm"
+    },
+    {
       "name": "INTERRUPT_MODE",
       "description": "Transcript interrupt behaviour: 'none' (turn-based gating) or 'smart' (barge-in with re-prompting).",
       "default": "none",

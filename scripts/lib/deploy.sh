@@ -161,6 +161,11 @@ generate_configmap() {
         -e "s|\${WHISPER_COMPUTE_TYPE}|${WHISPER_COMPUTE_TYPE:-int8}|g" \
         -e "s|\${WHISPER_BEAM_SIZE}|${WHISPER_BEAM_SIZE:-5}|g" \
         -e "s|\${WHISPER_LANGUAGE}|${WHISPER_LANGUAGE:-}|g" \
+        -e "s|\${LLM_PROVIDER}|${LLM_PROVIDER:-openai}|g" \
+        -e "s|\${CUSTOM_LLM_BASE_URL}|${CUSTOM_LLM_BASE_URL:-}|g" \
+        -e "s|\${CUSTOM_LLM_MODEL}|${CUSTOM_LLM_MODEL:-}|g" \
+        -e "s|\${CUSTOM_LLM_REASONING_EFFORT}|${CUSTOM_LLM_REASONING_EFFORT:-}|g" \
+        -e "s|\${CUSTOM_LLM_EXTRA_TOKENS}|${CUSTOM_LLM_EXTRA_TOKENS:-0}|g" \
         -e "s|\${ONNX_PROVIDER}|${ONNX_PROVIDER:-CPUExecutionProvider}|g" \
         -e "s|\${ENABLE_GPU}|${ENABLE_GPU:-false}|g" \
         -e "s|\${VAD_THRESHOLD}|${VAD_THRESHOLD:-0.5}|g" \
@@ -462,8 +467,9 @@ create_secrets() {
         --from-literal=postgres-user="$POSTGRES_USER" \
         --from-literal=postgres-password="$POSTGRES_PASSWORD" \
         --from-literal=database-url="$db_url" \
-        --from-literal=openai-api-key="$OPENAI_API_KEY" \
-        --from-literal=openai-plan-generator-api-key="${OPENAI_PLAN_GENERATOR_API_KEY:-$OPENAI_API_KEY}" \
+        --from-literal=openai-api-key="${OPENAI_API_KEY:-}" \
+        --from-literal=openai-plan-generator-api-key="${OPENAI_PLAN_GENERATOR_API_KEY:-${OPENAI_API_KEY:-}}" \
+        --from-literal=custom-llm-api-key="${CUSTOM_LLM_API_KEY:-}" \
         --from-literal=jwt-secret="${JWT_SECRET:-$(openssl rand -base64 32)}" \
         --from-literal=livekit-api-key="$LIVEKIT_API_KEY" \
         --from-literal=livekit-api-secret="$LIVEKIT_API_SECRET" \

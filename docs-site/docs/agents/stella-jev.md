@@ -100,7 +100,7 @@ Analytics events, with timings and outcomes only and no words: `take_back_held`,
 | `agent.yaml` | Value |
 |---|---|
 | `features` | `persona: true`; plans required, modes `plan` and `companion`; a Configurator configuration required |
-| `env.required` | `OPENAI_API_KEY`, `TYPESAFE_API_KEY`. A deploy without them is refused, and a session won't start without `TYPESAFE_API_KEY` |
+| `env.required` | `TYPESAFE_API_KEY`, and `OPENAI_API_KEY` or a [custom LLM](../architecture/environment-variables.md#custom-llm). A deploy without them is refused, and a session won't start without `TYPESAFE_API_KEY` |
 | `sdk.minVersion` | `0.10.0` (take-back) |
 
 ## Evals

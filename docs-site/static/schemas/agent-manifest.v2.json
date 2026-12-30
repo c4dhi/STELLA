@@ -248,8 +248,28 @@
                 "type": "string",
                 "enum": [
                   "language",
-                  "language-or-auto"
+                  "language-or-auto",
+                  "url"
                 ]
+              },
+              "when": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "is": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "is"
+                ],
+                "additionalProperties": false
+              },
+              "required": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -882,7 +902,8 @@
             "type": "string",
             "enum": [
               "language",
-              "language-or-auto"
+              "language-or-auto",
+              "url"
             ]
           },
           "maxLength": {

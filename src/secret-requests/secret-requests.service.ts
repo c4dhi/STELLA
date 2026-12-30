@@ -17,6 +17,7 @@ import { ConnectorsService } from '../connectors/connectors.service.js';
 import { UserMessagesService } from '../user-messages/user-messages.service.js';
 import {
   extractEnvVarSettings,
+  missingEnvVars,
   secretKeys,
 } from '../agent-package/env-var-settings.js';
 import { AGENT_TYPE_MANIFEST_SELECT } from '../agents/agent-requirements.js';
@@ -254,8 +255,11 @@ export class SecretRequestsService {
       where: { id: template.agentTypeId },
       select: AGENT_TYPE_MANIFEST_SELECT,
     });
-    const held = new Set(template.variableKeys);
-    return (declaredEnv(agentType)?.required ?? []).filter((k) => !held.has(k));
+    // Stored secrets come back as names only; any value stands in for them.
+    const stored = Object.fromEntries(template.variableKeys.map((k) => [k, 'stored']));
+    const missing = missingEnvVars(declaredEnv(agentType), { ...stored, ...template.settings });
+    // A link asks for secrets; the other settings can be given in the call.
+    return this.secretKeysFor(template.agentTypeId, missing);
   }
 
   /** The link's page, for its owner. Marks it opened. */

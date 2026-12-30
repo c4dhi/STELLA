@@ -6,7 +6,7 @@
  * asks for nothing; deploying it is refused by the server with the reason.
  */
 import type { DeployRequirements } from './api-types'
-import type { EnvVarSetting } from './agentSettings'
+import { requiredByDefault, type EnvVarSetting } from './agentSettings'
 
 export type AgentMode = 'plan' | 'companion'
 
@@ -41,13 +41,14 @@ export function deployNeeds(
   if (!type) return NONE
   const r = type.requirements
   if (r) {
+    const required = requiredByDefault(r.env)
     return {
       persona: r.persona,
       modes: r.plans ? [...r.plans.modes] : [],
       planRequired: r.plans?.required ?? false,
       configurator: !!r.configurator,
-      requiredEnvVars: [...r.env.required],
-      optionalEnvVars: r.env.optional.map((v) => ({ ...v })),
+      requiredEnvVars: required,
+      optionalEnvVars: r.env.optional.filter((v) => !required.includes(v.name)).map((v) => ({ ...v })),
     }
   }
   return NONE

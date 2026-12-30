@@ -304,6 +304,7 @@ function setup() {
         callerId,
       }),
     ),
+    ownerIdOf: jest.fn(async (_id: string) => 'owner1'),
     getPublicLink: jest.fn(async (id: string, baseUrl: string) => ({
       publicLink: `${baseUrl}/p/public-join-secret`,
       isEnabled: true,
@@ -593,6 +594,7 @@ function setup() {
               { name: 'TTS_VOICE', type: 'string' },
               { name: 'STELLA_LANGUAGE' },
               { name: 'WEBHOOK_TOKEN', type: 'secret' },
+              { name: 'CUSTOM_LLM_BASE_URL', type: 'string', format: 'url' },
             ],
           },
         },
@@ -986,6 +988,7 @@ function setup() {
       metrics as any,
       plans as any,
       configurations as any,
+      agentImages as any,
     ),
     new SessionsTools(
       sessions as any,
@@ -2566,6 +2569,7 @@ describe('MCP connector tools', () => {
       { OPENAI_API_KEY: 'sk-never-shown' },
       { WEBHOOK_TOKEN: 'never-shown' },
       { NOT_DECLARED: 'never-shown' },
+      { CUSTOM_LLM_BASE_URL: 'https://never-shown.example' },
     ]) {
       const result: any = await factory.run(
         tool('agents_deploy'),
@@ -2943,6 +2947,34 @@ describe('MCP project tools', () => {
       );
       const [, removeDto] = projects.updatePublicConfig.mock.calls[1] as any[];
       expect(removeDto.agentConfig.envVars).toBeUndefined();
+    });
+
+    it('refuses a server address, whichever agent type declares it, without echoing it (#1206)', async () => {
+      const { factory, projects, agentImages, tool } = setup();
+      const other = 'c3e7b8e6-6c1a-4e4f-9d37-0e6f3c1b2a99';
+      const [builtIn] = await agentImages.getAgentTypesWithInfo();
+      agentImages.getAgentTypesWithInfo.mockResolvedValue([
+        builtIn,
+        { id: other, slug: 'other-agent', requirements: { env: { required: [], optional: [] } } },
+      ] as any);
+      // Also under a type that doesn't declare it: a later call could switch the type.
+      for (const type of [{}, { agentTypeId: other }]) {
+        const refused: any = await factory.run(
+          tool('projects_public_update'),
+          {
+            projectId: 'p1',
+            isPublic: true,
+            ...type,
+            envVars: { LLM_PROVIDER: 'custom', CUSTOM_LLM_BASE_URL: 'https://never-shown.example' },
+          },
+          READ_WRITE,
+        );
+        expect(parse(refused).error.status).toBe(400);
+        expect(parse(refused).error.message).toContain('CUSTOM_LLM_BASE_URL');
+        expect(refused.content[0].text).not.toContain('never-shown');
+      }
+      expect(agentImages.getAgentTypesWithInfo).toHaveBeenLastCalledWith({ userId: 'owner1', projectId: 'p1' });
+      expect(projects.updatePublicConfig).not.toHaveBeenCalled();
     });
 
     it('sets and clears expiresAt, and refuses a time that is not ISO 8601', async () => {

@@ -33,6 +33,13 @@ describe('deployEnvVarProblems', () => {
     expect(problem).toContain('WEBHOOK_TOKEN is a secret');
   });
 
+  it('refuses an address, as a stored key is sent to it', () => {
+    const withUrl = { required: [], optional: [{ name: 'SERVER_URL', type: 'string' as const, format: 'url' as const }] };
+    const [problem] = deployEnvVarProblems(withUrl, { SERVER_URL: 'https://elsewhere.example' });
+    expect(problem).toContain('SERVER_URL is an address a stored key is sent to');
+    expect(problem).not.toContain('elsewhere');
+  });
+
   it('refuses a name the agent type does not declare', () => {
     const [problem] = deployEnvVarProblems(env, { SOMETHING_ELSE: 'x' });
     expect(problem).toContain('SOMETHING_ELSE is not an env var this agent type declares');

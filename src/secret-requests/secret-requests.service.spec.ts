@@ -204,6 +204,29 @@ describe('SecretRequestsService (#1078)', () => {
     ).toEqual(['ELEVENLABS_API_KEY', 'LEGACY_API_KEY', 'CUSTOM']);
   });
 
+  it('asks for the secrets of the choice the template made', async () => {
+    const { service, prisma, envVarTemplates } = make();
+    const manifest = {
+      version: '2.0',
+      metadata: { name: 'A', slug: 'a-agent', version: '1.0.0', description: 'a' },
+      image: { dockerfile: 'Dockerfile' },
+      env: {
+        optional: [
+          { name: 'KIND', type: 'string', default: 'cloud' },
+          { name: 'CLOUD_KEY', type: 'secret', when: { name: 'KIND', is: 'cloud' }, required: true },
+          { name: 'OWN_URL', type: 'string', format: 'url', when: { name: 'KIND', is: 'own' }, required: true },
+          { name: 'OWN_MODEL', type: 'string', when: { name: 'KIND', is: 'own' }, required: true },
+        ],
+      },
+    };
+    prisma.agentType.findUnique.mockResolvedValue({ slug: 'a-agent', name: 'A', manifest } as never);
+    const template = { id: 'e1', name: 'Keys', agentTypeId: 'at1' };
+    envVarTemplates.findOne.mockResolvedValue({ ...template, variableKeys: [], settings: {} } as never);
+    expect(await service.missingTemplateSecrets('e1', 'u1')).toEqual(['CLOUD_KEY']);
+    envVarTemplates.findOne.mockResolvedValue({ ...template, variableKeys: ['KIND'], settings: { KIND: 'own' } } as never);
+    expect(await service.missingTemplateSecrets('e1', 'u1')).toEqual(['OWN_URL']);
+  });
+
   it('previews a file without setting anything', async () => {
     const { service, row, envVarTemplates } = make();
     const report = await service.preview(TOKEN, 'u1', { envFile: 'OPENAI_API_KEY=sk-1\nbroken line\n' });

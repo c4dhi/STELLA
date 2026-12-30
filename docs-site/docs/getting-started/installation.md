@@ -76,7 +76,7 @@ The wizard collects the minimum required set for you:
 
 | Variable | Source |
 |----------|--------|
-| `OPENAI_API_KEY` | You provide it |
+| `OPENAI_API_KEY` | You provide it, or choose `LLM_PROVIDER=custom` and provide `CUSTOM_LLM_BASE_URL` and `CUSTOM_LLM_MODEL` |
 | `POSTGRES_PASSWORD` | Auto-generated |
 | `JWT_SECRET` | Auto-generated |
 | `ENV_VAR_ENCRYPTION_KEY` | Auto-generated |

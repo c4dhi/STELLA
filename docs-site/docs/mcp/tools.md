@@ -529,7 +529,7 @@ Turn a project public or private, and configure the agent a visitor gets on the 
 | `mode` | `"plan"` or `"companion"`, *optional* | Absent = follow a single plan. `"companion"` talks freely and offers `availablePlanIds` as activities |
 | `availablePlanIds` | up to 20 ids, *optional* | Plans a companion may offer; refused unless `mode` is `"companion"` |
 | `planTemplateId` | id or `null`, *optional* | The single plan the agent follows, stored as a copy of the template as it is now; `null` removes it. Refused with `mode: "companion"` |
-| `envVars` | object of name → string, *optional* | The public agent's own env vars, added or overwritten by name on top of its env var template. Write-only: never returned, and redacted in the MCP audit log |
+| `envVars` | object of name → string, *optional* | The public agent's own env vars, added or overwritten by name on top of its env var template. Write-only: never returned, and redacted in the MCP audit log. An address (`format: url`, such as `CUSTOM_LLM_BASE_URL`) is refused with a 400 that names it, because a stored key is sent there; it goes in an env var template |
 | `removeEnvVarKeys` | up to 100 names, *optional* | Env vars to remove from the public agent's own env vars |
 | `visualizerType` | string, ≤ 50, *optional* | e.g. `sphere`, `face`, `galaxy`, `text` |
 | `visualizerLocked` | boolean, *optional* | |
@@ -830,8 +830,8 @@ One env var template in full.
 
 **Returns:** the same fields as `env_var_templates_list`'s items, plus:
 
-- `settings`: the stored value of each declared setting whose type is readable (`string`, `boolean`, `integer`, `number`, `enum`). Secrets and custom variables still never show a value, only their name in `variableKeys`;
-- `missingSecrets`: the env vars the agent type requires that the template doesn't hold yet. Optional secrets aren't listed; ask for them with `secret_requests_create` and `keys`;
+- `settings`: the stored value of each declared setting whose type is readable (`string`, `boolean`, `integer`, `number`, `enum`). Secrets, addresses (`format: url`) and custom variables still never show a value, only their name in `variableKeys`;
+- `missingSecrets`: the env vars the agent type requires that the template doesn't hold yet, addresses (`format: url`) included. Optional secrets aren't listed; ask for them with `secret_requests_create` and `keys`;
 - `pendingSecretRequest`: the open link for this template, as `{ secretRequestId, keys, expiresAt }`, or `null`. Its URL is shown only once, when the link is made; `secret_requests_create` makes a new one.
 
 ### `env_var_templates_duplicate` · `mcp:write`
@@ -852,10 +852,10 @@ Create a template holding the variables an agent type needs, scoped to exactly t
 |---|---|---|
 | `name` | string, 1–255 | |
 | `description` | string, ≤ 2000, *optional* | |
-| `variables` | object, variable name to value, *optional* | Only settings the agent type declares with a non-secret type (`string`, `boolean`, `integer`, `number`, `enum`) |
+| `variables` | object, variable name to value, *optional* | Only settings the agent type declares with a non-secret type (`string`, `boolean`, `integer`, `number`, `enum`), except an address (`format: url`) |
 | `agentTypeId` | id | A template is scoped to exactly one agent type; it can't be changed after creation |
 
-Refused, saving nothing, when `variables` holds a secret: a declared secret, an untyped setting or a custom variable. The error names them. Also refused, naming each one, when a value does not fit what the agent type declares for it.
+Refused, saving nothing, when `variables` holds a secret: a declared secret, an address (`format: url`, because a stored key is sent there), an untyped setting or a custom variable. The error names them. Also refused, naming each one, when a value does not fit what the agent type declares for it.
 
 **Returns:** the new template, as `env_var_templates_get` shows it, plus `secretRequest`: a [secret request link](#secret-requests) for the required env vars it still lacks, or `null`.
 
@@ -870,7 +870,7 @@ Change a template's name, description or variables.
 | `envVarTemplateId` | id | |
 | `name` | string, 1–255, *optional* | |
 | `description` | string, ≤ 2000, *optional* | |
-| `variables` | object, variable name to value, *optional* | Adds or overwrites non-secret settings by name |
+| `variables` | object, variable name to value, *optional* | Adds or overwrites non-secret settings by name. An address (`format: url`) counts as a secret |
 | `removeKeys` | array of strings, *optional* | Deletes any key by name, secrets included |
 
 `variables` and `removeKeys` are merged onto the existing values, so untouched secrets keep their stored value. A call with a secret in `variables` is refused and saves nothing; its error carries `secretRequest`, a [link](#secret-requests) for exactly those keys. `agentTypeId` isn't here: it can't change after creation — duplicate the template under the desired type instead.
@@ -906,7 +906,7 @@ Start an agent in an active session. Starting takes a while: poll `agents_get` u
 | `agentConfigurationId` | id, *optional* | Required by the STELLA V2 agent type |
 | `envVarTemplateId` | id, *optional* | The template holding the API keys the agent type needs |
 | `connectorBindings` | up to 20 of `{ connectorId, slot?, handle? }`, *optional* | Outside MCP servers the agent may call, from `connectors_list` with the session's `projectId`. Every required connector slot of the agent type needs one, and each must have its token. The agent never receives their tokens |
-| `envVars` | object of name → string, *optional* | Everyday settings for this deploy, on top of `envVarTemplateId`: only the optional, non-secret env vars the agent type declares (`agent_types_get`: `requirements.env.optional`), such as `TTS_VOICE` from `tts_voices_list` or `STELLA_LANGUAGE`, plus `STELLA_CONVERSATION_STARTS` (`agent` or `participant`: who opens the conversation), which every agent takes. A required variable, a `secret`-typed one or an undeclared name is refused with a 400 that names it; those go in an env var template |
+| `envVars` | object of name → string, *optional* | Everyday settings for this deploy, on top of `envVarTemplateId`: only the optional, non-secret env vars the agent type declares (`agent_types_get`: `requirements.env.optional`), such as `TTS_VOICE` from `tts_voices_list` or `STELLA_LANGUAGE`, plus `STELLA_CONVERSATION_STARTS` (`agent` or `participant`: who opens the conversation), which every agent takes. A required variable, a `secret`-typed one, an address (`format: url`) or an undeclared name is refused with a 400 that names it; those go in an env var template |
 | `secretRequestId` | id, *optional* | A deploy override from `secret_requests_create` with this `agentTypeId`, filled by the user. Its values override the template's for this deploy; a key it sets can't also be in `envVars`. One deploy uses it up; a refused deploy gives it back. Refused if it isn't filled in, or was filled more than an hour ago |
 
 It takes no raw configuration and no secret env var values: secrets come from the env var template.

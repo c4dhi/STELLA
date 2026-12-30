@@ -163,6 +163,10 @@ const optionalEnvVarSchema = z
     options: z.array(z.object({ value: z.string(), label: z.string().optional() }).strict()).optional(),
     /** A fixed check for string settings, from ENV_VAR_FORMATS. */
     format: z.enum(ENV_VAR_FORMATS).optional(),
+    /** The setting only applies (is shown, checked and required) while another optional setting has this value. */
+    when: z.object({ name: z.string(), is: z.string() }).strict().optional(),
+    /** With `when`: deploy is refused without it. What every deploy needs belongs in env.required. */
+    required: z.boolean().optional(),
   })
   .strict()
   .superRefine((setting, ctx) => {
@@ -179,6 +183,8 @@ const optionalEnvVarSchema = z
     }
     if (type !== 'string' && setting.format) issue('only string settings take a format', 'format')
     if (type === 'secret' && setting.default !== undefined) issue('secret settings take no default', 'default')
+    if (setting.required && !setting.when) issue('only settings with when can be required; list the others in env.required', 'required')
+    if (setting.required && setting.default !== undefined) issue('a required setting takes no default', 'default')
     if (setting.default !== undefined && setting.agentDefault !== undefined) {
       issue('set default or agentDefault, not both', 'agentDefault')
     }
@@ -692,6 +698,19 @@ export const agentManifestSchema = z
         ctx.addIssue({ code: 'custom', path: ['env'], message: `${name} is both required and optional` })
       }
     }
+
+    const optionalByName = new Map(manifest.env.optional.map((v) => [v.name, v]))
+    manifest.env.optional.forEach(({ name, when }, index) => {
+      if (!when) return
+      const issue = (message: string) =>
+        ctx.addIssue({ code: 'custom', path: ['env', 'optional', index, 'when'], message: `${name}: ${message}` })
+      const other = optionalByName.get(when.name)
+      if (!other || when.name === name) return issue(`when names ${when.name}, which is not another optional setting`)
+      if (other.when) return issue(`when names ${when.name}, which has a when itself`)
+      if (other.type === 'secret') return issue(`when names ${when.name}, which is a secret`)
+      const problem = checkEnvVarValue(other, when.is)
+      if (problem) issue(`${when.name} ${problem}`)
+    })
 
     // configSchema holds user settings only; v1's platform flags have their own blocks now.
     for (const key of findStellaExtensionKeys(manifest.configSchema)) {

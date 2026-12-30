@@ -80,6 +80,8 @@ export class AgentsService {
    * Validate OpenAI API key format
    */
   private validateOpenAIKey(): void {
+    // The server's own AI features then use the custom server, not this key.
+    if (this.configService.get<string>('LLM_PROVIDER')?.trim() === 'custom') return;
     // Logs the key's length only, never any of its characters (#243).
     const report = describeOpenAIKey(this.configService.get<string>('OPENAI_API_KEY'));
     for (const line of report.lines) {

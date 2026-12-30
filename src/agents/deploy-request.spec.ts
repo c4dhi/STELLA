@@ -167,6 +167,18 @@ describe('withEnvDefaults', () => {
     expect(appliedDefaults).toEqual(['TRANSCRIPT_DEBOUNCE_MS'])
   })
 
+  it('leaves out the default of a setting that does not apply', () => {
+    const withWhen = {
+      required: [],
+      optional: [
+        { name: 'KIND', default: 'a' },
+        { name: 'B_ONLY', default: '1', when: { name: 'KIND', is: 'b' } },
+      ],
+    }
+    expect(withEnvDefaults(withWhen, {}).env).toEqual({ KIND: 'a' })
+    expect(withEnvDefaults(withWhen, { KIND: 'b' }).env).toEqual({ KIND: 'b', B_ONLY: '1' })
+  })
+
   it('gives the same env when run again, so restart and wake can pass it', () => {
     const once = withEnvDefaults(env, { OPENAI_API_KEY: 'k' }).env
     expect(withEnvDefaults(env, once).env).toEqual(once)

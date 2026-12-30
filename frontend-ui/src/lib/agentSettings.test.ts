@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applicableSettings,
   checkEnvVarValue,
   defaultLabel,
   invalidSettings,
   migrationNotes,
   removedTemplateKeys,
+  requiredByDefault,
   settingsFromEnv,
   settingsOfType,
   type DeclaredEnv,
@@ -120,5 +122,33 @@ describe('agent settings', () => {
       { key: 'STUDY_ARM', note: 'not declared by this agent: kept as a custom variable' },
       { key: 'TTS_PLAYBACK_MODE', note: 'not declared (did you mean STELLA_TTS_PLAYBACK?): kept as a custom variable' },
     ])
+  })
+})
+
+describe('settings that depend on another one (when)', () => {
+  const env: DeclaredEnv = {
+    required: [],
+    optional: [
+      { name: 'KIND', type: 'enum', group: 'Keys', default: 'cloud', options: [{ value: 'cloud' }, { value: 'own' }] },
+      { name: 'CLOUD_KEY', type: 'secret', group: 'Keys', when: { name: 'KIND', is: 'cloud' }, required: true },
+      { name: 'OWN_URL', type: 'string', format: 'url', group: 'Keys', when: { name: 'KIND', is: 'own' }, required: true },
+    ],
+  }
+  const settings = settingsFromEnv(env)
+  const shown = (values: Record<string, string>) =>
+    settingsTabs(applicableSettings(settings, values)).map((t) => [t.id, t.settings.map((s) => s.name)])
+
+  it('shows the choice first, then what it needs', () => {
+    expect(shown({})).toEqual([['Keys', ['KIND', 'CLOUD_KEY']]])
+    expect(shown({ KIND: 'own' })).toEqual([['Keys', ['KIND', 'OWN_URL']]])
+  })
+
+  it('names what an unchanged deploy needs', () => {
+    expect(requiredByDefault(env)).toEqual(['CLOUD_KEY'])
+  })
+
+  it('checks a typed value against the choice a template made', () => {
+    expect(invalidSettings(settings, { KIND: 'own', OWN_URL: 'x' }, { OWN_URL: 'x' })).toHaveProperty('OWN_URL')
+    expect(invalidSettings(settings, { OWN_URL: 'x' })).toEqual({})
   })
 })

@@ -533,6 +533,28 @@ set_defaults() {
 # Setup Status Detection
 # =============================================================================
 
+# What the language model choice needs: an OpenAI key, or a custom server.
+# Prints one line per problem, nothing when it is complete. Names only.
+# Usage: llm_config_problems
+llm_config_problems() {
+    case "${LLM_PROVIDER:-openai}" in
+        openai)
+            [[ -z "${OPENAI_API_KEY:-}" ]] && echo "OPENAI_API_KEY (or set LLM_PROVIDER=custom to use your own language model server)"
+            ;;
+        custom)
+            if [[ -z "${CUSTOM_LLM_BASE_URL:-}" ]]; then
+                echo "CUSTOM_LLM_BASE_URL (required when LLM_PROVIDER is custom)"
+            elif [[ ! "$CUSTOM_LLM_BASE_URL" =~ ^https?://[^/] ]]; then
+                echo "CUSTOM_LLM_BASE_URL must be an http:// or https:// address"
+            fi
+            [[ -z "${CUSTOM_LLM_MODEL:-}" ]] && echo "CUSTOM_LLM_MODEL (required when LLM_PROVIDER is custom)"
+            [[ "${CUSTOM_LLM_EXTRA_TOKENS:-0}" =~ ^[0-9]+$ ]] || echo "CUSTOM_LLM_EXTRA_TOKENS must be a whole number, 0 or more"
+            ;;
+        *) echo "LLM_PROVIDER='${LLM_PROVIDER}' is not a choice (expected: openai, custom)" ;;
+    esac
+    return 0
+}
+
 # Check if setup has been completed for current environment
 # Returns 0 if setup is complete, 1 if not
 #
@@ -548,7 +570,10 @@ check_setup_status() {
 
     [[ -z "${POSTGRES_PASSWORD:-}" ]] && missing_vars+=("POSTGRES_PASSWORD")
     [[ -z "${JWT_SECRET:-}" ]] && missing_vars+=("JWT_SECRET")
-    [[ -z "${OPENAI_API_KEY:-}" ]] && missing_vars+=("OPENAI_API_KEY")
+    local llm_problem
+    while IFS= read -r llm_problem; do
+        [[ -n "$llm_problem" ]] && missing_vars+=("$llm_problem")
+    done < <(llm_config_problems)
 
     # For production, also check additional requirements
     if [[ "$current_mode" == "production" ]]; then

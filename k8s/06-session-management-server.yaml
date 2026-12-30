@@ -159,6 +159,12 @@ spec:
             secretKeyRef:
               name: stella-ai-secrets
               key: openai-plan-generator-api-key
+        - name: CUSTOM_LLM_API_KEY  # only with LLM_PROVIDER=custom
+          valueFrom:
+            secretKeyRef:
+              name: stella-ai-secrets
+              key: custom-llm-api-key
+              optional: true
         - name: ELEVENLABS_API_KEY
           valueFrom:
             secretKeyRef:

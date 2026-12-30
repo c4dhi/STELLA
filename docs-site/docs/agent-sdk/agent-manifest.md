@@ -207,7 +207,7 @@ STELLA refuses a manifest that breaks any of these:
 - A resource `request` is not above its `limit`, and no limit is above the maximum.
 - `configSchema` is a valid JSON Schema that STELLA can compile, and `defaultConfig` fits it. Values for required settings may be left out of the defaults.
 - `configSchema` uses no regular expressions (`pattern`, `patternProperties`, or a `propertyNames` pattern), anywhere in the document, including parts reached through `$ref`. STELLA checks settings on its server, where a badly written expression can stall it. Use `enum`, `minLength` or `maxLength` instead.
-- An env var is not both required and optional.
+- An env var is not both required and optional. A `when` names another optional setting that has no `when` itself, and a value that setting can have. `required` on an optional entry needs a `when`.
 - Every configuration setting is declared once, across the pipeline slots and `settings:`. A `settings:` key's stage is a `pipelineSchema` node, its declaration holds together (an `enum` lists options, only numbers take a range), and its `default` fits it.
 - `client` event and command names are unique in their list, and each `data` is a JSON Schema STELLA can compile, without regular expressions.
 - Unknown keys are refused, not ignored. A typo like `conectors:` is an error, not a silently missing feature.
@@ -216,7 +216,7 @@ STELLA refuses a manifest that breaks any of these:
 
 STELLA reads the manifest again on every deploy, restart and wake after auto-pause. It refuses the deployment with a 400 that lists every problem when:
 
-- an `env.required` variable is missing or empty;
+- an `env.required` variable is missing or empty, or an `env.optional` one that is `required` and whose `when` applies;
 - `features.plans.required` is set and the deployment has neither a plan nor, for agents with the `companion` mode, a companion session;
 - the deployment brings a plan, a companion session or a Configurator configuration that the manifest doesn't declare;
 - `features.configurator.required` is set and no configuration was picked;
@@ -229,7 +229,7 @@ The agent receives its `defaultConfig` at the top level of `AGENT_CONFIG`, uncha
 
 `env.optional` defaults are shown to the user when deploying and are set on the pod for every variable the deployer leaves empty, on deploy and on restart. A value the deployer enters wins. Keep the agent's own fallback the same as the declared default, for runs outside STELLA.
 
-An `env.optional` entry can also carry a type (`boolean`, `integer`, `number`, `enum`, `string`, `secret`), a label, a tab (`group`), a range or options, and a fixed `format` for strings. The deploy dialog and the template editor show it as one control, and a value that does not fit is refused on save, deploy, restart and wake. The fields are listed in [Environment variables](../architecture/environment-variables.md#manifest-declaration).
+An `env.optional` entry can also carry a type (`boolean`, `integer`, `number`, `enum`, `string`, `secret`), a label, a tab (`group`), a range or options, a fixed `format` for strings, and a `when` that ties it to the value of another setting. The deploy dialog and the template editor show it as one control, and a value that does not fit is refused on save, deploy, restart and wake. The fields are listed in [Environment variables](../architecture/environment-variables.md#manifest-declaration).
 
 ## SDK versions
 

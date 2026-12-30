@@ -6,6 +6,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
+import { serverLlm, type ServerLlm } from '../common/llm-endpoint.js';
 import { GeneratePlanTemplateDto } from './dto/generate-plan-template.dto.js';
 
 // Canonical plan types matching stella-ai-agent-sdk/plan
@@ -75,8 +76,21 @@ export interface GeneratePlanTemplateResponse {
 export class PlanGeneratorService {
   private readonly logger = new Logger(PlanGeneratorService.name);
   private readonly openai: OpenAI | null = null;
+  private readonly llm: ServerLlm = { provider: 'openai' };
 
   constructor(private configService: ConfigService) {
+    try {
+      this.llm = serverLlm((name) => this.configService.get<string>(name));
+    } catch (error) {
+      // Only plan generation needs it; the rest of the server must still start.
+      this.logger.error(`Plan generation disabled: ${(error as Error).message}`);
+      return;
+    }
+    if (this.llm.provider === 'custom') {
+      this.openai = new OpenAI({ baseURL: this.llm.baseURL, apiKey: this.llm.apiKey });
+      this.logger.log(`Plan Generator initialized with a custom LLM (model ${this.llm.model})`);
+      return;
+    }
     const apiKey = this.configService.get<string>(
       'OPENAI_PLAN_GENERATOR_API_KEY',
     );
@@ -95,28 +109,32 @@ export class PlanGeneratorService {
   ): Promise<GeneratePlanTemplateResponse> {
     if (!this.openai) {
       throw new InternalServerErrorException(
-        'Plan generation is not configured. Please set OPENAI_PLAN_GENERATOR_API_KEY.',
+        'Plan generation is not configured. Please set OPENAI_PLAN_GENERATOR_API_KEY, or LLM_PROVIDER=custom and the CUSTOM_LLM_* settings.',
       );
     }
 
     const systemPrompt = this.buildSystemPrompt();
     const userPrompt = this.buildUserPrompt(dto);
+    const custom = this.llm.provider === 'custom' ? this.llm : null;
 
     try {
       const response = await this.openai.chat.completions.create({
-        model: 'gpt-4o',
+        model: custom?.model ?? 'gpt-4o',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
         ],
         response_format: { type: 'json_object' },
         temperature: 0.7,
-        max_tokens: 4000,
+        max_tokens: 4000 + (custom?.extraTokens ?? 0),
+        ...(custom?.reasoningEffort
+          ? { reasoning_effort: custom.reasoningEffort as OpenAI.ReasoningEffort }
+          : {}),
       });
 
       const content = response.choices[0]?.message?.content;
       if (!content) {
-        throw new InternalServerErrorException('Empty response from OpenAI');
+        throw new InternalServerErrorException('Empty response from the language model');
       }
 
       const parsed = JSON.parse(content) as GeneratePlanTemplateResponse;

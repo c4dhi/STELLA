@@ -46,9 +46,71 @@ features:
 
 env:
   required:
-    - OPENAI_API_KEY
     - TYPESAFE_API_KEY
   optional:
+    # Which language model service the agent uses: an OpenAI key, or a server of
+    # your own (LiteLLM, vLLM, Ollama, ...). The SDK reads these.
+    - name: LLM_PROVIDER
+      description: "OpenAI, or a custom server that speaks the OpenAI chat completions API."
+      default: "openai"
+      type: enum
+      label: "Language model"
+      group: Keys
+      options:
+        - { value: openai, label: "OpenAI" }
+        - { value: custom, label: "Custom server" }
+    - name: OPENAI_API_KEY
+      description: "OpenAI API key"
+      type: secret
+      label: "OpenAI API key"
+      group: Keys
+      when: { name: LLM_PROVIDER, is: openai }
+      required: true
+    - name: CUSTOM_LLM_BASE_URL
+      description: "Address of the server, usually ending in /v1. The agent must be able to reach it."
+      type: string
+      format: url
+      label: "Server address"
+      group: Keys
+      unsetLabel: "https://llm.example.org/v1"
+      when: { name: LLM_PROVIDER, is: custom }
+      required: true
+    - name: CUSTOM_LLM_API_KEY
+      description: "Key for the custom server. Leave it empty when the server needs none."
+      type: secret
+      label: "Server API key"
+      group: Keys
+      when: { name: LLM_PROVIDER, is: custom }
+    - name: CUSTOM_LLM_MODEL
+      description: "Model name on the custom server. The agent uses it for everything, whatever model a configuration names."
+      type: string
+      label: "Model"
+      group: Keys
+      when: { name: LLM_PROVIDER, is: custom }
+      required: true
+    - name: CUSTOM_LLM_REASONING_EFFORT
+      description: "How much a reasoning model may think before it answers. Less is faster. Leave unset for a model that does not think."
+      type: enum
+      label: "Reasoning effort"
+      group: Keys
+      unsetLabel: "Model default"
+      when: { name: LLM_PROVIDER, is: custom }
+      options:
+        - { value: none, label: "None" }
+        - { value: minimal, label: "Minimal" }
+        - { value: low, label: "Low" }
+        - { value: medium, label: "Medium" }
+        - { value: high, label: "High" }
+    - name: CUSTOM_LLM_EXTRA_TOKENS
+      description: "Added to the token limit of every call, for a model that thinks before it answers. Without it a short limit can leave an empty answer."
+      default: "0"
+      type: integer
+      label: "Extra tokens for thinking"
+      group: Keys
+      min: 0
+      max: 32000
+      step: 50
+      when: { name: LLM_PROVIDER, is: custom }
     - name: INTERRUPT_MODE
       description: "Transcript interrupt behavior: 'none' (turn-based gating, default) or 'smart' (barge-in with re-prompting)"
       default: "none"

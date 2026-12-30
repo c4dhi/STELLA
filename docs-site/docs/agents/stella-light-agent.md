@@ -66,7 +66,8 @@ Choose `stella-light-agent` when:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `OPENAI_API_KEY` | OpenAI API key | Required |
+| `LLM_PROVIDER` | `openai`, or `custom` for your own server. See [Custom LLM](../architecture/environment-variables.md#custom-llm) | `openai` |
+| `OPENAI_API_KEY` | OpenAI API key | Required with `LLM_PROVIDER=openai` |
 | `OPENAI_MODEL` | Model to use | `gpt-4o-mini` |
 | `STT_PROVIDER` | Speech-to-text provider | `sherpa` |
 | `TTS_PROVIDER` | Text-to-speech provider | `kokoro` |

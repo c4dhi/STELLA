@@ -81,7 +81,7 @@ Users create **Pipeline Configurations** — named, reusable presets that overri
 
 | Variable | Description |
 |----------|-------------|
-| `OPENAI_API_KEY` | OpenAI API key for all LLM calls |
+| `OPENAI_API_KEY` | OpenAI API key for all LLM calls. Not needed with `LLM_PROVIDER=custom`, which needs `CUSTOM_LLM_BASE_URL` and `CUSTOM_LLM_MODEL` instead. See [Custom LLM](../../architecture/environment-variables.md#custom-llm) |
 
 ### Optional
 

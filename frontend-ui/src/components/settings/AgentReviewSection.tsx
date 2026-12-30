@@ -4,6 +4,7 @@ import { useThemeStore } from '../../store/themeStore'
 import { useToastStore } from '../../store/toastStore'
 import { useFeatureFlagsStore } from '../../store/featureFlagsStore'
 import { apiClient } from '../../services/ApiClient'
+import { requiredByDefault } from '../../lib/agentSettings'
 import {
   AgentValidationStatus,
   type AgentReviewBuild,
@@ -36,8 +37,10 @@ export function formatPackageSize(bytes: number | null | undefined): string | nu
 /** What agent.yaml asks of a deployment, as label/value rows. Undeclared things are left out. */
 export function declarationsOf(req: DeployRequirements): [string, string][] {
   const rows: [string, string][] = []
-  if (req.env.required.length > 0) rows.push(['Keys it needs', req.env.required.join(', ')])
-  if (req.env.optional.length > 0) rows.push(['Settings', `${req.env.optional.length} optional`])
+  const required = requiredByDefault(req.env)
+  if (required.length > 0) rows.push(['Keys it needs', required.join(', ')])
+  const optional = req.env.optional.filter((v) => !required.includes(v.name)).length
+  if (optional > 0) rows.push(['Settings', `${optional} optional`])
   if (req.connectors.length > 0) {
     rows.push([
       'Connectors',

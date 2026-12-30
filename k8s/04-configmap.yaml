@@ -86,6 +86,16 @@ data:
   STT_DECODE_DIAGNOSTICS: "${STT_DECODE_DIAGNOSTICS}"            # 0 (default) or 1
   WHISPER_INITIAL_PROMPT: "${WHISPER_INITIAL_PROMPT}"            # Domain context prompt for improved accuracy
 
+  # Language model for the server's own AI features (the plan generator):
+  # openai, or custom = any server with an OpenAI-compatible API. Agents do not
+  # read these; they get the same settings from their deployment. The custom
+  # server's key is a Secret (custom-llm-api-key), not here.
+  LLM_PROVIDER: "${LLM_PROVIDER}"
+  CUSTOM_LLM_BASE_URL: "${CUSTOM_LLM_BASE_URL}"
+  CUSTOM_LLM_MODEL: "${CUSTOM_LLM_MODEL}"
+  CUSTOM_LLM_REASONING_EFFORT: "${CUSTOM_LLM_REASONING_EFFORT}"
+  CUSTOM_LLM_EXTRA_TOKENS: "${CUSTOM_LLM_EXTRA_TOKENS}"
+
   # Text-to-Speech (TTS) Provider
   # Options: piper (fast local CPU), kokoro (local GPU), chatterbox (multilingual), qwen3 (real-time GPU via faster-qwen3-tts), azure (cloud), elevenlabs (best quality), auto
   TTS_PROVIDER: "${TTS_PROVIDER}"

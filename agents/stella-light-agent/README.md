@@ -52,6 +52,8 @@ pip install -e agents/stella-light-agent
 ```bash
 # Set environment variables
 export OPENAI_API_KEY=your-key
+# or your own server with an OpenAI-compatible API:
+# export LLM_PROVIDER=custom CUSTOM_LLM_BASE_URL=http://localhost:4000/v1 CUSTOM_LLM_MODEL=my-model
 
 # Run the agent
 python -m stella_light_agent
