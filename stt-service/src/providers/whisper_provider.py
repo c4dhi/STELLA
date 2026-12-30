@@ -1,4 +1,4 @@
-"""faster-whisper STT provider with Silero VAD - Industry-standard implementation.
+"""Whisper STT provider (faster-whisper, or PyTorch on ARM GPUs) with Silero VAD - Industry-standard implementation.
 
 Follows industry best practices (LiveKit, OpenAI Realtime, Deepgram, Pipecat):
 - Single VAD signal (Silero probability threshold)
@@ -194,14 +194,19 @@ def _trailing_silence_samples(samples: np.ndarray, rms_threshold: float, frame: 
         silent += frame
     return min(silent, samples.size)
 
-# Try to import faster-whisper
+# faster-whisper where the image has it, otherwise the same models on PyTorch.
+# The Dockerfile installs one or the other, by processor.
+WHISPER_ENGINE = None
 try:
     from faster_whisper import WhisperModel
-    FASTER_WHISPER_AVAILABLE = True
+    WHISPER_ENGINE = "faster-whisper"
 except ImportError as e:
-    print(f"[WhisperProvider] faster-whisper not available: {e}")
-    WhisperModel = None
-    FASTER_WHISPER_AVAILABLE = False
+    try:
+        from .pytorch_whisper import WhisperModel
+        WHISPER_ENGINE = "openai-whisper (PyTorch)"
+    except ImportError as torch_error:
+        print(f"[WhisperProvider] No Whisper engine: {e}; {torch_error}")
+        WhisperModel = None
 
 # Try to import torch for Silero VAD
 try:
@@ -1265,18 +1270,18 @@ class WhisperProvider(STTProvider):
 
     @property
     def is_available(self) -> bool:
-        return FASTER_WHISPER_AVAILABLE and TORCH_AVAILABLE
+        return WHISPER_ENGINE is not None and TORCH_AVAILABLE
 
     async def initialize(self) -> bool:
-        """Initialize faster-whisper model and Silero VAD."""
+        """Initialize the Whisper model and Silero VAD."""
         if not self.is_available:
             print("[WhisperProvider] Dependencies not available")
             return False
 
         try:
-            # Load faster-whisper model from cache
+            # Load the Whisper model from cache
             print(f"[WhisperProvider] Loading Whisper model: {self.model_size} "
-                  f"(device={self.device}, compute_type={self.compute_type})...")
+                  f"(engine={WHISPER_ENGINE}, device={self.device}, compute_type={self.compute_type})...")
 
             cache_dir = os.getenv("WHISPER_CACHE_DIR", "/root/.cache/whisper")
 

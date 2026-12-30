@@ -8,7 +8,9 @@
 # the "which torch wins" conflict between providers.
 #
 # Build args:
-#   ENABLE_GPU=true       -> CUDA base image + CUDA-enabled wheels
+#   ENABLE_GPU=true       -> CUDA base image + CUDA-enabled wheels, for the
+#                            processor the image is built for (Docker sets
+#                            TARGETARCH)
 #   TTS_PROVIDER=<name>   -> piper | kokoro | chatterbox | qwen3 | azure
 #                            (also accepts `auto`, which installs the
 #                             CPU-friendly fallback chain: piper + kokoro)
@@ -104,12 +106,37 @@ ENV LD_LIBRARY_PATH=/usr/local/cuda/lib64:${LD_LIBRARY_PATH}
 ENV PATH=/usr/local/cuda/bin:${PATH}
 
 # ============================================================================
-# Final image — pick base by ENABLE_GPU
+# GPU base image on ARM: PyTorch's wheels bring CUDA with them
+# ============================================================================
+# CUDA 12.8 is the first version PyTorch supports Blackwell GPUs with, and has
+# ARM wheels; the 12.4 ones below do not exist for ARM (#1203).
+FROM python:3.11-slim AS base-gpu-arm64
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    libsndfile1 \
+    ffmpeg \
+    curl \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# What the nvidia/cuda image sets: the NVIDIA runtime injects the GPU only then.
+ENV NVIDIA_VISIBLE_DEVICES=all
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
+ENV TORCH_PACKAGES="torch==2.11.0+cu128 torchaudio==2.11.0+cu128"
+ENV TORCH_INDEX=https://download.pytorch.org/whl/cu128
+
+# ============================================================================
+# Final image — pick base by ENABLE_GPU and the processor
 # ============================================================================
 ARG ENABLE_GPU
-FROM base-cpu AS final-false
-FROM base-gpu AS final-true
-FROM final-${ENABLE_GPU} AS final
+FROM base-cpu AS final-false-amd64
+FROM base-cpu AS final-false-arm64
+FROM base-gpu AS final-true-amd64
+FROM base-gpu-arm64 AS final-true-arm64
+FROM final-${ENABLE_GPU}-${TARGETARCH} AS final
 
 WORKDIR /app
 
@@ -147,7 +174,7 @@ RUN if [ "$TTS_PROVIDER" = "chatterbox" ]; then \
         echo "[TTS] Installing ChatterBox deps..." && \
         pip install --no-cache-dir -r requirements-chatterbox.txt && \
         if [ "$ENABLE_GPU" = "true" ]; then \
-            pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cu121; \
+            pip install --no-cache-dir ${TORCH_PACKAGES:-torch torchaudio} --index-url ${TORCH_INDEX:-https://download.pytorch.org/whl/cu121}; \
         else \
             pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu; \
         fi && \
@@ -162,10 +189,10 @@ RUN if [ "$TTS_PROVIDER" = "qwen3" ]; then \
         if [ "$ENABLE_GPU" != "true" ]; then \
             echo "[TTS] ERROR: TTS_PROVIDER=qwen3 requires ENABLE_GPU=true."; exit 1; \
         fi && \
-        echo "[TTS] Installing torch 2.5.1+cu124 for Qwen3..." && \
+        echo "[TTS] Installing ${TORCH_PACKAGES:-torch 2.5.1+cu124} for Qwen3..." && \
         pip install --no-cache-dir \
-            torch==2.5.1+cu124 torchaudio==2.5.1+cu124 \
-            --index-url https://download.pytorch.org/whl/cu124 && \
+            ${TORCH_PACKAGES:-torch==2.5.1+cu124 torchaudio==2.5.1+cu124} \
+            --index-url ${TORCH_INDEX:-https://download.pytorch.org/whl/cu124} && \
         echo "[TTS] Installing faster-qwen3-tts..." && \
         pip install --no-cache-dir -r requirements-qwen3.txt && \
         python3 -c "import torch, torchaudio; print('[TTS] qwen3 torch/torchaudio import OK')"; \
@@ -181,8 +208,10 @@ RUN if [ "$TTS_PROVIDER" = "azure" ]; then \
 # ----------------------------------------------------------------------------
 # Step 3 — ONNX Runtime (only useful for Kokoro; skip otherwise)
 # ----------------------------------------------------------------------------
+# On ARM the GPU builds start at 1.29 and need CUDA 13, which the image doesn't
+# have, so Kokoro runs on the processor there.
 RUN if [ "$TTS_PROVIDER" = "kokoro" ] || [ "$TTS_PROVIDER" = "auto" ]; then \
-        if [ "$ENABLE_GPU" = "true" ]; then \
+        if [ "$ENABLE_GPU" = "true" ] && [ "$(dpkg --print-architecture)" != "arm64" ]; then \
             echo "[TTS] Installing onnxruntime-gpu..." && \
             pip install --no-cache-dir "onnxruntime-gpu>=1.16.0"; \
         else \

@@ -1,0 +1,15 @@
+# GPU dependencies on ARM (requirements-gpu.txt holds those for Intel/AMD).
+#
+# CTranslate2 has no CUDA build for ARM, so Whisper runs on PyTorch here
+# (src/providers/pytorch_whisper.py, #1203). These wheels bring their own CUDA
+# 12.8, the first version PyTorch supports Blackwell GPUs with; the driver has
+# to support 12.8 or newer. Keep the +cu128 suffix and the index together.
+# Bump only after transcribing on an ARM GPU host.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+
+# Same model names as faster-whisper's. MIT.
+openai-whisper==20250625
+
+# Silero VAD runs on the CPU.
+onnxruntime>=1.16.0

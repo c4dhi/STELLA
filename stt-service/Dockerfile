@@ -5,10 +5,13 @@
 # - Azure AI Speech: cloud recognition, no model weights - requires STT_PROVIDER=azure
 #
 # Build args:
-#   ENABLE_GPU=true - Use NVIDIA CUDA base image with GPU dependencies
+#   ENABLE_GPU=true - Use NVIDIA CUDA base image with GPU dependencies. On ARM:
+#                     Whisper on PyTorch instead (requirements-gpu-arm64.txt)
 #   ENABLE_GPU=false (default) - Use python:slim for CPU-only builds
 #   STT_PROVIDER=azure - Also install the Azure Speech SDK (proprietary, see
 #                        NOTICE.md). Any other value leaves the image as it was.
+#
+# TARGETARCH, the processor the image is built for, comes from Docker itself.
 
 ARG ENABLE_GPU=false
 
@@ -108,12 +111,34 @@ ENV LD_LIBRARY_PATH=/usr/local/cuda/lib64:${LD_LIBRARY_PATH}
 ENV PATH=/usr/local/cuda/bin:${PATH}
 
 # ============================================================================
-# Final image - select base based on ENABLE_GPU
+# GPU base image on ARM: PyTorch's wheels bring CUDA with them (#1203)
+# ============================================================================
+FROM python:3.11-slim AS base-gpu-arm64
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    wget \
+    curl \
+    ca-certificates \
+    libgomp1 \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+# What the nvidia/cuda image sets: the NVIDIA runtime injects the GPU only then.
+ENV NVIDIA_VISIBLE_DEVICES=all
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+# ============================================================================
+# Final image - select base based on ENABLE_GPU and the processor
 # ============================================================================
 ARG ENABLE_GPU
-FROM base-cpu AS final-false
-FROM base-gpu AS final-true
-FROM final-${ENABLE_GPU} AS final
+FROM base-cpu AS final-false-amd64
+FROM base-cpu AS final-false-arm64
+FROM base-gpu AS final-true-amd64
+FROM base-gpu-arm64 AS final-true-arm64
+FROM final-${ENABLE_GPU}-${TARGETARCH} AS final
 
 WORKDIR /app
 
@@ -127,8 +152,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 # GPU requirements (only when ENABLE_GPU=true - for faster-whisper)
 # ============================================================================
 ARG ENABLE_GPU
-COPY requirements-gpu.txt .
-RUN if [ "$ENABLE_GPU" = "true" ]; then \
+COPY requirements-gpu.txt requirements-gpu-arm64.txt ./
+RUN if [ "$ENABLE_GPU" = "true" ] && [ "$(dpkg --print-architecture)" = "arm64" ]; then \
+        echo "[STT] Installing GPU dependencies for ARM (openai-whisper, torch)..." && \
+        pip install --no-cache-dir -r requirements-gpu-arm64.txt && \
+        python3 -c "import torch, whisper, onnxruntime; assert torch.version.cuda, 'torch has no CUDA'; print('[STT] torch/whisper/onnxruntime import OK')"; \
+    elif [ "$ENABLE_GPU" = "true" ]; then \
         echo "[STT] Installing GPU dependencies (faster-whisper, torch, ctranslate2, onnxruntime-gpu)..." && \
         pip install --no-cache-dir -r requirements-gpu.txt && \
         python3 -c "import ctranslate2, faster_whisper, onnxruntime; print('[STT] ctranslate2/faster_whisper/onnxruntime import OK')" && \

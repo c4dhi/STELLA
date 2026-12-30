@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Pre-download faster-whisper model during Docker build.
+Pre-download the Whisper model for the engine this image has.
 
-This script is run during the Docker build process when ENABLE_GPU=true
-to pre-download the Whisper model and avoid runtime download latency.
+Run by the stt-service init container when STT_PROVIDER=whisper, so the model
+is on the volume before the service starts.
 
 Environment variables:
 - WHISPER_MODEL: Model size (default: large-v3)
@@ -13,16 +13,37 @@ import os
 import sys
 
 
+def download_pytorch_model(model_size, cache_dir):
+    """The weights of openai-whisper, which ARM GPU images use (#1203)."""
+    import whisper
+
+    if model_size not in whisper._MODELS:
+        print(f"[Whisper Download] Unknown WHISPER_MODEL '{model_size}'. "
+              f"Known: {', '.join(whisper.available_models())}")
+        return False
+    os.makedirs(cache_dir, exist_ok=True)
+    print(f"[Whisper Download] Pre-downloading openai-whisper model: {model_size} to {cache_dir}")
+    # Checks the file against its published checksum.
+    path = whisper._download(whisper._MODELS[model_size], cache_dir, in_memory=False)
+    print(f"[Whisper Download] Model size: {os.path.getsize(path) / (1024 * 1024):.1f} MB")
+    return True
+
+
 def download_whisper_model():
-    """Download faster-whisper model to cache."""
+    """Download the Whisper model to cache."""
+    model_size = os.getenv("WHISPER_MODEL", "large-v3")
+    cache_dir = os.getenv("WHISPER_CACHE_DIR", "/root/.cache/whisper")
+
     try:
         from faster_whisper import WhisperModel
     except ImportError:
-        print("[Whisper Download] faster-whisper not installed, skipping")
+        try:
+            return download_pytorch_model(model_size, cache_dir)
+        except ImportError:
+            print("[Whisper Download] No Whisper engine in this image. Build it with ENABLE_GPU=true.")
+        except Exception as e:
+            print(f"[Whisper Download] Failed to download model: {e}")
         return False
-
-    model_size = os.getenv("WHISPER_MODEL", "large-v3")
-    cache_dir = os.getenv("WHISPER_CACHE_DIR", "/root/.cache/whisper")
 
     # Ensure cache directory exists
     os.makedirs(cache_dir, exist_ok=True)
