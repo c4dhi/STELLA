@@ -34,10 +34,11 @@ setup_buildkit() {
             # Manual installation fallback
             if [[ "$USE_BUILDKIT" == "false" ]]; then
                 mkdir -p ~/.docker/cli-plugins
-                local buildx_version
+                local buildx_version buildx_arch
+                buildx_arch=$(download_arch) || verbose "BuildKit: no download for this processor ($(uname -m))"
                 buildx_version=$(curl -s https://api.github.com/repos/docker/buildx/releases/latest | grep '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/')
 
-                if curl -sL "https://github.com/docker/buildx/releases/download/v${buildx_version}/buildx-v${buildx_version}.linux-amd64" -o ~/.docker/cli-plugins/docker-buildx; then
+                if [[ -n "$buildx_arch" ]] && curl -fsSL "https://github.com/docker/buildx/releases/download/v${buildx_version}/buildx-v${buildx_version}.linux-${buildx_arch}" -o ~/.docker/cli-plugins/docker-buildx; then
                     chmod +x ~/.docker/cli-plugins/docker-buildx
                     if docker buildx version >/dev/null 2>&1; then
                         USE_BUILDKIT=true

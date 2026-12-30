@@ -37,10 +37,11 @@ WORKDIR /app
 # Install kubectl for Kubernetes operations and Docker CLI for building agent images
 RUN apt-get update && \
     apt-get install -y curl ca-certificates gnupg && \
-    # Install kubectl
-    curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/arm64/kubectl" && \
+    # Install kubectl for the processor this image is built for
+    curl -fLO "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/$(dpkg --print-architecture)/kubectl" && \
     install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl && \
     rm kubectl && \
+    kubectl version --client && \
     # Install Docker CLI (not the daemon, just the client)
     install -m 0755 -d /etc/apt/keyrings && \
     curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc && \

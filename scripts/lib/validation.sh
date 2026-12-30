@@ -156,6 +156,14 @@ validate_kubectl() {
 
         info "Installing kubectl..."
         install_kubectl
+    elif kubectl_is_for_other_processor; then
+        if [[ "$DRY_RUN_MODE" == "true" ]]; then
+            warning "kubectl is built for another processor (dry-run mode, continuing)"
+            return
+        fi
+
+        info "The installed kubectl is built for another processor. Replacing it..."
+        install_kubectl
     fi
 
     verbose "kubectl: $(kubectl version --client --short 2>/dev/null || echo 'installed')"
@@ -209,6 +217,14 @@ validate_nodejs() {
     verbose "Node.js: $node_version"
 }
 
+# Bash answers 126 when a file exists but the machine cannot run it. Any other
+# failure, such as K3s's kubectl not reading its config, is not our business.
+kubectl_is_for_other_processor() {
+    local rc=0
+    kubectl version --client >/dev/null 2>&1 || rc=$?
+    [[ $rc -eq 126 ]]
+}
+
 install_kubectl() {
     if [[ "$OS_TYPE" == "macos" ]]; then
         if command_exists brew; then
@@ -219,11 +235,25 @@ install_kubectl() {
         fi
     else
         # Linux: Download from official source
-        local version
-        version=$(curl -sL https://dl.k8s.io/release/stable.txt)
-        curl -sLO "https://dl.k8s.io/release/${version}/bin/linux/amd64/kubectl"
-        sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
-        rm -f kubectl
+        local arch version file
+        if ! arch=$(download_arch); then
+            error "There is no kubectl download for this processor ($(uname -m)). Install kubectl yourself, then run this again."
+            exit 1
+        fi
+        file=$(mktemp ./kubectl.XXXXXX)
+        # Run it before installing it: a file that doesn't start here must not
+        # end up in /usr/local/bin, where the next run would take it for kubectl.
+        if ! version=$(curl -fsSL https://dl.k8s.io/release/stable.txt) \
+            || ! curl -fsSL "https://dl.k8s.io/release/${version}/bin/linux/${arch}/kubectl" -o "$file" \
+            || ! chmod +x "$file" \
+            || ! "$file" version --client >/dev/null 2>&1; then
+            rm -f "$file"
+            error "Could not download a working kubectl for linux/${arch}. Check the internet connection, or install kubectl yourself."
+            exit 1
+        fi
+        sudo install -o root -g root -m 0755 "$file" /usr/local/bin/kubectl
+        rm -f "$file"
+        hash -r
     fi
 }
 

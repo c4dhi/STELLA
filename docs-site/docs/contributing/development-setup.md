@@ -55,8 +55,8 @@ sudo apt-get install -y python3.11 python3.11-venv python3-pip
 curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker $USER
 
-# Install kubectl
-curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+# Install kubectl for this machine's processor (amd64 or arm64)
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/$(dpkg --print-architecture)/kubectl"
 chmod +x kubectl
 sudo mv kubectl /usr/local/bin/
 ```
@@ -187,7 +187,7 @@ npx prisma migrate dev
 ```bash
 # Install minikube
 brew install minikube  # macOS
-# or: curl -LO https://storage.googleapis.com/minikube/releases/latest/minikube-linux-amd64
+# or: curl -LO https://storage.googleapis.com/minikube/releases/latest/minikube-linux-$(dpkg --print-architecture)
 
 # Start cluster
 minikube start --cpus=4 --memory=8g
