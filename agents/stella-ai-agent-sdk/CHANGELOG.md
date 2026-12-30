@@ -11,6 +11,10 @@ package uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A participant already in the room when the agent joins is now heard.** LiveKit hands an already-published microphone to the agent while `RoomManager.connect()` is still publishing the agent's own audio, before the room counts as connected. The audio reader took that as a closed room and stopped after its first frame, and the participant stayed marked as tracked, so their next track was skipped as a duplicate. They were never transcribed until they reloaded the page (4 of 4 ELIAS voice sessions on 18 Dec 2026 where the participant joined 0.5–15 s before the agent). Readers now stop only while `disconnect()` runs, and a reader that ends on its own frees the participant for their next track.
+
 ## [0.12.1] - 2026-12-12
 
 Ships with STELLA 2.3.0. Fixed: an agent that speaks first no longer says its opening line aloud in a text session.
