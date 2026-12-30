@@ -436,25 +436,31 @@ export class InvitationsService {
     // Generate unique identity for this participant
     const identity = `participant-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
-    // Create participant in database
-    const participant = await this.prisma.participant.create({
-      data: {
-        sessionId: invitation.sessionId,
-        name: invitation.participantName,
-        identity,
-        isManuallyRegistered: true,
-        lastTokenRefresh: new Date(),
-      },
-    });
-
-    // Update invitation status and link to participant
-    await this.prisma.invitation.update({
-      where: { id: invitation.id },
-      data: {
-        status: InvitationStatus.ACCEPTED,
-        acceptedAt: new Date(),
-        participantId: participant.id,
-      },
+    // Create the participant and link it to the invitation. Both or neither: of
+    // two accepts at the same moment only one finds the invitation still PENDING,
+    // and the other one's participant is rolled back.
+    const participant = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.participant.create({
+        data: {
+          sessionId: invitation.sessionId,
+          name: invitation.participantName,
+          identity,
+          isManuallyRegistered: true,
+          lastTokenRefresh: new Date(),
+        },
+      });
+      const claimed = await tx.invitation.updateMany({
+        where: { id: invitation.id, status: InvitationStatus.PENDING },
+        data: {
+          status: InvitationStatus.ACCEPTED,
+          acceptedAt: new Date(),
+          participantId: created.id,
+        },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException('This invitation has already been used');
+      }
+      return created;
     });
 
     // Generate LiveKit token for this participant

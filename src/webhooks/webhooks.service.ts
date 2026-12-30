@@ -9,6 +9,7 @@ import { EncryptionService } from '../env-var-templates/encryption.service.js';
 import { bindingRequestsFrom } from '../connectors/connector-bindings.util.js';
 import { closesWhenEmpty } from '../sessions/close-when-empty.js';
 import { Prisma } from '@prisma/client';
+import { KeyedLock } from '../common/utils/keyed-lock.js';
 
 interface ParticipantJoinedEvent {
   roomName: string;
@@ -37,6 +38,10 @@ export class WebhooksService {
 
   // Timers for delayed agent pause (keyed by sessionId)
   private agentPauseTimers: Map<string, NodeJS.Timeout> = new Map();
+
+  // One agent start at a time per session: checking for an agent and starting one
+  // must not interleave when several people join at once.
+  private readonly agentStartLock = new KeyedLock();
 
   // Typed `any` on the constructor parameter (assigned to the field above) so
   // TS's emitDecoratorMetadata doesn't reference the still-circularly-importing
@@ -214,9 +219,18 @@ export class WebhooksService {
       // (session.status is guaranteed ACTIVE here — any CLOSED/CLOSING session was
       // reactivated above when the human rejoined.)
       const isParticipant = participantIdentity.startsWith('participant-');
-      const hasRunningAgent = session.agents.length > 0;
 
-      if (!hasRunningAgent && session.lastAgentConfig) {
+      if (session.agents.length > 0 || !session.lastAgentConfig) return;
+
+      await this.agentStartLock.run(sessionId, async () => {
+        // Asked again under the lock: somebody who joined at the same moment may
+        // have started the agent since the session was read.
+        const runningAgent = await this.prisma.agentInstance.findFirst({
+          where: { sessionId, status: { in: ['RUNNING', 'STARTING'] } },
+          select: { id: true },
+        });
+        if (runningAgent) return;
+
         // Check if there's a paused agent that can be resumed
         const hasPausedAgent = await this.prisma.agentInstance.findFirst({
           where: {
@@ -234,7 +248,7 @@ export class WebhooksService {
           this.logger.log(`Auto-spawn triggered for session ${sessionId} (participant joined: ${participantIdentity})`);
           await this.spawnOrResumeAgent(session);
         }
-      }
+      });
     }
   }
 

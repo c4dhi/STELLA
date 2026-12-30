@@ -1,6 +1,7 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SessionState, Prisma } from '@prisma/client';
+import { KeyedLock } from '../common/utils/keyed-lock.js';
 
 /**
  * Reserved sentinel ID for the End node drawn in the Plan Builder canvas.
@@ -331,10 +332,9 @@ export class StateMachineService {
   // clobber each other (last-writer-wins) and the full set is never persisted,
   // leaving `all_tasks_complete` permanently false. Chaining all mutations for a
   // given session through a promise makes each sequence atomic, so the final
-  // evaluation always sees every completion. (Single-writer assumption: one
-  // session-management-server process owns a session; horizontal scaling would
-  // additionally need a DB row lock / advisory lock.)
-  private readonly sessionChains = new Map<string, Promise<unknown>>();
+  // evaluation always sees every completion. (Single-writer assumption: see
+  // KeyedLock.)
+  private readonly sessionLock = new KeyedLock();
 
   constructor(private prisma: PrismaService) {}
 
@@ -342,21 +342,10 @@ export class StateMachineService {
    * Run `fn` exclusively with respect to other mutations on the same session,
    * serializing read-modify-write-evaluate sequences so concurrent agent tool
    * calls cannot clobber each other's array updates. Operations on different
-   * sessions still run concurrently. The chain is self-cleaning: the map entry is
-   * dropped once the session goes idle so it does not grow unbounded.
+   * sessions still run concurrently.
    */
   private withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
-    const prev = (this.sessionChains.get(sessionId) ?? Promise.resolve()).catch(() => {});
-    const result = prev.then(() => fn());
-    // Tail tracks completion (success or failure) without rejecting the chain.
-    const tail = result.then(() => {}, () => {});
-    this.sessionChains.set(sessionId, tail);
-    void tail.then(() => {
-      if (this.sessionChains.get(sessionId) === tail) {
-        this.sessionChains.delete(sessionId);
-      }
-    });
-    return result;
+    return this.sessionLock.run(sessionId, fn);
   }
 
   /**
