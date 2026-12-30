@@ -422,6 +422,19 @@ stella_image_label() {
     return 0
 }
 
+# BuildKit sets TARGETARCH, which the STT and TTS Dockerfiles use to pick
+# their final stage. Docker's legacy builder sets nothing, so the scripts
+# pass it themselves. Fails, with a message, on a processor without a name.
+legacy_builder_args() {
+    [[ "${USE_BUILDKIT:-false}" == "true" ]] && return 0
+    local arch
+    if ! arch=$(download_arch); then
+        error "Can't build images on this processor ($(uname -m)) without BuildKit: it has no TARGETARCH name. Install docker-buildx and run the deploy again."
+        return 1
+    fi
+    echo "--build-arg TARGETARCH=$arch"
+}
+
 # Untagged ("<none>") digests left in K3s containerd by the same retag-on-
 # build churn, one layer down from prune_dangling_images above (Docker and
 # containerd keep separate image stores). This is production's actual
@@ -759,6 +772,9 @@ build_with_progress() {
     local docker_cmd="docker build --progress=plain"
     [[ -n "$no_cache" ]] && docker_cmd="$docker_cmd $no_cache"
     [[ -n "$build_args" ]] && docker_cmd="$docker_cmd $build_args"
+    local legacy_args
+    legacy_args=$(legacy_builder_args) || exit 1
+    [[ -n "$legacy_args" ]] && docker_cmd="$docker_cmd $legacy_args"
     docker_cmd="$docker_cmd $(stella_image_label)"
     docker_cmd="$docker_cmd -f \"$dockerfile\" --network=host -t \"$tag\""
 
@@ -1077,6 +1093,9 @@ start_parallel_build() {
     local docker_cmd="docker build --progress=plain"
     [[ -n "$no_cache" ]] && docker_cmd="$docker_cmd $no_cache"
     [[ -n "$build_args" ]] && docker_cmd="$docker_cmd $build_args"
+    local legacy_args
+    legacy_args=$(legacy_builder_args) || exit 1
+    [[ -n "$legacy_args" ]] && docker_cmd="$docker_cmd $legacy_args"
     docker_cmd="$docker_cmd $(stella_image_label)"
     docker_cmd="$docker_cmd -f \"$dockerfile_path\" --network=host -t \"$tag\""
 

@@ -11,9 +11,12 @@
 #   STT_PROVIDER=azure - Also install the Azure Speech SDK (proprietary, see
 #                        NOTICE.md). Any other value leaves the image as it was.
 #
-# TARGETARCH, the processor the image is built for, comes from Docker itself.
+# TARGETARCH, the processor the image is built for, comes from BuildKit (or
+# from the deploy scripts when they use the legacy builder).
 
 ARG ENABLE_GPU=false
+# Set by BuildKit; the deploy scripts pass it to the legacy builder.
+ARG TARGETARCH
 
 # ============================================================================
 # CPU-only base image

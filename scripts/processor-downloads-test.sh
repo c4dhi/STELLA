@@ -71,6 +71,26 @@ check "kubectl that fails for another reason is kept" "exit=0 installed=no" "$(r
 present $'#!/bin/bash\nexit 0\n'
 check "a working kubectl is kept" "exit=0 installed=no" "$(run aarch64 validate_kubectl)"
 
+# The legacy builder sets no TARGETARCH, so the scripts pass it (PR 1215).
+for pair in x86_64:amd64 aarch64:arm64; do
+    check "legacy builder on ${pair%:*} gets TARGETARCH" "--build-arg TARGETARCH=${pair#*:}" \
+        "$(run "${pair%:*}" legacy_builder_args USE_BUILDKIT=false)"
+done
+check "BuildKit sets TARGETARCH itself" "exit=0" "$(run x86_64 legacy_builder_args USE_BUILDKIT=true)"
+check "BuildKit gets no extra argument" "none" \
+    "$(run x86_64 legacy_builder_args USE_BUILDKIT=true | grep -c -- --build-arg | sed 's/^0$/none/')"
+check "legacy builder on an unknown processor stops with a message" "without BuildKit" \
+    "$(run mips legacy_builder_args USE_BUILDKIT=false)"
+check "legacy builder on an unknown processor fails" "exit=1" "$(run mips legacy_builder_args USE_BUILDKIT=false)"
+# Both docker build commands use it, and a FROM line can only read an ARG
+# declared before the first FROM.
+check "both docker build commands pass it" "2" \
+    "$(grep -c 'legacy_args=$(legacy_builder_args) || exit 1' "$REPO/scripts/lib/build.sh")"
+for df in stt-service tts-service; do
+    check "$df declares TARGETARCH before its first FROM" "ARG TARGETARCH" \
+        "$(sed -n '1,/^FROM/p' "$REPO/$df/Dockerfile" | grep -x 'ARG TARGETARCH')"
+done
+
 # No download names a fixed processor again.
 fixed=$(cd "$REPO" && grep -nE 'https?://[^ ]*(amd64|arm64|x86_64|aarch64)' Dockerfile scripts/lib/*.sh scripts/start-k8s.sh || true)
 check "no fixed processor in a download address" "none" "${fixed:-none}"

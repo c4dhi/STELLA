@@ -22,6 +22,8 @@
 #   docker build --build-arg TTS_PROVIDER=azure   ...   # proprietary SDK, see NOTICE.md
 
 ARG ENABLE_GPU=false
+# Set by BuildKit; the deploy scripts pass it to the legacy builder.
+ARG TARGETARCH
 ARG TTS_PROVIDER=piper
 
 # ============================================================================
