@@ -100,7 +100,9 @@ updates:
       # the default PyPI wheel -- that wheel bundles a CUDA runtime the
       # production driver can't load (#1118, the same trap as #466). Bump
       # torch only by hand, keeping the `+cpu` suffix and extra index, and
-      # only after a local GPU image build.
+      # only after a local GPU image build. requirements-gpu-arm64.txt pins
+      # torch to `+cu128` for the same reason: bump it only after testing on
+      # an ARM GPU host.
       - dependency-name: "torch"
       # NOT SAFELY BUMPABLE. onnxruntime-gpu is pinned to 1.26.0, the last
       # release built against CUDA 12 / cuDNN 9 (stt-service/requirements-gpu.txt).

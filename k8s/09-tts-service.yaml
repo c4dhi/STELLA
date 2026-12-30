@@ -219,6 +219,9 @@ spec:
         env:
         - name: GRPC_PORT
           value: "50052"
+        # Which GPUs the NVIDIA runtime hands over (SPEECH_GPU_UUID)
+        # GPU: - name: NVIDIA_VISIBLE_DEVICES
+        # GPU:   value: "all"
         - name: TTS_PROVIDER
           valueFrom:
             configMapKeyRef:

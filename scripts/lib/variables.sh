@@ -123,7 +123,7 @@ get_var_metadata() {
         # Asked and required only when STT_PROVIDER=azure; see
         # should_skip_wizard_var and is_var_required_by_selection.
         AZURE_STT_LOCALE)      echo "stt|text|optional|de-CH|de-CH|Azure locale for sessions deployed with language Auto, e.g. de-CH. A language chosen in the deploy dialog or declared by the plan always wins||" ;;
-        WHISPER_MODEL)         echo "stt|select|optional|base.en|large-v3|Whisper model size|tiny.en,base.en,small.en,medium.en,tiny,base,small,medium,large-v3|" ;;
+        WHISPER_MODEL)         echo "stt|select|optional|base.en|large-v3|Whisper model size|tiny.en,base.en,small.en,medium.en,tiny,base,small,medium,turbo,large-v3|" ;;
         WHISPER_DEVICE)        echo "stt|select|optional|cpu|cuda|Whisper compute device|cpu,cuda|" ;;
         WHISPER_COMPUTE_TYPE)  echo "stt|select|optional|int8|float16|Whisper precision|int8,float16,float32|" ;;
         WHISPER_BEAM_SIZE)     echo "stt|text|optional|5|3|Whisper beam search size||" ;;
@@ -175,6 +175,7 @@ get_var_metadata() {
 
         # --- GPU ---
         ENABLE_GPU)            echo "gpu|boolean|optional|false|true|Enable CUDA GPU acceleration||" ;;
+        SPEECH_GPU_UUID)       echo "gpu|text|optional|||Run speech recognition and voice on this GPU only, e.g. when a language model uses the others. ID from \`nvidia-smi -L\` (GPU-...); blank = all GPUs||" ;;
         ONNX_PROVIDER)         echo "gpu|select|optional|CPUExecutionProvider|CUDAExecutionProvider,CPUExecutionProvider|ONNX Runtime provider|CPUExecutionProvider,CUDAExecutionProvider+CPUExecutionProvider|" ;;
 
         # --- KUBERNETES ---
@@ -188,6 +189,7 @@ get_var_metadata() {
         PUBLIC_FRONTEND_URL)   echo "production|text|optional|||Full public URL browsers load the UI from (e.g. https://stella.example.org). Blank = derive https://PRODUCTION_DOMAIN. Also becomes the backend CORS origin.||" ;;
         PUBLIC_API_URL)        echo "production|text|optional|||Full public URL of the backend API (e.g. https://backend.example.org). Blank = derive https://backend.PRODUCTION_DOMAIN. May be a completely different domain than the frontend.||" ;;
         STELLA_DATA_ROOT)      echo "production|text|optional|||Base dir for all heavy storage (Docker, K3s images, model/DB volumes); blank = system defaults||" ;;
+        SHARED_HOST)           echo "production|boolean|optional|false|false|Other software uses Docker or the GPU on this machine too: STELLA then removes only its own images and leaves Docker's and NVIDIA's settings alone||" ;;
         STELLA_AI_TEMP_DIR)    echo "production|text|optional|||Temp dir for builds/logs; blank = STELLA_DATA_ROOT/tmp or /tmp||" ;;
 
         *) echo "" ;;
@@ -247,6 +249,7 @@ ALL_VARIABLES=(
     "QWEN3_DTYPE"
     "STELLA_MODEL_KEEP_WARM"
     "ENABLE_GPU"
+    "SPEECH_GPU_UUID"
     "ONNX_PROVIDER"
     "KUBERNETES_NAMESPACE"
     "CUSTOM_DNS_SERVERS"
@@ -256,6 +259,7 @@ ALL_VARIABLES=(
     "PUBLIC_FRONTEND_URL"
     "PUBLIC_API_URL"
     "STELLA_DATA_ROOT"
+    "SHARED_HOST"
     "STELLA_AI_TEMP_DIR"
 )
 

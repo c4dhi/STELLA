@@ -40,6 +40,18 @@ detect_platform() {
     verbose "OS: $OS_TYPE | Docker: $DOCKER_HOST"
 }
 
+# This machine's processor, named the way Kubernetes and Docker name their
+# downloads. Fails, printing nothing, on one they publish no Linux builds for.
+# Use it for every tool the scripts download (#1205).
+download_arch() {
+    case "$(uname -m)" in
+        x86_64|amd64)  echo amd64 ;;
+        aarch64|arm64) echo arm64 ;;
+        ppc64le|s390x) uname -m ;;
+        *)             return 1 ;;
+    esac
+}
+
 # =============================================================================
 # Directory Setup
 # =============================================================================
