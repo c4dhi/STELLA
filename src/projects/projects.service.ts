@@ -154,6 +154,15 @@ export class ProjectsService {
     return project;
   }
 
+  /** The user a project's public agent runs as. */
+  async ownerIdOf(projectId: string): Promise<string | null> {
+    const owner = await this.prisma.projectMembership.findFirst({
+      where: { projectId, role: 'OWNER' },
+      select: { userId: true },
+    });
+    return owner?.userId ?? null;
+  }
+
   async getStats(id: string): Promise<ProjectStatsDto> {
     const project = await this.prisma.project.findUnique({
       where: { id },
@@ -392,11 +401,7 @@ export class ProjectsService {
     dto: UpdatePublicConfigDto,
     callerId: string,
   ): Promise<void> {
-    const owner = await this.prisma.projectMembership.findFirst({
-      where: { projectId: project.id, role: 'OWNER' },
-      select: { userId: true },
-    });
-    const ownerId = owner?.userId ?? null;
+    const ownerId = await this.ownerIdOf(project.id);
     const isOwner = ownerId !== null && callerId === ownerId;
 
     const stored =

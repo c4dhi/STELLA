@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import { ResourceAccessService } from '../../auth/resource-access.service.js';
 import { assertCanDeleteProject } from '../../projects/project-delete-access.js';
+import { AgentImageService } from '../../agent-image/agent-image.service.js';
+import type { AgentRequirements } from '../../agents/agent-requirements.js';
 import { ProjectsService } from '../../projects/projects.service.js';
 import { ProjectInvitationsService } from '../../project-invitations/project-invitations.service.js';
 import { MetricsService } from '../../metrics/metrics.service.js';
@@ -22,6 +24,7 @@ import {
   defineTool,
   idArg,
 } from '../mcp.types.js';
+import { publicEnvVarProblems } from './deploy-env-vars.util.js';
 import { mergePublicAgentConfig } from './public-agent-config.util.js';
 
 const projectId = idArg('project', 'projects_list');
@@ -71,7 +74,26 @@ export class ProjectsTools implements McpToolProvider {
     private readonly metrics: MetricsService,
     private readonly plans: PlanTemplatesService,
     private readonly configurations: AgentConfigurationsService,
+    private readonly agentImages: AgentImageService,
   ) {}
+
+  /**
+   * Refuses a public agent env var that may only be entered in STELLA. The
+   * public agent runs as the project owner, so the owner's agent types are the
+   * ones it can be; a caller may not see all of them.
+   */
+  private async assertPublicEnvVars(
+    envVars: Record<string, string> | undefined,
+    projectId: string,
+    callerId: string,
+  ): Promise<void> {
+    const names = Object.keys(envVars ?? {});
+    if (names.length === 0) return;
+    const userId = (await this.projects.ownerIdOf(projectId)) ?? callerId;
+    const types = (await this.agentImages.getAgentTypesWithInfo({ userId, projectId })) as { requirements?: AgentRequirements }[];
+    const problems = publicEnvVarProblems(types.map((t) => t.requirements?.env), names);
+    if (problems.length > 0) throw new BadRequestException(problems.join('; '));
+  }
 
   private baseUrl(): string {
     return (
@@ -341,7 +363,8 @@ export class ProjectsTools implements McpToolProvider {
             .describe(
               "The public agent's own env vars, added or overwritten by name on top of its env var template. " +
                 'Values pass through this chat, are stored, and are never returned by any tool; projects_get lists ' +
-                'only the names.',
+                'only the names. The address of a server (format url in agent_types_get, e.g. CUSTOM_LLM_BASE_URL) is ' +
+                'refused: it goes in an env var template.',
             ),
           removeEnvVarKeys: z
             .array(z.string().max(255))
@@ -425,6 +448,7 @@ export class ProjectsTools implements McpToolProvider {
             );
           }
           const userId = ctx.auth.user.userId;
+          await this.assertPublicEnvVars(envVars, projectId, userId);
           // Ids only over MCP: the plan and pipeline settings are resolved here,
           // with the same access check as plan_templates_get and
           // agent_configurations_get, and stored as the web setup stores them.

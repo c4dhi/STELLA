@@ -190,7 +190,7 @@ export class AgentsTools implements McpToolProvider {
                 "vars the agent type declares (agent_types_get: requirements.env.optional), e.g. TTS_VOICE from " +
                 'tts_voices_list or STELLA_LANGUAGE, plus STELLA_CONVERSATION_STARTS (agent or participant: who ' +
                 'opens the conversation; agent makes the participant wait for its first message), which every agent ' +
-                'takes. Secrets and required variables go in an env var template.',
+                'takes. Secrets, addresses (format url) and required variables go in an env var template.',
             ),
           secretRequestId: idArg(
             'filled deploy override',

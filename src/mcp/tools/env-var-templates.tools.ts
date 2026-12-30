@@ -22,7 +22,7 @@ const variables = z
   .record(z.string(), z.string())
   .describe(
     'Variable name to value, for settings the agent type declares with a non-secret type (string, boolean, ' +
-      'integer, number, enum). Secrets, untyped settings and custom variables are refused here: they are ' +
+      'integer, number, enum). Secrets, addresses (format url), untyped settings and custom variables are refused here: they are ' +
       'entered by the user through a secret request link, never in this chat.',
   );
 
@@ -78,7 +78,7 @@ export class EnvVarTemplatesTools implements McpToolProvider {
         title: 'Get an env var template',
         description:
           'One env var template: its declared settings whose type is readable (string, boolean, integer, ' +
-          'number, enum) show their stored value; secrets and custom variables show as variableKeys only. ' +
+          'number, enum) show their stored value; secrets, addresses (format url) and custom variables show as variableKeys only. ' +
           'missingSecrets names the required env vars it does not hold yet; pendingSecretRequest is the open ' +
           'link for them, if any (its url is shown only once: ask secret_requests_create for a new one).',
         scope: 'mcp:read',
@@ -113,7 +113,7 @@ export class EnvVarTemplatesTools implements McpToolProvider {
         title: 'Create an env var template',
         description:
           'Create an env var template for exactly one agentTypeId. variables takes only non-secret settings; ' +
-          'a call with a secret in it is refused and saves nothing. When required env vars are still missing, the ' +
+          'a call with a secret or an address (format url) in it is refused and saves nothing. When required env vars are still missing, the ' +
           'answer carries secretRequest: a link to give the user, where they enter them in STELLA. Refused, ' +
           "naming each one, when a value doesn't fit what the type declares for it.",
         scope: 'mcp:write',
@@ -193,7 +193,7 @@ export class EnvVarTemplatesTools implements McpToolProvider {
         title: 'Update an env var template',
         description:
           "Change a template's name, description or variables. variables adds or overwrites non-secret " +
-          'settings by name; removeKeys deletes any key by name. A call with a secret in variables is refused, ' +
+          'settings by name; removeKeys deletes any key by name. A call with a secret or an address (format url) in variables is refused, ' +
           'saves nothing, and carries secretRequest: a link for the user to enter those keys in STELLA. ' +
           "The template's agentTypeId can't change; duplicate it under the desired type instead.",
         scope: 'mcp:write',

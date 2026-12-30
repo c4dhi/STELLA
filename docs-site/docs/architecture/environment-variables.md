@@ -111,7 +111,7 @@ API keys for AI services used by agents.
 |----------|----------|---------|-------------|
 | `LLM_PROVIDER` | No | `openai` | `openai`, or `custom` for your own server (see [Custom LLM](#custom-llm)) |
 | `OPENAI_API_KEY` | With `openai` | - | OpenAI API key. Format: `sk-proj-xxxxx` |
-| `OPENAI_PLAN_GENERATOR_API_KEY` | No | - | Separate OpenAI key for plan generation (cost isolation) |
+| `OPENAI_PLAN_GENERATOR_API_KEY` | No | - | Separate OpenAI key for plan generation (cost isolation). Not used with `LLM_PROVIDER=custom` |
 | `CUSTOM_LLM_BASE_URL`, `CUSTOM_LLM_MODEL` | With `custom` | - | The server's address and the model's name on it |
 | `CUSTOM_LLM_API_KEY`, `CUSTOM_LLM_REASONING_EFFORT`, `CUSTOM_LLM_EXTRA_TOKENS` | No | - | See [Custom LLM](#custom-llm) |
 
@@ -142,7 +142,7 @@ Things to know:
 - **The address has to be reachable from the agent's pod.** `localhost` there is the pod itself.
 - STELLA's prompts are tuned on OpenAI models. Try a conversation before you use another model in a study.
 
-An agent with `LLM_PROVIDER=custom` and no address or model is refused at deploy. Outside STELLA it stops at startup and names what is missing. Agents you build get the same behaviour by calling models through the SDK's `LLMService`; declare the variables in your `agent.yaml` as the built-in agents do.
+An agent with `LLM_PROVIDER=custom` and no address or model is refused at deploy. Outside STELLA it stops at startup and names what is missing. Agents you build get the same behaviour by calling models through the SDK's `LLMService`; declare the variables in your `agent.yaml` as the built-in agents do. This needs an Agent SDK newer than 0.12.1: an older one ignores `LLM_PROVIDER` and keeps calling OpenAI, so set `sdk.minVersion` to the version you build with.
 
 ---
 
