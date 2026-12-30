@@ -613,8 +613,13 @@ export class AgentImageService {
    * Images referenced by live workloads, normalised to `name:tag`.
    *
    * The cluster is asked first: a pod spec pins its image even while the pod is
-   * being recreated, which the local container list would miss. Falls back to the
-   * Docker container list (enough locally, where K8s shares the Docker daemon).
+   * being recreated, which the local container list would miss. Only our own
+   * namespace: the service account may not list pods in the others, so `-A` is
+   * refused as a whole.
+   *
+   * Locally it falls back to the Docker container list, which is enough where K8s
+   * shares the Docker daemon. Not in production: K3s's pods aren't in that list,
+   * and containerd removes an image even while a pod uses it.
    *
    * Returns null when no source can be reached, which disables pruning entirely.
    */
@@ -625,11 +630,14 @@ export class AgentImageService {
       '{range .spec.initContainers[*]}{.image}{"\\n"}{end}' +
       '{end}';
 
+    const namespace = this.configService.get<string>('KUBERNETES_NAMESPACE', 'default');
     const sources = [
-      `kubectl get pods -A -o jsonpath='${jsonPath}'`,
-      `k3s kubectl get pods -A -o jsonpath='${jsonPath}'`,
-      `docker ps -a --format '{{.Image}}'`,
+      `kubectl get pods -n '${namespace}' -o jsonpath='${jsonPath}'`,
+      `k3s kubectl get pods -n '${namespace}' -o jsonpath='${jsonPath}'`,
     ];
+    if (!this.isProduction) {
+      sources.push(`docker ps -a --format '{{.Image}}'`);
+    }
 
     for (const cmd of sources) {
       try {

@@ -40,6 +40,7 @@ Basic server configuration for the STELLA backend.
 | `PORT` | No | `3000` | HTTP server port for the backend API |
 | `GRPC_PORT` | No | `50051` | gRPC server port for internal service communication |
 | `PRODUCTION_DOMAIN` | No | - | Your domain for production deployment (e.g., `yourdomain.com`). Only used when `NODE_ENV=production` |
+| `SHARED_HOST` | No | `false` | Set to `true` when other software uses Docker or the GPU on the same machine. See [Sharing the machine](../deployment/production.md#sharing-the-machine-with-other-software) |
 
 ---
 
@@ -373,7 +374,6 @@ File storage and temporary directory configuration.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `SHARED_HOST` | No | `false` | Set to `true` when other software uses Docker or the GPU on the same machine. See [Sharing the machine](../deployment/production.md#sharing-the-machine-with-other-software) |
 | `STELLA_AI_TEMP_DIR` | No | `/tmp` | Temporary directory for build artifacts, logs, and Docker image exports |
 
 **Use Cases:**

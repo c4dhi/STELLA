@@ -13,7 +13,7 @@ STELLA uses Caddy as its sole reverse proxy. Do **not** install nginx. All TLS t
 
 ## Prerequisites
 
-- A Linux server (Ubuntu 24.04 recommended) with a supported NVIDIA GPU (L4 or T4). Intel/AMD and ARM processors both work: every image is built on the server for its own processor
+- A Linux server (Ubuntu 24.04 recommended) with a supported NVIDIA GPU (L4 or T4). Intel/AMD, or ARM: every image is built on the server for its own processor. ARM is supported, but the first full deployment on such a server is still pending
 - NVIDIA drivers and CUDA toolkit installed
 - A domain name with DNS access
 - At least 100GB root disk + an external volume (400GB+ recommended)
@@ -223,7 +223,7 @@ SPEECH_GPU_UUID=GPU-...   # the GPU for speech; IDs: nvidia-smi -L
 
 With `SHARED_HOST=true` a deploy:
 
-- removes only images STELLA built
+- removes only images STELLA built. Untagged leftovers of agent images, which the backend builds while STELLA runs, stay and slowly fill the disk. List them with `docker images --filter dangling=true`
 - does not trim Docker's build cache, only shows its size. To shrink it yourself: `docker buildx prune`
 - does not move or restart Docker, even with `STELLA_DATA_ROOT` set (K3s and the volumes still go there)
 - does not install, reconfigure or restart anything of NVIDIA's. Install `nvidia-container-toolkit` 1.18 or newer yourself; its default mode keeps the GPU in running pods across a `systemctl daemon-reload`
