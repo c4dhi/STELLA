@@ -810,6 +810,7 @@ function ConfigSchemaViewer({ schema, needs, pipelineSchema, isDark, onNavigateT
                   <span className={`text-xs ${isDark ? 'text-zinc-500' : 'text-neutral-400'}`}>
                     {[envVar.type ?? 'string', envVar.group, envVar.advanced && 'advanced'].filter(Boolean).join(' · ')}
                     {' · default: '}{defaultLabel(envVar)}
+                    {envVar.when && ` · ${envVar.required ? 'required' : 'used'} when ${envVar.when.name} is ${envVar.when.is}`}
                   </span>
                 </div>
                 {envVar.description && (

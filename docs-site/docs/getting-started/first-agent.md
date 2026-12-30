@@ -23,7 +23,7 @@ Environment variable templates store API keys and configuration that agents need
 1. Open the **Frontend UI** at http://localhost:5173
 2. Go to **Settings** in the sidebar
 3. Click **"New Template"** in the Environment Variables section
-4. Add your `OPENAI_API_KEY` (required) and any optional keys (e.g., `ELEVENLABS_API_KEY`)
+4. Add your `OPENAI_API_KEY`, or set "Language model" to "Custom server" and fill in its address and model (see [Custom LLM](../architecture/environment-variables.md#custom-llm)), and any optional keys (e.g., `ELEVENLABS_API_KEY`)
 5. Give the template a name (e.g., "Production Keys") and save
 
 <EnvVarReference
@@ -42,7 +42,7 @@ Environment variable templates store API keys and configuration that agents need
    - **Connectors**, for an agent that uses outside tools: tick the connectors to use, and a line above the list says what the agent still needs
    - **Voice & Language**, where the speech provider offers a choice
    - **Start From**: the agent's defaults or one of your environment variable templates. An agent with no saved templates skips this screen
-   - **Agent Settings**: each setting the agent declares is one control (switch, slider, list, number or text), in tabs by topic, with anything else under **Custom**. The tabs open on **Keys**, and required keys such as `OPENAI_API_KEY` must be filled in before you can deploy. You can save what you set as a new template. **Back** keeps your changes unless you pick a different template
+   - **Agent Settings**: each setting the agent declares is one control (switch, slider, list, number or text), in tabs by topic, with anything else under **Custom**. The tabs open on **Keys**, and what the agent requires, such as `OPENAI_API_KEY` or your own LLM server, must be filled in before you can deploy. You can save what you set as a new template. **Back** keeps your changes unless you pick a different template
 5. Click **Deploy**. A deploy that is missing something the agent requires is refused with a message that says what
 
 The agent will start in a Kubernetes pod and automatically connect to the LiveKit room.

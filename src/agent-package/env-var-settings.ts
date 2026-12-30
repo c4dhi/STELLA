@@ -13,6 +13,10 @@
 export const ENV_VAR_SETTING_TYPES = ['string', 'secret', 'boolean', 'integer', 'number', 'enum'] as const
 export type EnvVarSettingType = (typeof ENV_VAR_SETTING_TYPES)[number]
 
+function isHttpUrl(value: string): boolean {
+  return /^https?:\/\/[^/]/.test(value) && URL.canParse(value)
+}
+
 /**
  * Fixed checks a string setting may name with `format`. Manifests may not bring
  * their own regular expression (ReDoS); these are STELLA's, and safe.
@@ -25,6 +29,8 @@ const FORMAT_CHECKS = {
     test: (v: string) => v === 'auto' || /^[a-z]{2}$/.test(v),
     problem: 'must be "auto" or a two-letter language code, e.g. "de"',
   },
+  /** A web address. Never inline in a tool call: a stored key is sent to it (see isInlineSetting). */
+  url: { test: isHttpUrl, problem: 'must be an http:// or https:// address' },
 } as const
 export const ENV_VAR_FORMATS = Object.keys(FORMAT_CHECKS) as [keyof typeof FORMAT_CHECKS, ...(keyof typeof FORMAT_CHECKS)[]]
 export type EnvVarFormat = keyof typeof FORMAT_CHECKS
@@ -59,8 +65,13 @@ export interface EnvVarSetting {
   unit?: string
   options?: EnvVarSettingOption[]
   format?: EnvVarFormat
-  /** Set for keys listed in `env.required`. */
+  /**
+   * Must be set at deploy. True for keys listed in `env.required`; an optional
+   * entry sets it together with `when`, for a key only one choice needs.
+   */
   required?: boolean
+  /** The setting only applies while another one has this value. */
+  when?: { name: string; is: string }
 }
 
 /** The manifest's env block, as AgentRequirements carries it. */
@@ -109,6 +120,26 @@ export function extractEnvVarSettings(env: DeclaredEnv | null | undefined): EnvV
   ]
 }
 
+/**
+ * The settings that apply to these values: a setting with `when` does only
+ * while the one it names has that value, given or by default.
+ */
+export function applicableSettings(settings: EnvVarSetting[], values: Record<string, string>): EnvVarSetting[] {
+  const byName = new Map(settings.map((s) => [s.name, s]))
+  return settings.filter(({ when }) => {
+    if (!when) return true
+    const other = byName.get(when.name)
+    return (values[when.name]?.trim() || (other?.default ?? other?.agentDefault)) === when.is
+  })
+}
+
+/** The variables a deploy with these values still needs. An empty value counts as missing. */
+export function missingEnvVars(env: DeclaredEnv | null | undefined, values: Record<string, string>): string[] {
+  return applicableSettings(extractEnvVarSettings(env), values)
+    .filter((s) => s.required && !values[s.name]?.trim())
+    .map((s) => s.name)
+}
+
 /** Declared keys are settings; anything else is a custom variable. */
 export function classifyEnvVars(
   env: DeclaredEnv | null | undefined,
@@ -125,8 +156,8 @@ export function classifyEnvVars(
 }
 
 /**
- * The declared keys whose value does not fit, with the reason. Custom keys are
- * not checked, and neither is an empty value: templates may hold one, and the
+ * The declared keys whose value does not fit, with the reason. Custom keys and
+ * settings that do not apply (see applicableSettings) are not checked, and neither is an empty value: templates may hold one, and the
  * agent reads it as unset.
  */
 export function invalidEnvVarValues(
@@ -134,7 +165,7 @@ export function invalidEnvVarValues(
   variables: Record<string, string>,
 ): Record<string, string> {
   const invalid: Record<string, string> = {}
-  for (const setting of extractEnvVarSettings(env)) {
+  for (const setting of applicableSettings(extractEnvVarSettings(env), variables)) {
     const value = variables[setting.name]
     if (value === undefined || value === '') continue
     const problem = checkEnvVarValue(setting, value)
@@ -150,10 +181,11 @@ const INLINE_TYPES: ReadonlySet<string> = new Set(['string', 'boolean', 'integer
 /**
  * Whether a setting's value may be shown and passed in a tool call. Only an
  * explicit non-secret type qualifies: an untyped setting may be a key from a
- * package written before #585, so it is treated as a secret.
+ * package written before #585, so it is treated as a secret. So is an address:
+ * text that talks a chat into changing it would send the stored key elsewhere.
  */
 export function isInlineSetting(setting: EnvVarSetting | undefined): boolean {
-  return !!setting?.type && INLINE_TYPES.has(setting.type)
+  return !!setting?.type && setting.format !== 'url' && INLINE_TYPES.has(setting.type)
 }
 
 /**

@@ -100,7 +100,17 @@ get_var_metadata() {
         LIVEKIT_TURN_DOMAIN)   echo "livekit|text|optional|||TURN server domain (e.g. turn.example.com)||" ;;
 
         # --- AI APIs ---
-        OPENAI_API_KEY)        echo "ai_apis|password|both|||OpenAI API key for agents||" ;;
+        # Language model for the server's own AI features. OPENAI_API_KEY and
+        # the CUSTOM_LLM_* variables are asked and required depending on
+        # LLM_PROVIDER; see should_skip_wizard_var and
+        # is_var_required_by_selection.
+        LLM_PROVIDER)          echo "ai_apis|select|optional|openai|openai|Language model service: OpenAI, or custom for your own server (LiteLLM, vLLM, Ollama)|openai,custom|" ;;
+        OPENAI_API_KEY)        echo "ai_apis|password|optional|||OpenAI API key (required when LLM_PROVIDER is openai)||" ;;
+        CUSTOM_LLM_BASE_URL)   echo "ai_apis|text|optional|||Address of your language model server, usually ending in /v1||" ;;
+        CUSTOM_LLM_API_KEY)    echo "ai_apis|password|optional|||Key for that server (empty if it needs none)||" ;;
+        CUSTOM_LLM_MODEL)      echo "ai_apis|text|optional|||Model name on that server||" ;;
+        CUSTOM_LLM_REASONING_EFFORT) echo "ai_apis|text|optional|||How much a reasoning model may think, e.g. none or low (empty: model default)||" ;;
+        CUSTOM_LLM_EXTRA_TOKENS) echo "ai_apis|text|optional|0|0|Tokens added to every limit, for a model that thinks before it answers||" ;;
         OPENAI_PLAN_GENERATOR_API_KEY) echo "ai_apis|password|optional|||Separate OpenAI key for plan generation||" ;;
         ELEVENLABS_API_KEY)    echo "ai_apis|password|optional|||ElevenLabs API key (for premium TTS)||" ;;
 
@@ -197,7 +207,13 @@ ALL_VARIABLES=(
     "PUBLIC_LIVEKIT_URL"
     "LIVEKIT_TURN_ENABLED"
     "LIVEKIT_TURN_DOMAIN"
+    "LLM_PROVIDER"
     "OPENAI_API_KEY"
+    "CUSTOM_LLM_BASE_URL"
+    "CUSTOM_LLM_API_KEY"
+    "CUSTOM_LLM_MODEL"
+    "CUSTOM_LLM_REASONING_EFFORT"
+    "CUSTOM_LLM_EXTRA_TOKENS"
     "OPENAI_PLAN_GENERATOR_API_KEY"
     "ELEVENLABS_API_KEY"
     "STT_PROVIDER"
@@ -348,15 +364,22 @@ get_category_vars() {
 # user picked that provider — most importantly, the CC-BY-NC license
 # acknowledgement should only appear when the user has actually chosen
 # Qwen3. The caller passes the current TTS_PROVIDER value, and STT_PROVIDER
-# for what hangs off both, so this helper works for both wizard
-# implementations.
-# Usage: should_skip_wizard_var "VAR_NAME" "current_tts_provider" ["current_stt_provider"]
+# for what hangs off both, and LLM_PROVIDER, so this helper works for both
+# wizard implementations.
+# Usage: should_skip_wizard_var "VAR_NAME" "current_tts_provider" ["current_stt_provider" ["current_llm_provider"]]
 should_skip_wizard_var() {
     local var_name="$1"
     local tts_provider="${2:-}"
     local stt_provider="${3:-}"
+    local llm_provider="${4:-openai}"
 
     case "$var_name" in
+        OPENAI_API_KEY|OPENAI_PLAN_GENERATOR_API_KEY)
+            [[ "$llm_provider" == "custom" ]] && return 0
+            ;;
+        CUSTOM_LLM_*)
+            [[ "$llm_provider" != "custom" ]] && return 0
+            ;;
         QWEN3_*)
             [[ "$tts_provider" != "qwen3" ]] && return 0
             ;;
@@ -382,14 +405,22 @@ should_skip_wizard_var() {
 # Return 0 (true) when the currently-selected values make a variable required
 # that is optional on its own. Azure's key and region are the case: they have
 # no default and there is no fallback engine, so with either provider on azure
-# an empty value cannot work.
-# Usage: is_var_required_by_selection "VAR_NAME" "current_tts_provider" "current_stt_provider"
+# an empty value cannot work. The language model is the other: an OpenAI key,
+# or a custom server's address and model.
+# Usage: is_var_required_by_selection "VAR_NAME" "current_tts_provider" "current_stt_provider" ["current_llm_provider"]
 is_var_required_by_selection() {
     local var_name="$1"
     local tts_provider="${2:-}"
     local stt_provider="${3:-}"
+    local llm_provider="${4:-openai}"
 
     case "$var_name" in
+        OPENAI_API_KEY)
+            [[ "$llm_provider" != "custom" ]] && return 0
+            ;;
+        CUSTOM_LLM_BASE_URL|CUSTOM_LLM_MODEL)
+            [[ "$llm_provider" == "custom" ]] && return 0
+            ;;
         AZURE_SPEECH_KEY|AZURE_SPEECH_REGION)
             [[ "$tts_provider" == "azure" || "$stt_provider" == "azure" ]] && return 0
             ;;

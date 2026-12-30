@@ -17,8 +17,11 @@ validate_configuration() {
     [[ -z "${POSTGRES_USER:-}" ]] && errors+=("POSTGRES_USER")
     [[ -z "${POSTGRES_PASSWORD:-}" ]] && errors+=("POSTGRES_PASSWORD")
 
-    # Required API keys
-    [[ -z "${OPENAI_API_KEY:-}" ]] && errors+=("OPENAI_API_KEY")
+    # Language model: an OpenAI key, or a custom server
+    local llm_problem
+    while IFS= read -r llm_problem; do
+        [[ -n "$llm_problem" ]] && errors+=("$llm_problem")
+    done < <(llm_config_problems)
 
     # Required LiveKit configuration
     [[ -z "${LIVEKIT_API_KEY:-}" ]] && errors+=("LIVEKIT_API_KEY")

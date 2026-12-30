@@ -11,6 +11,10 @@ package uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **An agent can use a custom LLM instead of OpenAI.** With `LLM_PROVIDER=custom`, `LLMService` sends every call of its two OpenAI providers to the OpenAI-compatible server at `CUSTOM_LLM_BASE_URL`, as `CUSTOM_LLM_MODEL`, with `CUSTOM_LLM_API_KEY` if the server needs one. `CUSTOM_LLM_REASONING_EFFORT` and `CUSTOM_LLM_EXTRA_TOKENS` make room for models that think first. `OPENAI_API_KEY` is then not needed and never sent there, and an incomplete configuration stops the agent at startup with what is missing. In code, `LLMConfig` takes `base_url` (until now ignored by these providers), `api_key` and `reasoning_effort`. An answer that is empty because it hit its token limit is now logged as such.
+
 ### Fixed
 
 - **A participant already in the room when the agent joins is now heard.** LiveKit hands an already-published microphone to the agent while `RoomManager.connect()` is still publishing the agent's own audio, before the room counts as connected. The audio reader took that as a closed room and stopped after its first frame, and the participant stayed marked as tracked, so their next track was skipped as a duplicate. They were never transcribed until they reloaded the page (4 of 4 ELIAS voice sessions on 18 Dec 2026 where the participant joined 0.5–15 s before the agent). Readers now stop only while `disconnect()` runs, and a reader that ends on its own frees the participant for their next track.

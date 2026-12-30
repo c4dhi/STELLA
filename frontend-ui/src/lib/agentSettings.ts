@@ -28,6 +28,12 @@ export interface EnvVarSetting {
   /** A fixed check for a string; manifests can't bring a regular expression. */
   format?: EnvVarFormat
   required?: boolean
+  /** The setting only applies while another one has this value. */
+  when?: { name: string; is: string }
+}
+
+function isHttpUrl(value: string): boolean {
+  return /^https?:\/\/[^/]/.test(value) && URL.canParse(value)
 }
 
 /** The fixed checks a string setting may name with `format`. */
@@ -37,6 +43,7 @@ const FORMAT_CHECKS = {
     test: (v: string) => v === 'auto' || /^[a-z]{2}$/.test(v),
     problem: 'must be "auto" or a two-letter language code, e.g. "de"',
   },
+  url: { test: isHttpUrl, problem: 'must be an http:// or https:// address' },
 } as const
 export type EnvVarFormat = keyof typeof FORMAT_CHECKS
 
@@ -92,14 +99,40 @@ export function settingsFromEnv(env: DeclaredEnv | null | undefined): EnvVarSett
   ]
 }
 
+/**
+ * The settings that apply to these values: a setting with `when` does only
+ * while the one it names has that value, given or by default.
+ */
+export function applicableSettings(settings: EnvVarSetting[], values: Record<string, string>): EnvVarSetting[] {
+  const byName = new Map(settings.map((s) => [s.name, s]))
+  return settings.filter(({ when }) => {
+    if (!when) return true
+    const other = byName.get(when.name)
+    return (values[when.name]?.trim() || (other?.default ?? other?.agentDefault)) === when.is
+  })
+}
+
+/** The variables a deploy that changes nothing needs. */
+export function requiredByDefault(env: DeclaredEnv): string[] {
+  return applicableSettings(settingsFromEnv(env), {}).filter((s) => s.required).map((s) => s.name)
+}
+
+/**
+ * Whether a template's stored value of this setting never reaches the browser:
+ * secrets, untyped settings (which may be a key) and addresses.
+ */
+export function isWriteOnly(setting: EnvVarSetting): boolean {
+  return !setting.type || setting.type === 'secret' || setting.format === 'url'
+}
+
 /** The settings of an agent type, from what the server resolved from its agent.yaml. */
 export function settingsOfType(type: { requirements?: { env: DeclaredEnv } | null } | null | undefined): EnvVarSetting[] {
   return settingsFromEnv(type?.requirements?.env)
 }
 
 /**
- * One tab per group, in the order the manifest first uses each: required keys
- * first, settings without a group under "General", and everything marked
+ * One tab per group, in the order the manifest first uses each: keys every
+ * deploy needs first, settings without a group under "General", and everything marked
  * advanced together in a last "Advanced" tab.
  */
 export function settingsTabs(settings: EnvVarSetting[]): SettingsTab[] {
@@ -113,13 +146,13 @@ export function settingsTabs(settings: EnvVarSetting[]): SettingsTab[] {
     return t
   }
   for (const s of settings) {
-    if (s.required) tab('Keys').settings.push(s)
+    if (s.required && !s.when) tab('Keys').settings.push(s)
   }
   for (const s of settings) {
-    if (!s.required && !s.advanced) tab(s.group || 'General').settings.push(s)
+    if (!(s.required && !s.when) && !s.advanced) tab(s.group || 'General').settings.push(s)
   }
   for (const s of settings) {
-    if (!s.required && s.advanced) tab('Advanced').settings.push(s)
+    if (!(s.required && !s.when) && s.advanced) tab('Advanced').settings.push(s)
   }
   return tabs
 }
@@ -147,11 +180,18 @@ export function splitVariables(
   return out
 }
 
-/** The declared settings whose (non-empty) value does not fit. */
-export function invalidSettings(settings: EnvVarSetting[], values: Record<string, string>): Record<string, string> {
+/**
+ * The declared settings that apply to `values` and whose (non-empty) value does
+ * not fit. Pass `checked` to look at only some of the values.
+ */
+export function invalidSettings(
+  settings: EnvVarSetting[],
+  values: Record<string, string>,
+  checked: Record<string, string> = values,
+): Record<string, string> {
   const invalid: Record<string, string> = {}
-  for (const s of settings) {
-    const value = values[s.name]
+  for (const s of applicableSettings(settings, values)) {
+    const value = checked[s.name]
     if (value === undefined || value === '' || s.type === 'secret') continue
     const problem = checkEnvVarValue(s, value)
     if (problem) invalid[s.name] = problem
@@ -199,8 +239,7 @@ export function migrationNotes(
     const setting = byName.get(key)
     const value = template.settings?.[key]
     if (setting?.type === 'secret') return { key, note: 'stored key, kept as it is' }
-    // Untyped values are never sent back, as one may be a key.
-    if (setting && !setting.type) return { key, note: 'stored value, kept as it is' }
+    if (setting && isWriteOnly(setting)) return { key, note: 'stored value, kept as it is' }
     if (setting) {
       const problem = template.invalid?.[key]
       return { key, value, note: problem ? `setting, but it ${problem}: needs a value` : `the "${setting.label ?? key}" setting` }

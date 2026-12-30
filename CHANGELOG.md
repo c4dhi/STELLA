@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Built-in agents can use your own language model.** Under Keys, set "Language model" to "Custom server" and give an address and a model instead of an OpenAI key. Any server with an OpenAI-compatible API works, such as LiteLLM, vLLM or Ollama. The setup wizard offers the same choice (`LLM_PROVIDER`) for the plan generator, so STELLA can run without an OpenAI key
+- **Agent manifests: `when`, a conditional `required` and `format: url`** for `env.optional`, so an agent can ask for a key only when a setting needs it
+
 ## [2.3.1] - 2026-12-16
 
 Participants can again get a code to copy into a survey, such as Prolific, at

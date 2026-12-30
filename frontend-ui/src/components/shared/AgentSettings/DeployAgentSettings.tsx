@@ -17,6 +17,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import type { EnvVarTemplate } from '../../../lib/api-types'
 import { apiClient } from '../../../services/ApiClient'
 import {
+  applicableSettings,
   invalidSettings,
   settingsFromEnv,
   startsOver,
@@ -75,7 +76,7 @@ export function useDeploySettings(
     // What the template stores, unless it is being replaced here…
     ...Object.fromEntries(Object.entries(template?.invalid ?? {}).filter(([k]) => overrides[k] === undefined)),
     // …and what was typed here.
-    ...invalidSettings(settings, overrides),
+    ...invalidSettings(settings, values, overrides),
   }
 
   /** Start over from `next`, the agent's defaults when null. */
@@ -101,7 +102,7 @@ export function useDeploySettings(
     })
 
   const customVars = customEditor.toVariablesMap()
-  const missingRequired = settings.some((s) => s.required && !values[s.name] && !storedSecrets.has(s.name))
+  const missingRequired = applicableSettings(settings, values).some((s) => s.required && !values[s.name] && !storedSecrets.has(s.name))
   const ready = customVars !== null && !missingRequired && Object.keys(invalid).length === 0
   const envVars = { ...(customVars ?? {}), ...overrides }
   const state: DeploySettingsState = { templateId: template?.id, envVars, ready }

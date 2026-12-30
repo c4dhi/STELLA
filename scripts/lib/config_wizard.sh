@@ -366,7 +366,7 @@ configure_section() {
         # (e.g. Qwen3 model variant only matters when the user actually
         # picked TTS_PROVIDER=qwen3 earlier in the section).
         if should_skip_wizard_var "$var_name" "$(get_config_value TTS_PROVIDER)" \
-                                 "$(get_config_value STT_PROVIDER)"; then
+                                 "$(get_config_value STT_PROVIDER)" "$(get_config_value LLM_PROVIDER)"; then
             var_idx=$((var_idx + 1))
             continue
         fi
@@ -403,7 +403,7 @@ configure_section() {
             # selected providers make required (Azure's key and region).
             if { is_var_required "$var_name" "$env" \
                  || is_var_required_by_selection "$var_name" \
-                        "$(get_config_value TTS_PROVIDER)" "$(get_config_value STT_PROVIDER)"; } \
+                        "$(get_config_value TTS_PROVIDER)" "$(get_config_value STT_PROVIDER)" "$(get_config_value LLM_PROVIDER)"; } \
                && [[ -z "$value" ]]; then
                 echo "" >&2
                 warning "${var_name} is required and cannot be empty."
@@ -563,7 +563,7 @@ get_unfilled_required_vars() {
     for var_name in "${ALL_VARIABLES[@]}"; do
         if ! is_var_required "$var_name" "$env" \
            && ! is_var_required_by_selection "$var_name" \
-                  "$(get_config_value TTS_PROVIDER)" "$(get_config_value STT_PROVIDER)"; then
+                  "$(get_config_value TTS_PROVIDER)" "$(get_config_value STT_PROVIDER)" "$(get_config_value LLM_PROVIDER)"; then
             continue
         fi
         if has_config_value "$var_name"; then

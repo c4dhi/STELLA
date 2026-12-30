@@ -109,8 +109,40 @@ API keys for AI services used by agents.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `OPENAI_API_KEY` | **Yes** | - | OpenAI API key for agent conversations. Format: `sk-proj-xxxxx` |
+| `LLM_PROVIDER` | No | `openai` | `openai`, or `custom` for your own server (see [Custom LLM](#custom-llm)) |
+| `OPENAI_API_KEY` | With `openai` | - | OpenAI API key. Format: `sk-proj-xxxxx` |
 | `OPENAI_PLAN_GENERATOR_API_KEY` | No | - | Separate OpenAI key for plan generation (cost isolation) |
+| `CUSTOM_LLM_BASE_URL`, `CUSTOM_LLM_MODEL` | With `custom` | - | The server's address and the model's name on it |
+| `CUSTOM_LLM_API_KEY`, `CUSTOM_LLM_REASONING_EFFORT`, `CUSTOM_LLM_EXTRA_TOKENS` | No | - | See [Custom LLM](#custom-llm) |
+
+### Custom LLM
+
+STELLA and its built-in agents can use any server that speaks the OpenAI chat completions API instead of OpenAI: LiteLLM, vLLM, Ollama (`/v1`) and others. You need either an OpenAI key or a custom server:
+
+| Variable | Needed | Description |
+|----------|--------|-------------|
+| `LLM_PROVIDER` | No | `openai` (default) or `custom` |
+| `OPENAI_API_KEY` | With `openai` | OpenAI API key. Never sent to a custom server |
+| `CUSTOM_LLM_BASE_URL` | With `custom` | Address of the server, usually ending in `/v1`, such as `https://llm.example.org/v1` |
+| `CUSTOM_LLM_MODEL` | With `custom` | Model name on that server |
+| `CUSTOM_LLM_API_KEY` | No | Key for the server. Leave it empty when it needs none |
+| `CUSTOM_LLM_REASONING_EFFORT` | No | For a model that thinks before it answers: `none`, `minimal`, `low`, `medium` or `high`. Less is faster. Empty sends nothing |
+| `CUSTOM_LLM_EXTRA_TOKENS` | No | Tokens added to the limit of every call (default `0`) |
+
+The same names are set in two places, and one does not fill in the other:
+
+- **For an agent**, in its deployment or an environment variable template: Settings → Environment Variables, or the **Keys** tab when you deploy. Set "Language model" to "Custom server". This covers every call the agent makes.
+- **For the server's own AI features** (generating a plan from a description), in `.env.local` or `.env.production`, or through the setup wizard. An agent never receives these, so the operator's key stays on the server.
+
+Things to know:
+
+- **One model answers every call.** `CUSTOM_LLM_MODEL` replaces the model names in the Configurator, in experts and in the agent's code, which are OpenAI's and unknown to your server.
+- **The model has to support tool calls and JSON output.** STELLA records answers and moves through a plan with tool calls. With vLLM, start the server with `--enable-auto-tool-choice` and the `--tool-call-parser` for your model.
+- **A model that thinks needs room.** STELLA gives short answers short limits, down to a few tokens. A reasoning model can spend that on its thoughts and return nothing; the agent log then says so. Set `CUSTOM_LLM_REASONING_EFFORT` to `none` or `low`, and a few hundred `CUSTOM_LLM_EXTRA_TOKENS`.
+- **The address has to be reachable from the agent's pod.** `localhost` there is the pod itself.
+- STELLA's prompts are tuned on OpenAI models. Try a conversation before you use another model in a study.
+
+An agent with `LLM_PROVIDER=custom` and no address or model is refused at deploy. Outside STELLA it stops at startup and names what is missing. Agents you build get the same behaviour by calling models through the SDK's `LLMService`; declare the variables in your `agent.yaml` as the built-in agents do.
 
 ---
 
@@ -457,9 +489,11 @@ env:
 | `default` | Injected into the pod when nobody sets the variable |
 | `agentDefault` | Shown as the default but never injected: the agent applies it itself. Use it where an explicit value changes behaviour, such as `BARGE_IN_ENABLED`, which locks the setting once set |
 | `unsetLabel` | What the form says when there is no default, such as "Automatic" |
+| `when` | The setting applies only while another optional setting has a value: `when: { name: LLM_PROVIDER, is: custom }`. Otherwise it is hidden, not checked, and its `default` is not set |
+| `required` | Together with `when`: a deploy is refused without it while it applies. What every deploy needs belongs in `env.required` |
 | `min`, `max`, `step`, `unit` | For `number` and `integer` only |
 | `options` | For `enum` only, and required there |
-| `format` | A fixed check a `string` value has to pass: `language` (a two-letter code such as `de`) or `language-or-auto` (that, or `auto`). Manifests can't bring their own regular expression (ReDoS) |
+| `format` | A fixed check a `string` value has to pass: `language` (a two-letter code such as `de`), `language-or-auto` (that, or `auto`) or `url` (an `http://` or `https://` address). An address is handled like a secret: the API never returns it and an MCP call cannot set it, because a stored key is sent to it. Manifests can't bring their own regular expression (ReDoS) |
 
 The manifest validator refuses an enum without options, options or ranges on the wrong type, `min` above `max`, a default on a secret, both `default` and `agentDefault`, a `format` on anything but a string, and a default that does not fit its own type. Keys under `env.required` are required and shown as secrets.
 
@@ -504,7 +538,7 @@ STELLA provides a secure mechanism for injecting environment variables into agen
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `OPENAI_API_KEY` | **Yes** | OpenAI API key for conversation |
+| `OPENAI_API_KEY` | Unless `LLM_PROVIDER` is `custom` | OpenAI API key for conversation. See [Custom LLM](#custom-llm) for your own server |
 | `ELEVENLABS_API_KEY` | No | ElevenLabs API key (if using ElevenLabs TTS) |
 
 ### SDK Usage

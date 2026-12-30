@@ -3,6 +3,8 @@ import {
   classifyEnvVars,
   extractEnvVarSettings,
   invalidEnvVarValues,
+  isInlineSetting,
+  missingEnvVars,
   EnvVarSetting,
   ENV_VAR_FORMATS,
 } from './env-var-settings.js'
@@ -55,7 +57,7 @@ describe('checkEnvVarValue', () => {
   })
 
   it('offers only STELLA\'s own formats, no regular expression from a manifest (ReDoS)', () => {
-    expect(ENV_VAR_FORMATS).toEqual(['language', 'language-or-auto'])
+    expect(ENV_VAR_FORMATS).toEqual(['language', 'language-or-auto', 'url'])
   })
 
   it('checks a very long number in linear time (no ReDoS, PR 885 review)', () => {
@@ -119,5 +121,37 @@ describe('invalidEnvVarValues', () => {
 
   it('leaves an empty value alone, which the agent reads as unset', () => {
     expect(invalidEnvVarValues({ required: [], optional: [speed] }, { TTS_SPEED: '' })).toEqual({})
+  })
+})
+
+describe('settings that depend on another one (when)', () => {
+  const env = {
+    required: ['A_KEY'],
+    optional: [
+      { name: 'KIND', type: 'enum' as const, default: 'cloud', options: [{ value: 'cloud' }, { value: 'own' }] },
+      { name: 'CLOUD_KEY', type: 'secret' as const, when: { name: 'KIND', is: 'cloud' }, required: true },
+      { name: 'OWN_URL', type: 'string' as const, format: 'url' as const, when: { name: 'KIND', is: 'own' }, required: true },
+    ],
+  }
+
+  it('asks only for what applies, going by the default when nothing is chosen', () => {
+    expect(missingEnvVars(env, {})).toEqual(['A_KEY', 'CLOUD_KEY'])
+    expect(missingEnvVars(env, { A_KEY: 'k', KIND: 'own', CLOUD_KEY: 'k', OWN_URL: ' ' })).toEqual(['OWN_URL'])
+    expect(missingEnvVars(env, { A_KEY: 'k', KIND: 'own', OWN_URL: 'http://x' })).toEqual([])
+  })
+
+  it('does not check a value that does not apply', () => {
+    expect(invalidEnvVarValues(env, { OWN_URL: 'nonsense' })).toEqual({})
+    expect(invalidEnvVarValues(env, { KIND: 'own', OWN_URL: 'nonsense' })).toEqual({ OWN_URL: 'must be an http:// or https:// address' })
+  })
+
+  it('takes only web addresses as a url', () => {
+    const url: EnvVarSetting = { name: 'U', type: 'string', format: 'url' }
+    for (const ok of ['http://localhost:4000', 'https://llm.example.org/v1']) expect(checkEnvVarValue(url, ok)).toBeNull()
+    for (const bad of ['llm.example.org', 'ftp://x', 'http://', 'http:///v1', 'javascript:alert(1)']) expect(checkEnvVarValue(url, bad)).not.toBeNull()
+  })
+
+  it('keeps an address out of tool calls: a stored key is sent to it', () => {
+    expect(isInlineSetting(env.optional[2])).toBe(false)
   })
 })

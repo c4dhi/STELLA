@@ -72,3 +72,33 @@ describe('PlanGeneratorService — plans end after the last state (#452)', () =>
     expect(prompt.match(/"target_state_id": "__end__"/g)!.length).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe('PlanGeneratorService — which language model', () => {
+  const answer = { choices: [{ message: { content: '{"content":{"states":[]}}' } }] };
+  const request = async (env: Record<string, string>) => {
+    const service = new PlanGeneratorService({ get: (k: string) => env[k] } as unknown as ConfigService);
+    const create = jest.fn(async (_body: any) => answer);
+    (service as any).openai.chat = { completions: { create } };
+    (service as any).validateAndNormalizeResponse = (r: unknown) => r;
+    await service.generate({ prompt: 'a plan' } as any);
+    return create.mock.calls[0][0];
+  };
+
+  it('is gpt-4o at OpenAI by default', async () => {
+    const body = await request({ OPENAI_PLAN_GENERATOR_API_KEY: 'k' });
+    expect(body).toMatchObject({ model: 'gpt-4o', max_tokens: 4000 });
+    expect(body).not.toHaveProperty('reasoning_effort');
+  });
+
+  it('is the custom server when one is configured', async () => {
+    expect(await request({
+      LLM_PROVIDER: 'custom', CUSTOM_LLM_BASE_URL: 'http://llm/v1', CUSTOM_LLM_MODEL: 'm',
+      CUSTOM_LLM_REASONING_EFFORT: 'low', CUSTOM_LLM_EXTRA_TOKENS: '1000',
+    })).toMatchObject({ model: 'm', max_tokens: 5000, reasoning_effort: 'low' });
+  });
+
+  it('is off, not fatal, when the custom server is half configured', () => {
+    const service = new PlanGeneratorService({ get: (k: string) => ({ LLM_PROVIDER: 'custom' } as any)[k] } as unknown as ConfigService);
+    expect((service as any).openai).toBeNull();
+  });
+});

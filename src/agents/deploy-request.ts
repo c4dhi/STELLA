@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common'
 import { deepmergeCustom } from 'deepmerge-ts'
-import { invalidEnvVarValues } from '../agent-package/env-var-settings.js'
+import { applicableSettings, extractEnvVarSettings, invalidEnvVarValues, missingEnvVars } from '../agent-package/env-var-settings.js'
 import { requestedSdkProblem } from '../agent-package/sdk-support.js'
 import type { AgentRequirements } from './agent-requirements.js'
 import { conversationStartsProblem } from './conversation-starts.js'
@@ -70,7 +70,7 @@ function configuratorProblems({ configurator }: AgentRequirements, config: Recor
 
 /**
  * The env vars a pod gets: what the deployment provides, plus the `default` of
- * every optional variable the agent declares and the deployment left out.
+ * every optional variable the agent declares, that applies, and the deployment left out.
  * A provided value always wins. Idempotent, so restart and wake can run it again.
  */
 export function withEnvDefaults(
@@ -79,7 +79,7 @@ export function withEnvDefaults(
 ): { env: Record<string, string>; appliedDefaults: string[] } {
   const out = { ...provided }
   const appliedDefaults: string[] = []
-  for (const v of env.optional) {
+  for (const v of applicableSettings(extractEnvVarSettings(env), provided)) {
     if (v.default !== undefined && !out[v.name]?.trim()) {
       out[v.name] = v.default
       appliedDefaults.push(v.name)
@@ -90,7 +90,7 @@ export function withEnvDefaults(
 
 function envProblems({ env }: AgentRequirements, provided: Record<string, string>): string[] {
   // An empty value never reaches the pod (see buildSecretStringData), so it counts as missing.
-  const missing = env.required.filter((name) => !provided[name]?.trim())
+  const missing = missingEnvVars(env, provided)
   const problems = missing.length > 0 ? [`missing required environment variables: ${missing.join(', ')}`] : []
   // A declared setting that does not fit its type or range (#585) stops here, by
   // name, rather than reaching the pod as a string the agent then misreads.

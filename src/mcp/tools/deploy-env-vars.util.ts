@@ -11,6 +11,7 @@ import { CONVERSATION_STARTS_ENV } from '../../agents/conversation-starts.js';
  * - a `required` variable: an agent type requires credentials there, such as
  *   an API key, and its manifest doesn't say which are secret;
  * - an optional variable of type `secret`;
+ * - an optional address (`format: url`): the agent sends a stored key there;
  * - a name the agent type doesn't declare, except the platform's own
  *   STELLA_CONVERSATION_STARTS (#277), which every agent takes.
  *
@@ -32,6 +33,8 @@ export function deployEnvVarProblems(
       );
     } else if (optional.get(name)?.type === 'secret') {
       problems.push(`${name} is a secret: set it in an env var template and pass envVarTemplateId`);
+    } else if (optional.get(name)?.format === 'url') {
+      problems.push(`${name} is an address a stored key is sent to: set it in an env var template and pass envVarTemplateId`);
     } else if (!optional.has(name)) {
       problems.push(`${name} is not an env var this agent type declares (see agent_types_get: requirements.env)`);
     }

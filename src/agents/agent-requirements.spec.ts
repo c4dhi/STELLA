@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { invalidEnvVarValues, missingEnvVars } from '../agent-package/env-var-settings.js'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as yaml from 'js-yaml'
@@ -46,13 +47,29 @@ function storedRow(m: ReturnType<typeof manifest>, withManifestColumn: boolean):
 }
 
 describe('agent requirements', () => {
-  it('stella-v2 needs a plan or a companion session, a configuration and an OpenAI key', () => {
+  it('stella-v2 needs a plan or a companion session, a configuration and a language model', () => {
     const r = resolveAgentRequirements(builtIn('stella-v2-agent'))
     expect(r.persona).toBe(true)
     expect(r.plans).toEqual({ required: true, modes: ['plan', 'companion'] })
     expect(r.configurator).toEqual({ required: true })
-    expect(r.env.required).toEqual(['OPENAI_API_KEY'])
   })
+
+  it.each(['stella-v2-agent', 'stella-light-agent', 'stella-jev-agent'])(
+    '%s runs on an OpenAI key or on a custom LLM, and needs one of them',
+    (slug) => {
+      const { env } = resolveAgentRequirements(builtIn(slug))
+      const missing = (values: Record<string, string>) =>
+        missingEnvVars(env, { TYPESAFE_API_KEY: 'k', ...values })
+      const custom = { LLM_PROVIDER: 'custom', CUSTOM_LLM_BASE_URL: 'http://llm:4000/v1', CUSTOM_LLM_MODEL: 'm' }
+      expect(missing({})).toEqual(['OPENAI_API_KEY'])
+      expect(missing({ OPENAI_API_KEY: 'k' })).toEqual([])
+      expect(missing({ LLM_PROVIDER: 'custom', OPENAI_API_KEY: 'k' })).toEqual(['CUSTOM_LLM_BASE_URL', 'CUSTOM_LLM_MODEL'])
+      expect(missing(custom)).toEqual([])
+      expect(invalidEnvVarValues(env, { ...custom, CUSTOM_LLM_BASE_URL: 'llm:4000' })).toEqual({
+        CUSTOM_LLM_BASE_URL: 'must be an http:// or https:// address',
+      })
+    },
+  )
 
   it('stella-light takes a configuration but does not need one', () => {
     const r = resolveAgentRequirements(builtIn('stella-light-agent'))

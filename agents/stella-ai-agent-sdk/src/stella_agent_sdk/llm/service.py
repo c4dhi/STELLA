@@ -19,6 +19,8 @@ from typing import Dict, Any, AsyncIterator, List, Optional, Tuple, Union
 from pathlib import Path
 import logging
 
+from stella_agent_sdk.llm.endpoint import NO_API_KEY, custom_endpoint_from_env
+
 logger = logging.getLogger(__name__)
 
 
@@ -53,6 +55,11 @@ class LLMConfig:
     tool_choice: str = "auto"
     # JSON mode: when True, force the model to output valid JSON
     json_mode: bool = False
+    # With a base_url the OpenAI providers call that server instead of OpenAI,
+    # using this key. OPENAI_API_KEY is never sent there.
+    api_key: Optional[str] = field(default=None, repr=False)
+    # How much a reasoning model may think ("none", "low", ...). None: not sent.
+    reasoning_effort: Optional[str] = None
 
 
 @dataclass
@@ -127,6 +134,21 @@ class LLMProviderInterface(ABC):
         """Check if the provider is available."""
 
 
+def _finish_reason(message: Any) -> Optional[str]:
+    """Why a LangChain message (or stream chunk) ended, if it says."""
+    return (getattr(message, "response_metadata", None) or {}).get("finish_reason")
+
+
+def _warn_if_cut_off(content: str, finish_reason: Optional[str], config: LLMConfig, has_tool_calls: bool = False) -> None:
+    """Say why an answer is empty when the token limit is the reason."""
+    if finish_reason == "length" and not (content or "").strip() and not has_tool_calls:
+        logger.warning(
+            "%s used its whole limit of %d tokens without answering. A model that thinks first "
+            "needs CUSTOM_LLM_EXTRA_TOKENS, or a lower CUSTOM_LLM_REASONING_EFFORT",
+            config.model, config.max_tokens,
+        )
+
+
 class OpenAILangChainProvider(LLMProviderInterface):
     """OpenAI provider using LangChain."""
 
@@ -175,6 +197,7 @@ class OpenAILangChainProvider(LLMProviderInterface):
         key = (
             config.model, config.temperature, config.max_tokens,
             config.timeout, bool(config.json_mode), streaming,
+            config.base_url, config.api_key, config.reasoning_effort,
         )
         client = self._clients.get(key)
         if client is None:
@@ -208,6 +231,12 @@ class OpenAILangChainProvider(LLMProviderInterface):
         if config.json_mode:
             kwargs["model_kwargs"] = {"response_format": {"type": "json_object"}}
 
+        if config.base_url:
+            kwargs["base_url"] = config.base_url
+            kwargs["api_key"] = config.api_key or NO_API_KEY
+        if config.reasoning_effort:
+            kwargs["reasoning_effort"] = config.reasoning_effort
+
         return self.ChatOpenAI(**kwargs)
 
     def _convert_messages(self, messages: List[LLMMessage]) -> List[tuple]:
@@ -226,6 +255,7 @@ class OpenAILangChainProvider(LLMProviderInterface):
             result = await client.ainvoke(langchain_messages)
 
             content = result.content if hasattr(result, 'content') else str(result)
+            _warn_if_cut_off(content, _finish_reason(result), config)
             response_time = time.time() - start_time
 
             response = LLMResponse(
@@ -251,15 +281,18 @@ class OpenAILangChainProvider(LLMProviderInterface):
     ) -> LLMResponse:
         start_time = time.time()
         accumulated_content = ""
+        finish_reason = None
         try:
             client = self._get_client(config, streaming=True)
             langchain_messages = self._convert_messages(messages)
 
             async for chunk in client.astream(langchain_messages):
+                finish_reason = _finish_reason(chunk) or finish_reason
                 if hasattr(chunk, 'content') and chunk.content:
                     accumulated_content += chunk.content
                     await callback.on_token(chunk.content, accumulated_content)
 
+            _warn_if_cut_off(accumulated_content, finish_reason, config)
             response_time = time.time() - start_time
             response = LLMResponse(
                 content=accumulated_content,
@@ -281,13 +314,19 @@ class OpenAIDirectProvider(LLMProviderInterface):
     def __init__(self):
         self.available = False
         self.openai = None
+        self.client = None
+        # One client per custom server, for the same reason LangChain's are pooled.
+        self._custom_clients: Dict[Tuple[str, str], Any] = {}
         self._initialize()
 
     def _initialize(self):
         try:
             import openai
             self.openai = openai
-            self.client = openai.AsyncOpenAI()
+            # The client refuses to be built without a key, and an agent on a
+            # custom server has no OpenAI one.
+            if custom_endpoint_from_env() is None:
+                self.client = openai.AsyncOpenAI()
             self.available = True
             logger.info("OpenAI Direct provider initialized")
         except ImportError as e:
@@ -299,6 +338,17 @@ class OpenAIDirectProvider(LLMProviderInterface):
 
     def is_available(self) -> bool:
         return self.available
+
+    def _get_client(self, config: LLMConfig):
+        """The client for the server this call goes to."""
+        if not config.base_url:
+            if self.client is None:
+                self.client = self.openai.AsyncOpenAI()
+            return self.client
+        key = (config.base_url, config.api_key or NO_API_KEY)
+        if key not in self._custom_clients:
+            self._custom_clients[key] = self.openai.AsyncOpenAI(base_url=key[0], api_key=key[1])
+        return self._custom_clients[key]
 
     def _convert_messages(self, messages: List[LLMMessage]) -> List[Dict[str, Any]]:
         result = []
@@ -360,6 +410,8 @@ class OpenAIDirectProvider(LLMProviderInterface):
                 # tool-calling expert moved to one failed every turn.
                 "max_completion_tokens": config.max_tokens,
             }
+            if config.reasoning_effort:
+                kwargs["reasoning_effort"] = config.reasoning_effort
             if config.json_mode:
                 kwargs["response_format"] = {"type": "json_object"}
             if config.tools:
@@ -367,10 +419,11 @@ class OpenAIDirectProvider(LLMProviderInterface):
                 if config.tool_choice != "auto":
                     kwargs["tool_choice"] = config.tool_choice
 
-            result = await self.client.chat.completions.create(**kwargs)
+            result = await self._get_client(config).chat.completions.create(**kwargs)
             choice = result.choices[0]
             content = choice.message.content or ""
             tool_calls = self._parse_tool_calls(choice.message.tool_calls)
+            _warn_if_cut_off(content, choice.finish_reason, config, bool(tool_calls))
             response_time = time.time() - start_time
 
             response = LLMResponse(
@@ -403,6 +456,7 @@ class OpenAIDirectProvider(LLMProviderInterface):
         start_time = time.time()
         accumulated_content = ""
         tool_calls_builder: Dict[int, Dict[str, Any]] = {}
+        finish_reason = None
 
         try:
             openai_messages = self._convert_messages(messages)
@@ -415,6 +469,8 @@ class OpenAIDirectProvider(LLMProviderInterface):
                 "max_completion_tokens": config.max_tokens,
                 "stream": True,
             }
+            if config.reasoning_effort:
+                kwargs["reasoning_effort"] = config.reasoning_effort
             if config.json_mode:
                 kwargs["response_format"] = {"type": "json_object"}
             if config.tools:
@@ -422,10 +478,12 @@ class OpenAIDirectProvider(LLMProviderInterface):
                 if config.tool_choice != "auto":
                     kwargs["tool_choice"] = config.tool_choice
 
-            stream = await self.client.chat.completions.create(**kwargs)
+            stream = await self._get_client(config).chat.completions.create(**kwargs)
 
             async for chunk in stream:
                 delta = chunk.choices[0].delta if chunk.choices else None
+                if chunk.choices and chunk.choices[0].finish_reason:
+                    finish_reason = chunk.choices[0].finish_reason
                 if delta:
                     if delta.content:
                         accumulated_content += delta.content
@@ -454,6 +512,7 @@ class OpenAIDirectProvider(LLMProviderInterface):
                 tool_calls.append(tc)
                 await callback.on_tool_call(tc)
 
+            _warn_if_cut_off(accumulated_content, finish_reason, config, bool(tool_calls))
             response_time = time.time() - start_time
             response = LLMResponse(
                 content=accumulated_content,
@@ -692,6 +751,11 @@ class LLMService:
         self.default_config = LLMConfig()
         self.usage_stats = LLMUsageStats()
         self.config_path = config_path
+        # Read once, before anything is built: a half-set custom server stops
+        # the agent here, with every missing variable named.
+        self.custom_endpoint = custom_endpoint_from_env()
+        if self.custom_endpoint:
+            logger.info("Using a custom LLM: every OpenAI call goes to it as model %s", self.custom_endpoint.model)
 
         self._initialize_providers()
         self._load_config()
@@ -765,6 +829,14 @@ class LLMService:
             messages = [LLMMessage(role="user", content=messages)]
         elif isinstance(messages, list) and messages and isinstance(messages[0], tuple):
             messages = [LLMMessage(role=role, content=content) for role, content in messages]
+
+        # A config that names its own server keeps it.
+        if (
+            self.custom_endpoint
+            and not config.base_url
+            and config.provider in (LLMProvider.OPENAI_LANGCHAIN, LLMProvider.OPENAI_DIRECT)
+        ):
+            config = self.custom_endpoint.apply(config)
 
         provider = self.providers.get(config.provider)
         if not provider:

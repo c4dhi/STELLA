@@ -33,6 +33,43 @@ class PlatformEnvVar:
 
 
 PLATFORM_ENV: List[PlatformEnvVar] = [
+    # ── language model ───────────────────────────────────────────────────
+    PlatformEnvVar(
+        "LLM_PROVIDER",
+        "Which language model service the agent uses: 'openai' (needs OPENAI_API_KEY) or 'custom' (needs CUSTOM_LLM_BASE_URL and CUSTOM_LLM_MODEL).",
+        "openai",
+        "llm",
+    ),
+    PlatformEnvVar(
+        "CUSTOM_LLM_BASE_URL",
+        "Address of a server that speaks the OpenAI chat completions API, usually ending in /v1. Used when LLM_PROVIDER is 'custom'.",
+        None,
+        "llm",
+    ),
+    PlatformEnvVar(
+        "CUSTOM_LLM_API_KEY",
+        "Key for the custom server. Leave it unset when the server needs none; OPENAI_API_KEY is never sent there.",
+        None,
+        "llm",
+    ),
+    PlatformEnvVar(
+        "CUSTOM_LLM_MODEL",
+        "Model name on the custom server. It replaces the model of every call the agent makes.",
+        None,
+        "llm",
+    ),
+    PlatformEnvVar(
+        "CUSTOM_LLM_REASONING_EFFORT",
+        "How much a custom reasoning model may think, e.g. 'none' or 'low'. Unset sends nothing.",
+        None,
+        "llm",
+    ),
+    PlatformEnvVar(
+        "CUSTOM_LLM_EXTRA_TOKENS",
+        "Tokens added to the limit of every call to a custom model, for models that think before they answer.",
+        "0",
+        "llm",
+    ),
     # ── turn-taking ──────────────────────────────────────────────────────
     PlatformEnvVar(
         "INTERRUPT_MODE",

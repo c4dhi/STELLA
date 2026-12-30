@@ -240,6 +240,16 @@ describe('manifest 2.0 rules', () => {
   it('refuses a name that is both a required and an optional env var', () => {
     expect(errors({ env: { required: ['A_KEY'], optional: [{ name: 'A_KEY' }] } })).toContain('A_KEY is both required and optional')
   })
+
+  it('checks what a when points at', () => {
+    const kind = { name: 'KIND', type: 'enum', options: [{ value: 'a' }, { value: 'b' }] }
+    const withWhen = (entry: Record<string, unknown>) => errors({ env: { optional: [kind, { name: 'X', ...entry }] } })
+    expect(withWhen({ when: { name: 'KIND', is: 'a' }, required: true })).toBeFalsy()
+    expect(withWhen({ when: { name: 'KIND', is: 'c' } })).toContain('X: KIND must be one of: a, b')
+    expect(withWhen({ when: { name: 'NOPE', is: 'a' } })).toContain('X: when names NOPE, which is not another optional setting')
+    expect(withWhen({ required: true })).toContain('only settings with when can be required')
+    expect(withWhen({ when: { name: 'KIND', is: 'a' }, required: true, default: 'x' })).toContain('a required setting takes no default')
+  })
 })
 
 describe('upgrading manifest 1.0', () => {

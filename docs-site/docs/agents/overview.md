@@ -69,7 +69,8 @@ All agents support these common environment variables:
 | `LIVEKIT_URL` | LiveKit server URL | Yes |
 | `LIVEKIT_API_KEY` | LiveKit API key | Built-in agents (uploaded agents get `LIVEKIT_TOKEN` instead, from SDK 0.10.0) |
 | `LIVEKIT_API_SECRET` | LiveKit API secret | Built-in agents |
-| `OPENAI_API_KEY` | OpenAI API key for LLM | Yes |
+| `LLM_PROVIDER` | `openai` (default) or `custom` for your own server. See [Custom LLM](../architecture/environment-variables.md#custom-llm) | No |
+| `OPENAI_API_KEY` | OpenAI API key for LLM | With `LLM_PROVIDER=openai` |
 | `TYPESAFE_API_KEY` | TypeSafe API key for Jev | stella-jev-agent only |
 | `ROOM_NAME` | LiveKit room to join | Yes |
 | `PARTICIPANT_IDENTITY` | Agent's identity in the room | Yes |

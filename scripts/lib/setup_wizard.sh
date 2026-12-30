@@ -93,10 +93,10 @@ get_setup_vars() {
             # Absolutely essential - no defaults possible
             # ENV_VAR_ENCRYPTION_KEY included in both for consistent encryption
             if [[ "$env" == "production" ]]; then
-                echo "POSTGRES_PASSWORD JWT_SECRET ENV_VAR_ENCRYPTION_KEY LIVEKIT_API_KEY LIVEKIT_API_SECRET OPENAI_API_KEY"
+                echo "POSTGRES_PASSWORD JWT_SECRET ENV_VAR_ENCRYPTION_KEY LIVEKIT_API_KEY LIVEKIT_API_SECRET LLM_PROVIDER OPENAI_API_KEY CUSTOM_LLM_BASE_URL CUSTOM_LLM_API_KEY CUSTOM_LLM_MODEL"
             else
                 # Local: Include encryption key for safety, LIVEKIT uses defaults
-                echo "POSTGRES_PASSWORD JWT_SECRET ENV_VAR_ENCRYPTION_KEY OPENAI_API_KEY"
+                echo "POSTGRES_PASSWORD JWT_SECRET ENV_VAR_ENCRYPTION_KEY LLM_PROVIDER OPENAI_API_KEY CUSTOM_LLM_BASE_URL CUSTOM_LLM_API_KEY CUSTOM_LLM_MODEL"
             fi
             ;;
         production)
@@ -682,7 +682,7 @@ setup_configure_section() {
 
         # Hide provider-specific knobs when their provider isn't selected.
         if should_skip_wizard_var "$var_name" "$(get_wizard_config TTS_PROVIDER)" \
-                                 "$(get_wizard_config STT_PROVIDER)"; then
+                                 "$(get_wizard_config STT_PROVIDER)" "$(get_wizard_config LLM_PROVIDER)"; then
             var_idx=$((var_idx + 1))
             continue
         fi
@@ -727,7 +727,7 @@ setup_configure_section() {
             # selected providers make required (Azure's key and region).
             if { is_var_required "$var_name" "$env" \
                  || is_var_required_by_selection "$var_name" \
-                        "$(get_wizard_config TTS_PROVIDER)" "$(get_wizard_config STT_PROVIDER)"; } \
+                        "$(get_wizard_config TTS_PROVIDER)" "$(get_wizard_config STT_PROVIDER)" "$(get_wizard_config LLM_PROVIDER)"; } \
                && [[ -z "$value" ]]; then
                 echo ""
                 warning "${var_name} is required and cannot be empty."
@@ -899,7 +899,7 @@ configure_optional_section() {
 
         # Hide provider-specific knobs when their provider isn't selected.
         if should_skip_wizard_var "$var_name" "$(get_wizard_config TTS_PROVIDER)" \
-                                 "$(get_wizard_config STT_PROVIDER)"; then
+                                 "$(get_wizard_config STT_PROVIDER)" "$(get_wizard_config LLM_PROVIDER)"; then
             var_idx=$((var_idx + 1))
             continue
         fi
@@ -928,7 +928,7 @@ configure_optional_section() {
             # An optional section has no required values of its own, but the
             # selected providers can make one required (Azure's key and region).
             if is_var_required_by_selection "$var_name" \
-                    "$(get_wizard_config TTS_PROVIDER)" "$(get_wizard_config STT_PROVIDER)" \
+                    "$(get_wizard_config TTS_PROVIDER)" "$(get_wizard_config STT_PROVIDER)" "$(get_wizard_config LLM_PROVIDER)" \
                && [[ -z "$value" ]]; then
                 echo ""
                 warning "${var_name} is required for Azure AI Speech and cannot be empty."
@@ -1174,7 +1174,7 @@ get_unfilled_required_vars() {
     for var_name in "${ALL_VARIABLES[@]}"; do
         if ! is_var_required "$var_name" "$env" \
            && ! is_var_required_by_selection "$var_name" \
-                  "$(get_wizard_config TTS_PROVIDER)" "$(get_wizard_config STT_PROVIDER)"; then
+                  "$(get_wizard_config TTS_PROVIDER)" "$(get_wizard_config STT_PROVIDER)" "$(get_wizard_config LLM_PROVIDER)"; then
             continue
         fi
         if has_wizard_config "$var_name"; then

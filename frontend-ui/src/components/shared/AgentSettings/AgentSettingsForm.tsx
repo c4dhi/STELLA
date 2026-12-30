@@ -6,8 +6,10 @@
  */
 import { useMemo, useState, type ReactNode } from 'react'
 import {
+  applicableSettings,
   defaultLabel,
   firstSettingsTab,
+  isWriteOnly,
   settingsTabs,
   type EnvVarSetting,
 } from '../../../lib/agentSettings'
@@ -45,7 +47,7 @@ export default function AgentSettingsForm({
   customCount,
   initialTab,
 }: AgentSettingsFormProps) {
-  const tabs = useMemo(() => settingsTabs(settings), [settings])
+  const tabs = useMemo(() => settingsTabs(applicableSettings(settings, values)), [settings, values])
   const [active, setActive] = useState<string>(() => firstSettingsTab(tabs, initialTab))
 
   const missingSecret = (s: EnvVarSetting) => requireKeys && s.required && !values[s.name] && !storedSecrets?.has(s.name)
@@ -280,8 +282,7 @@ function Control({
           type="text"
           aria-label={s.label ?? s.name}
           className={`${input} w-56 font-mono`}
-          // An untyped setting's stored value is never sent back: it may be a key.
-          placeholder={stored && !s.type ? '•••••••• stored — type to replace' : fallback ?? s.unsetLabel ?? ''}
+          placeholder={stored && isWriteOnly(s) ? '•••••••• stored — type to replace' : fallback ?? s.unsetLabel ?? ''}
           value={value ?? ''}
           onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)}
         />
