@@ -88,6 +88,11 @@ ensure_docker_data_root() {
         return 0
     fi
 
+    if [[ "${SHARED_HOST:-false}" == "true" ]]; then
+        warning "SHARED_HOST=true: Docker stays at ${current:-its default location}, not $target. K3s and STELLA's volumes do use STELLA_DATA_ROOT."
+        return 0
+    fi
+
     if [[ "$DRY_RUN_MODE" == "true" ]]; then
         echo -e "   ${ARROW} Would set Docker data-root: ${current:-default} -> $target ${YELLOW}[dry-run]${NC}"
         return 0
@@ -178,6 +183,18 @@ ensure_nvidia_container_toolkit() {
     [[ "$OS_TYPE" == "linux" ]] || return 0
 
     local did_change=false
+
+    # Other software on a shared machine starts its containers with the same
+    # toolkit and settings, so only look. Version 1.18 and newer put the GPU in
+    # the container's own spec without any of the steps below.
+    if [[ "${SHARED_HOST:-false}" == "true" ]]; then
+        if ! command_exists nvidia-container-runtime; then
+            warning "SHARED_HOST=true: nvidia-container-toolkit is missing and not installed for you."
+        elif grep -qE '^[[:space:]]*mode[[:space:]]*=[[:space:]]*"legacy"' "$NVIDIA_RUNTIME_CONFIG" 2>/dev/null; then
+            warning "The NVIDIA runtime is in legacy mode: a \`systemctl daemon-reload\` takes the GPU away from running pods until they restart. SHARED_HOST=true, so this setting is left alone."
+        fi
+        return 0
+    fi
 
     # Step 1: install the toolkit if the runtime binary is absent.
     if ! command_exists nvidia-container-runtime; then
@@ -571,14 +588,25 @@ setup_gpu_support() {
         return 0
     fi
 
+    # Speech on one chosen GPU: a wrong ID would only show as pods that never start.
+    local gpu_query=()
+    if [[ -n "${SPEECH_GPU_UUID:-}" ]]; then
+        if ! nvidia-smi --query-gpu=uuid --format=csv,noheader 2>/dev/null | grep -qxF "$SPEECH_GPU_UUID"; then
+            error "SPEECH_GPU_UUID=$SPEECH_GPU_UUID is not a GPU of this machine. It has:"
+            nvidia-smi -L | sed 's/^/    /'
+            exit 1
+        fi
+        gpu_query=(-i "$SPEECH_GPU_UUID")
+    fi
+
     # Get GPU information (disable pipefail temporarily for robustness)
     local gpu_name
     local gpu_memory
     local driver_version
     set +o pipefail
-    gpu_name=$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1 | xargs 2>/dev/null) || gpu_name="Unknown GPU"
-    gpu_memory=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader 2>/dev/null | head -1 | xargs 2>/dev/null) || gpu_memory="Unknown"
-    driver_version=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1 | xargs 2>/dev/null) || driver_version="Unknown"
+    gpu_name=$(nvidia-smi ${gpu_query[@]+"${gpu_query[@]}"} --query-gpu=name --format=csv,noheader 2>/dev/null | head -1 | xargs 2>/dev/null) || gpu_name="Unknown GPU"
+    gpu_memory=$(nvidia-smi ${gpu_query[@]+"${gpu_query[@]}"} --query-gpu=memory.total --format=csv,noheader 2>/dev/null | head -1 | xargs 2>/dev/null) || gpu_memory="Unknown"
+    driver_version=$(nvidia-smi ${gpu_query[@]+"${gpu_query[@]}"} --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1 | xargs 2>/dev/null) || driver_version="Unknown"
     set -o pipefail
 
     # The driver is present (checked above) but the container toolkit may not

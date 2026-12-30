@@ -370,7 +370,15 @@ generate_gpu_manifests() {
             sed -i '/# GPU: - name: NVIDIA_VISIBLE_DEVICES/{s/# GPU: //;}' "$sms_manifest"
             sed -i '/# GPU:   value: "all"/{s/# GPU: //;}' "$sms_manifest"
         fi
-        verbose "GPU manifests: runtimeClassName=nvidia + NVIDIA_VISIBLE_DEVICES=all (shared GPU mode)"
+        # The same env var on STT and TTS, naming one GPU if SPEECH_GPU_UUID does.
+        # Monitoring above keeps "all".
+        local f
+        for f in 08-stt-service.yaml 09-tts-service.yaml; do
+            sed -e 's/# GPU: - name: NVIDIA_VISIBLE_DEVICES/- name: NVIDIA_VISIBLE_DEVICES/' \
+                -e "s/# GPU:   value: \"all\"/  value: \"${SPEECH_GPU_UUID:-all}\"/" \
+                "${TEMP_DIR}/$f" > "${TEMP_DIR}/$f.gpu" && mv "${TEMP_DIR}/$f.gpu" "${TEMP_DIR}/$f"
+        done
+        verbose "GPU manifests: runtimeClassName=nvidia, speech on GPU ${SPEECH_GPU_UUID:-all} (shared GPU mode)"
     fi
 
     # Enable Qwen3-TTS provider manifest lines when TTS_PROVIDER=qwen3.
@@ -1377,11 +1385,6 @@ deploy_services() {
         done
     fi
 
-    # GPU patches if enabled
-    if [[ "$ENABLE_GPU" == "true" ]]; then
-        apply_gpu_patches
-    fi
-
     # Restart and wait for services (this shows progress)
     restart_services
     wait_for_services
@@ -1400,27 +1403,6 @@ deploy_services() {
     printf "\r   ${ARROW} Image cleanup... ${GREEN}${CHECK}${NC}    \n"
 
     success "Deployment complete"
-}
-
-# =============================================================================
-# GPU Patches
-# =============================================================================
-
-apply_gpu_patches() {
-    verbose "Applying GPU patches..."
-
-    local services=("stt-service" "tts-service")
-    for svc in "${services[@]}"; do
-        local has_nvidia
-        has_nvidia=$(kubectl get deployment -n "$KUBERNETES_NAMESPACE" "$svc" \
-            -o jsonpath='{.spec.template.spec.containers[0].env[*].name}' 2>/dev/null | grep -c "NVIDIA_VISIBLE_DEVICES" || true)
-
-        if [[ "$has_nvidia" == "0" ]]; then
-            kubectl patch deployment -n "$KUBERNETES_NAMESPACE" "$svc" --type='json' \
-                -p='[{"op": "add", "path": "/spec/template/spec/containers/0/env/-", "value": {"name": "NVIDIA_VISIBLE_DEVICES", "value": "all"}}]' >/dev/null 2>&1
-            verbose "$svc: GPU patch applied"
-        fi
-    done
 }
 
 # =============================================================================

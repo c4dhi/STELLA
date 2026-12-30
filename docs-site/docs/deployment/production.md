@@ -13,7 +13,7 @@ STELLA uses Caddy as its sole reverse proxy. Do **not** install nginx. All TLS t
 
 ## Prerequisites
 
-- A Linux server (Ubuntu 24.04 recommended) with a supported NVIDIA GPU (L4 or T4)
+- A Linux server (Ubuntu 24.04 recommended) with a supported NVIDIA GPU (L4 or T4). Intel/AMD and ARM processors both work: every image is built on the server for its own processor
 - NVIDIA drivers and CUDA toolkit installed
 - A domain name with DNS access
 - At least 100GB root disk + an external volume (400GB+ recommended)
@@ -212,6 +212,24 @@ The setup wizard configures all required environment variables (database credent
 ./scripts/start-k8s.sh --setup --production
 ```
 
+### Sharing the machine with other software
+
+STELLA normally expects a server of its own: a deploy removes all untagged Docker images and old build cache, and changes the NVIDIA container settings. If other software, such as a language model server, runs on the same machine, set two values in `.env` before the first deploy:
+
+```bash
+SHARED_HOST=true          # leave the other software's images and settings alone
+SPEECH_GPU_UUID=GPU-...   # the GPU for speech; IDs: nvidia-smi -L
+```
+
+With `SHARED_HOST=true` a deploy:
+
+- removes only images STELLA built
+- does not trim Docker's build cache, only shows its size. To shrink it yourself: `docker buildx prune`
+- does not move or restart Docker, even with `STELLA_DATA_ROOT` set (K3s and the volumes still go there)
+- does not install, reconfigure or restart anything of NVIDIA's. Install `nvidia-container-toolkit` 1.18 or newer yourself; its default mode keeps the GPU in running pods across a `systemctl daemon-reload`
+
+K3s itself still changes the machine's network rules and uses ports 6443 and 10250. Check that nothing else needs them.
+
 ### 8.3 Deploy
 
 ```bash
@@ -344,7 +362,7 @@ docker run --rm --gpus all nvidia/cuda:12.0-base nvidia-smi
 
 The cause is the NVIDIA Container Toolkit's legacy mode under K3s with the systemd cgroup driver: a reload takes the GPU devices away from containers that are already running. In CDI mode the devices are in each container's own spec, and a reload leaves them alone.
 
-The deploy script sets CDI mode by itself: it writes the device list with `nvidia-ctk cdi generate` to `/var/run/cdi/nvidia.yaml`, moves an old `/etc/cdi/nvidia.yaml` aside, sets `mode = "cdi"` in `/etc/nvidia-container-runtime/config.toml`, restarts K3s once and recreates the pods. It also enables the toolkit's `nvidia-cdi-refresh` units: `/var/run` is cleared at every boot, and `nvidia-cdi-refresh.service` writes the spec again at boot, while `nvidia-cdi-refresh.path` rewrites it when the driver changes. If the spec can't be written and none exists, the deploy switches back to legacy mode so the GPU pods can still start. Check the result:
+The deploy script sets CDI mode by itself (not with [`SHARED_HOST=true`](#sharing-the-machine-with-other-software)): it writes the device list with `nvidia-ctk cdi generate` to `/var/run/cdi/nvidia.yaml`, moves an old `/etc/cdi/nvidia.yaml` aside, sets `mode = "cdi"` in `/etc/nvidia-container-runtime/config.toml`, restarts K3s once and recreates the pods. It also enables the toolkit's `nvidia-cdi-refresh` units: `/var/run` is cleared at every boot, and `nvidia-cdi-refresh.service` writes the spec again at boot, while `nvidia-cdi-refresh.path` rewrites it when the driver changes. If the spec can't be written and none exists, the deploy switches back to legacy mode so the GPU pods can still start. Check the result:
 
 ```bash
 grep -E '^\s*mode' /etc/nvidia-container-runtime/config.toml   # mode = "cdi"

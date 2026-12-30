@@ -292,7 +292,9 @@ validate_build_prerequisites() {
 
     if [[ "${available_space:-0}" -lt 5 ]]; then
         warning "Low disk space: ${available_space}GB available in $TEMP_DIR"
-        echo -e "   ${DIM}Consider running: docker system prune -af${NC}"
+        # That command also deletes other software's images.
+        [[ "${SHARED_HOST:-false}" == "true" ]] \
+            || echo -e "   ${DIM}Consider running: docker system prune -af${NC}"
     fi
 
     verbose "Disk space: ${available_space}GB available"

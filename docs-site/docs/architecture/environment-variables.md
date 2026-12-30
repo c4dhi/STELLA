@@ -161,7 +161,7 @@ These settings only apply when `STT_PROVIDER=whisper`:
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `WHISPER_MODEL` | No | `large-v3` | Model size. Options: `tiny.en`, `base.en`, `small.en`, `medium.en` (English-only) or `tiny`, `base`, `small`, `medium`, `large-v3` (multilingual) |
+| `WHISPER_MODEL` | No | `large-v3` | Model size. Options: `tiny.en`, `base.en`, `small.en`, `medium.en` (English-only) or `tiny`, `base`, `small`, `medium`, `turbo`, `large-v3` (multilingual). `turbo` is about four times faster than `large-v3` |
 | `WHISPER_DEVICE` | No | `cpu` | Compute device: `cpu` or `cuda` |
 | `WHISPER_COMPUTE_TYPE` | No | `int8` | Quantization type: `float16`, `int8`, `int8_float16` |
 | `WHISPER_BEAM_SIZE` | No | `5` | Beam search width. Higher = more accurate but slower |
@@ -279,12 +279,22 @@ Configure GPU support for STT and TTS services.
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `ENABLE_GPU` | No | `false` | Enable GPU support. Set to `true` for CUDA-accelerated inference |
+| `SPEECH_GPU_UUID` | No | (all GPUs) | Run speech recognition and voice on this GPU only. Use the ID from `nvidia-smi -L` (`GPU-…`), not the number, which can change. A deploy stops if the machine has no such GPU |
 | `ONNX_PROVIDER` | No | `CUDAExecutionProvider,CPUExecutionProvider` | ONNX Runtime execution providers for STT/TTS |
 
 **Requirements for GPU mode:**
 - Linux with NVIDIA GPU (Tesla T4, RTX 3000+, etc.)
 - NVIDIA drivers installed (`nvidia-smi` should work)
 - K3s with NVIDIA Container Toolkit
+
+**ARM processors** (`aarch64`, for example NVIDIA Grace): the same settings work, with different builds inside the images.
+
+| | Intel/AMD | ARM |
+|---|---|---|
+| Whisper | faster-whisper (CUDA 12.4) | openai-whisper on PyTorch (CUDA 12.8), same model names |
+| Qwen3, Chatterbox | PyTorch, CUDA 12.4 and 12.1 | PyTorch, CUDA 12.8 |
+| Kokoro | GPU | processor only |
+| Driver | CUDA 12.4 or newer | CUDA 12.8 or newer |
 
 :::note macOS
 macOS automatically falls back to CPU mode as NVIDIA GPUs are not supported.
@@ -363,6 +373,7 @@ File storage and temporary directory configuration.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
+| `SHARED_HOST` | No | `false` | Set to `true` when other software uses Docker or the GPU on the same machine. See [Sharing the machine](../deployment/production.md#sharing-the-machine-with-other-software) |
 | `STELLA_AI_TEMP_DIR` | No | `/tmp` | Temporary directory for build artifacts, logs, and Docker image exports |
 
 **Use Cases:**

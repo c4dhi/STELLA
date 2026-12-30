@@ -150,6 +150,9 @@ spec:
         env:
         - name: GRPC_PORT
           value: "50051"
+        # Which GPUs the NVIDIA runtime hands over (SPEECH_GPU_UUID)
+        # GPU: - name: NVIDIA_VISIBLE_DEVICES
+        # GPU:   value: "all"
         - name: LOG_LEVEL
           value: "INFO"
         - name: PYTHONUNBUFFERED

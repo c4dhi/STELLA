@@ -404,9 +404,22 @@ prune_old_image_generations() {
 # above. Never `rmi --prune`/`image prune -a`: either also removes a tagged
 # image nothing currently runs, which is exactly the rollback generation
 # prune_old_image_generations just chose to keep.
+#
+# With SHARED_HOST=true, only images this script built (stella_image_label):
+# an untagged image has no name left to tell whose it is.
 prune_dangling_images() {
     [[ "${DRY_RUN_MODE:-false}" == "true" ]] && return 0
-    docker image prune -f >/dev/null 2>&1 || true
+    local only_ours=()
+    [[ "${SHARED_HOST:-false}" == "true" ]] && only_ours=(--filter "label=$STELLA_IMAGE_LABEL")
+    docker image prune -f ${only_ours[@]+"${only_ours[@]}"} >/dev/null 2>&1 || true
+}
+
+# On a shared machine every image gets this label at build time, so the prune
+# above can tell STELLA's from the others.
+STELLA_IMAGE_LABEL="ai.stella.image=true"
+stella_image_label() {
+    [[ "${SHARED_HOST:-false}" == "true" ]] && echo "--label $STELLA_IMAGE_LABEL"
+    return 0
 }
 
 # Untagged ("<none>") digests left in K3s containerd by the same retag-on-
@@ -545,6 +558,12 @@ trim_build_cache() {
     local cap_bytes=50000000000 before_str after_str window
 
     before_str=$(_build_cache_size)
+
+    # The cache does not record whose build an entry came from.
+    if [[ "${SHARED_HOST:-false}" == "true" ]]; then
+        echo "   Build cache: ${before_str:-unknown} (left alone: SHARED_HOST=true)"
+        return 0
+    fi
 
     docker buildx prune -f --max-used-space 50GB --reserved-space 0 >/dev/null 2>&1 || true
     after_str=$(_build_cache_size)
@@ -740,6 +759,7 @@ build_with_progress() {
     local docker_cmd="docker build --progress=plain"
     [[ -n "$no_cache" ]] && docker_cmd="$docker_cmd $no_cache"
     [[ -n "$build_args" ]] && docker_cmd="$docker_cmd $build_args"
+    docker_cmd="$docker_cmd $(stella_image_label)"
     docker_cmd="$docker_cmd -f \"$dockerfile\" --network=host -t \"$tag\""
 
     # For BuildKit, add output flag to force overwrite
@@ -1057,6 +1077,7 @@ start_parallel_build() {
     local docker_cmd="docker build --progress=plain"
     [[ -n "$no_cache" ]] && docker_cmd="$docker_cmd $no_cache"
     [[ -n "$build_args" ]] && docker_cmd="$docker_cmd $build_args"
+    docker_cmd="$docker_cmd $(stella_image_label)"
     docker_cmd="$docker_cmd -f \"$dockerfile_path\" --network=host -t \"$tag\""
 
     # For BuildKit, add output flag to force overwrite

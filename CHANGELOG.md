@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Speech on the GPU works on ARM servers**, such as NVIDIA Grace. Whisper runs on PyTorch there, Qwen3 and Chatterbox on CUDA 12.8. Intel/AMD images keep their versions
+- **Whisper model `turbo`** in the setup wizard: about four times faster than `large-v3`
+- **`SPEECH_GPU_UUID`** runs speech recognition and voice on one chosen GPU
+- **`SHARED_HOST=true`** for a machine that also runs other software: a deploy then removes only STELLA's images and leaves Docker's and NVIDIA's settings alone
 - **Built-in agents can use your own language model.** Under Keys, set "Language model" to "Custom server" and give an address and a model instead of an OpenAI key. Any server with an OpenAI-compatible API works, such as LiteLLM, vLLM or Ollama. The setup wizard offers the same choice (`LLM_PROVIDER`) for the plan generator, so STELLA can run without an OpenAI key
 - **Agent manifests: `when`, a conditional `required` and `format: url`** for `env.optional`, so an agent can ask for a key only when a setting needs it
 
