@@ -5,6 +5,7 @@ import { SurveyTemplatesService } from '../../surveys/survey-templates.service.j
 import { ProjectSurveysService } from '../../surveys/project-surveys.service.js';
 import { SurveyImagesService } from '../../surveys/survey-images.service.js';
 import { SurveyResultsService } from '../../surveys/survey-results.service.js';
+import { SurveyDataService } from '../../surveys/survey-data.service.js';
 import { MAX_SURVEY_IMAGE_BYTES } from '../../surveys/survey-image.util.js';
 import {
   CreateSurveyTemplateDto,
@@ -70,6 +71,7 @@ export class SurveysTools implements McpToolProvider {
     private readonly images: SurveyImagesService,
     private readonly access: ResourceAccessService,
     private readonly results: SurveyResultsService,
+    private readonly data: SurveyDataService,
   ) {}
 
   private async projectSurvey(projectId: string) {
@@ -332,6 +334,22 @@ export class SurveysTools implements McpToolProvider {
         handler: async ({ projectId, participantId }, { auth }) => {
           this.access.assertProjectMember(auth.user, projectId);
           return this.results.participant(projectId, participantId);
+        },
+      }),
+      defineTool({
+        name: 'survey_participant_delete',
+        title: "Delete one participant's survey data",
+        description:
+          "Delete one participant in a project's survey, as the Delete button on their page does: their answers " +
+          'and journey, and their session with its transcript and invitation. If other participants share that ' +
+          'session it is kept and only this participant\'s survey record goes (sessionKept says so). Cannot be ' +
+          "undone. participantId is an id from survey_results_get's participants.",
+        scope: 'mcp:delete',
+        input: { projectId, participantId: idArg('survey participant', 'survey_results_get') },
+        annotations: DELETES,
+        handler: async ({ projectId, participantId }, { auth }) => {
+          this.access.assertProjectMember(auth.user, projectId);
+          return { ...(await this.data.deleteParticipant(projectId, participantId)) };
         },
       }),
       defineTool({

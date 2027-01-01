@@ -8,6 +8,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { apiClient } from '../services/ApiClient'
 import { useThemeStore } from '../store/themeStore'
 import ProfileButton from '../components/layout/ProfileButton'
+import ConfirmDialog from '../components/modals/ConfirmDialog'
+import { useToastStore } from '../store/toastStore'
 import { OUTCOME_BADGES, clock, endingLabel, outcomeLabel } from '../components/survey-results/resultsLabels'
 import type { SessionAnalyticsResponse, SurveyJourneyStep, SurveyParticipantDetail } from '../lib/api-types'
 
@@ -46,6 +48,22 @@ function ParticipantRecord() {
   const [order, setOrder] = useState<string[]>([])
   const [analytics, setAnalytics] = useState<SessionAnalyticsResponse | null>(null)
   const [unfolded, setUnfolded] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const { addToast } = useToastStore()
+
+  const remove = async () => {
+    setConfirmDelete(false)
+    setDeleting(true)
+    try {
+      const r = await apiClient.deleteSurveyParticipant(projectId, runId)
+      addToast({ message: r.sessionKept ?? 'Participant deleted', type: 'success' })
+      navigate(backTo)
+    } catch (err) {
+      setDeleting(false)
+      addToast({ message: err instanceof Error ? err.message : 'Could not delete this participant', type: 'error' })
+    }
+  }
 
   useEffect(() => {
     let alive = true
@@ -132,8 +150,25 @@ function ParticipantRecord() {
             <button type="button" className="btn-ghost" disabled={at < 0 || at >= order.length - 1} onClick={() => go(order[at + 1])}>
               Next ›
             </button>
+            <button type="button" className="btn-ghost text-red-600" disabled={deleting} onClick={() => setConfirmDelete(true)}>
+              {deleting ? 'Deleting…' : 'Delete'}
+            </button>
           </div>
         </div>
+
+        <ConfirmDialog
+          isOpen={confirmDelete}
+          title={`Delete ${p.label}?`}
+          message={
+            p.sessionId || p.invitedAs
+              ? "This deletes their answers and journey, and their session with its transcript and invitation. If other participants share the session, it is kept. This can't be undone."
+              : "This deletes their answers and journey. This can't be undone."
+          }
+          confirmText="Delete"
+          confirmVariant="danger"
+          onConfirm={remove}
+          onCancel={() => setConfirmDelete(false)}
+        />
 
         <section className="card p-5 mb-6" aria-label="Journey">
           <h2 className={`text-heading-sm font-semibold mb-4 ${strong}`}>Journey</h2>

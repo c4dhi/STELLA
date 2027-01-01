@@ -1,6 +1,8 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, UsePipes, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import type { Request } from 'express';
 import { Public } from '../common/decorators/public.decorator.js';
+import { ProjectAccessGuard } from '../auth/guards/project-access.guard.js';
+import { SurveyDataService } from './survey-data.service.js';
 import { SurveyRunsService } from './survey-runs.service.js';
 import { EndSurveySessionDto, StartSurveyRunDto, SubmitSurveyPageDto } from './dto/survey.dto.js';
 
@@ -61,5 +63,21 @@ export class SurveyRunsController {
   @HttpCode(200)
   endSession(@Param('token') token: string, @Body() dto: EndSurveySessionDto) {
     return this.runs.endSession(token, dto.ending);
+  }
+}
+
+/**
+ * Deleting a participant's survey data (#1191), beside the results view.
+ * Here and not in SurveyResultsController, because it deletes sessions and
+ * SurveysModule can't reach them without a module cycle.
+ */
+@Controller('projects/:projectId/survey-results')
+@UseGuards(ProjectAccessGuard)
+export class SurveyParticipantsController {
+  constructor(private readonly data: SurveyDataService) {}
+
+  @Delete('participants/:runId')
+  deleteParticipant(@Param('projectId') projectId: string, @Param('runId') runId: string) {
+    return this.data.deleteParticipant(projectId, runId);
   }
 }

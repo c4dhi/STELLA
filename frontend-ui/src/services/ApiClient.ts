@@ -1436,6 +1436,10 @@ class SessionManagementClient {
     return this.get(`/projects/${projectId}/survey-results/participants/${runId}`)
   }
 
+  async deleteSurveyParticipant(projectId: string, runId: string): Promise<import('../lib/api-types').SurveyParticipantDeleted> {
+    return this.delete(`/projects/${projectId}/survey-results/participants/${runId}`)
+  }
+
   private async withConflict<T>(fn: () => Promise<T>): Promise<T> {
     try {
       return await fn()
