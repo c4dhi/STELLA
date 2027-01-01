@@ -125,6 +125,24 @@ describe('SurveyExportService.build', () => {
     expect(cell(row2, 'stop_reason')).toBe('Got bored'); // SurveyRun.stopReason, not recomputed
   });
 
+  it('never carries a participant name or email, even if the run row has one (#292/#294)', async () => {
+    const { service, runs } = make();
+    // A future join could add these to the raw row; the export must still
+    // never surface them, since it identifies a participant only by the
+    // run id, the participant code and the kept URL parameters.
+    (runs[0] as unknown as Record<string, unknown>).participantName =
+      'Jane Doe';
+    (runs[0] as unknown as Record<string, unknown>).email = 'jane@example.com';
+    const { csv, codebookCsv } = await service.build('proj-1');
+    const header = csv.split('\r\n')[0].split(',');
+    expect(header).not.toContain('participantName');
+    expect(header).not.toContain('email');
+    expect(csv).not.toContain('Jane Doe');
+    expect(csv).not.toContain('jane@example.com');
+    expect(codebookCsv).not.toContain('participantName');
+    expect(codebookCsv).not.toContain('email');
+  });
+
   it('skips the message count lookup when no run has a session yet', async () => {
     const { service, prisma, runs } = make();
     runs[0].sessionId = null;
