@@ -314,7 +314,9 @@ export class ProjectsTools implements McpToolProvider {
           'connectors; enabled pauses the link without losing its configuration. planTemplateId sets the single plan ' +
           'the agent follows (stored as that template\'s content, as the web setup does); agentConfigurationId also ' +
           'stores that configuration\'s pipeline settings; envVars and removeEnvVarKeys change the agent\'s own env ' +
-          'vars by name on top of its template, and are never returned; expiresAt ends the link at that time.',
+          'vars by name on top of its template, and are never returned; expiresAt ends the link at that time. ' +
+          'surveyTemplateId puts a study survey around every visitor\'s conversation, the same way as ' +
+          'session_invitations_create.',
         scope: 'mcp:write',
         input: {
           projectId,
@@ -402,6 +404,14 @@ export class ProjectsTools implements McpToolProvider {
             .describe(
               'Pause or resume the public link without reconfiguring it',
             ),
+          surveyTemplateId: z
+            .string()
+            .optional()
+            .describe(
+              'A survey template (one the caller can use, from survey_templates_list) to put around every ' +
+                "visitor's conversation, replacing any survey the project already had. The project gets its own " +
+                'copy; later template edits never reach it. Refused once the project already has survey runs.',
+            ),
         },
         annotations: UPDATES,
         handler: async (
@@ -426,6 +436,7 @@ export class ProjectsTools implements McpToolProvider {
             removeEnvVarKeys,
             expiresAt,
             enabled,
+            surveyTemplateId,
           },
           ctx,
         ) => {
@@ -488,6 +499,7 @@ export class ProjectsTools implements McpToolProvider {
             welcomeMessage,
             expiresAt,
             enabled,
+            surveyTemplateId,
             ...(agentConfig !== undefined ? { agentConfig } : {}),
           });
           await this.projects.updatePublicConfig(

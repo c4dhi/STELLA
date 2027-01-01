@@ -8,6 +8,7 @@ import { SessionStatus, AgentStatus } from '@prisma/client';
 import { AgentsService } from '../agents/agents.service.js';
 import { AGENT_TYPE_MANIFEST_SELECT, manifestOfAgentType, resolveAgentRequirements } from '../agents/agent-requirements.js';
 import { LiveKitService } from '../livekit/livekit.service.js';
+import { ProjectSurveysService } from '../surveys/project-surveys.service.js';
 
 @Injectable()
 export class ProjectsService {
@@ -24,6 +25,7 @@ export class ProjectsService {
     @Inject(forwardRef(() => AgentsService))
     agentsService: any,
     private livekit: LiveKitService,
+    private projectSurveys: ProjectSurveysService,
   ) {
     this.agentsService = agentsService;
   }
@@ -377,6 +379,10 @@ export class ProjectsService {
         },
       },
     });
+
+    if (dto.isPublic && dto.surveyTemplateId !== undefined) {
+      await this.projectSurveys.useTemplate(id, callerId, dto.surveyTemplateId);
+    }
 
     this.logger.log(
       `Updated public config for project ${id}: isPublic=${dto.isPublic}`,

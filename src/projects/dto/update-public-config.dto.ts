@@ -129,4 +129,12 @@ export class UpdatePublicConfigDto {
   @IsString()
   @MaxLength(500)
   welcomeMessage?: string | null;
+
+  // A survey template (#1190), one the caller can use. Puts the study
+  // survey around every visitor's conversation, replacing any survey the
+  // project already had. The project gets its own copy; later template
+  // edits never reach it.
+  @IsOptional()
+  @IsUUID()
+  surveyTemplateId?: string;
 }

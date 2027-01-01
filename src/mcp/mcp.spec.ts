@@ -2025,9 +2025,9 @@ describe('One shape for every tool', () => {
       const keys = Object.keys(t.inputSchema.properties ?? {});
       // projects_public_update is a public-setup write, not a plain field
       // update: like agents_deploy, it carries several reference ids
-      // (agent type, configuration, persona, env var template, plan template)
-      // besides the project id itself.
-      const expectedIds = t.name === 'projects_public_update' ? 6 : 1;
+      // (agent type, configuration, persona, env var template, plan
+      // template, survey template) besides the project id itself.
+      const expectedIds = t.name === 'projects_public_update' ? 7 : 1;
       expect({
         tool: t.name,
         changes: keys.includes('changes'),
