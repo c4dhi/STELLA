@@ -316,7 +316,7 @@ export class ProjectsTools implements McpToolProvider {
           'stores that configuration\'s pipeline settings; envVars and removeEnvVarKeys change the agent\'s own env ' +
           'vars by name on top of its template, and are never returned; expiresAt ends the link at that time. ' +
           'surveyTemplateId puts a study survey around every visitor\'s conversation, the same way as ' +
-          'session_invitations_create.',
+          'session_invitations_create; like the other public-only fields, it is ignored when isPublic is false.',
         scope: 'mcp:write',
         input: {
           projectId,

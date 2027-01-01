@@ -365,6 +365,12 @@ export class ProjectsService {
       updateData.publicEnabled = false;
     }
 
+    // Attach the survey before the project write below, so a refused template
+    // or a project that already has survey runs leaves nothing half-saved.
+    if (dto.isPublic && dto.surveyTemplateId !== undefined) {
+      await this.projectSurveys.useTemplate(id, callerId, dto.surveyTemplateId);
+    }
+
     const updatedProject = await this.prisma.project.update({
       where: { id },
       data: updateData,
@@ -379,10 +385,6 @@ export class ProjectsService {
         },
       },
     });
-
-    if (dto.isPublic && dto.surveyTemplateId !== undefined) {
-      await this.projectSurveys.useTemplate(id, callerId, dto.surveyTemplateId);
-    }
 
     this.logger.log(
       `Updated public config for project ${id}: isPublic=${dto.isPublic}`,

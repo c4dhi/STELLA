@@ -537,7 +537,7 @@ Turn a project public or private, and configure the agent a visitor gets on the 
 | `welcomeMessage` | string, ≤ 500, or `null`, *optional* | Text every participant sees on screen before their session starts; the agent doesn't say it. `null` or empty removes it |
 | `expiresAt` | ISO 8601 time or `null`, *optional* | When the public link stops working; `null` keeps it open |
 | `enabled` | boolean, *optional* | Pauses or resumes the public link without reconfiguring it |
-| `surveyTemplateId` | id, *optional* | A survey template from `survey_templates_list`, put around every visitor's conversation the same way as `session_invitations_create`. The project gets its own copy; later template edits never reach it. Refused once the project already has survey runs |
+| `surveyTemplateId` | id, *optional* | A survey template from `survey_templates_list`, put around every visitor's conversation the same way as `session_invitations_create`. The project gets its own copy; later template edits never reach it. Refused once the project already has survey runs. Like the other fields above, ignored when `isPublic` is `false` |
 
 It takes no raw plan content or pipeline config: the plan comes from `planTemplateId` and the pipeline settings from `agentConfigurationId`, each checked as `plan_templates_get` and `agent_configurations_get` check them. The fields given are merged onto the project's existing public setup rather than replacing it, so a plan, pipeline overrides or env vars already set (from the web app, say) are kept across a call that only touches, for example, `name` or `enabled`. `envVars` merges the same way as `env_var_templates_update`'s `variables`: names not mentioned keep their stored value.
 

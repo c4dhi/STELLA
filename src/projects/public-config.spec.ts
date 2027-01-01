@@ -289,5 +289,18 @@ describe('public project setup', () => {
       );
       expect(projectSurveys.useTemplate).not.toHaveBeenCalled();
     });
+
+    it('leaves the public config untouched when the template is refused', async () => {
+      const { prisma, service, projectSurveys } = setup();
+      projectSurveys.useTemplate.mockRejectedValueOnce(new ForbiddenException('not yours to use'));
+      await expect(
+        service.updatePublicConfig(
+          'proj',
+          { isPublic: true, surveyTemplateId: TEMPLATE, enabled: true } as UpdatePublicConfigDto,
+          'owner-1',
+        ),
+      ).rejects.toThrow('not yours to use');
+      expect(prisma.project.update).not.toHaveBeenCalled();
+    });
   });
 });
