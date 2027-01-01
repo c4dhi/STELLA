@@ -8,4 +8,4 @@
 # The TTS service pins the same package: one Azure Speech resource, and one
 # SDK version, serve both.
 
-azure-cognitiveservices-speech>=1.51.2
+azure-cognitiveservices-speech>=1.53.1
