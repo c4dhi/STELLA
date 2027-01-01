@@ -10,6 +10,8 @@ import SecretRequestPage from './pages/SecretRequestPage'
 import ParticipantJoinPage from './pages/ParticipantJoinPage'
 import PublicProjectJoinPage from './pages/PublicProjectJoinPage'
 import SurveyRunPage from './pages/SurveyRunPage'
+import SurveyResultsPage from './pages/SurveyResultsPage'
+import SurveyParticipantPage from './pages/SurveyParticipantPage'
 import StatusPage from './pages/StatusPage'
 import ProtectedRoute from './components/auth/ProtectedRoute'
 import FacePreviewPage from './pages/FacePreviewPage'
@@ -79,6 +81,22 @@ export default function App() {
           element={
             <ProtectedRoute>
               <SessionsDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/project/:projectId/results"
+          element={
+            <ProtectedRoute>
+              <SurveyResultsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/project/:projectId/results/:runId"
+          element={
+            <ProtectedRoute>
+              <SurveyParticipantPage />
             </ProtectedRoute>
           }
         />

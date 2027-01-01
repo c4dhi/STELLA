@@ -1414,6 +1414,28 @@ class SessionManagementClient {
     return this.delete<{ message: string }>(`/projects/${projectId}/survey`)
   }
 
+  // ─── Survey results (#1188) ──────────────────────────────────────────────
+
+  async listSurveyResultsSurveys(projectId: string): Promise<import('../lib/api-types').SurveyResultsSurvey[]> {
+    return this.get(`/projects/${projectId}/survey-results/surveys`)
+  }
+
+  async getSurveyResults(
+    projectId: string,
+    filter: { surveyId?: string; from?: string; to?: string } = {},
+  ): Promise<import('../lib/api-types').SurveyResults> {
+    const params = new URLSearchParams()
+    if (filter.surveyId) params.append('surveyId', filter.surveyId)
+    if (filter.from) params.append('from', filter.from)
+    if (filter.to) params.append('to', filter.to)
+    const qs = params.toString()
+    return this.get(`/projects/${projectId}/survey-results${qs ? `?${qs}` : ''}`)
+  }
+
+  async getSurveyParticipant(projectId: string, runId: string): Promise<import('../lib/api-types').SurveyParticipantDetail> {
+    return this.get(`/projects/${projectId}/survey-results/participants/${runId}`)
+  }
+
   private async withConflict<T>(fn: () => Promise<T>): Promise<T> {
     try {
       return await fn()
