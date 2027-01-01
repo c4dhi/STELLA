@@ -972,6 +972,11 @@ function setup() {
     saveAsTemplate: jest.fn(async () => ({ ...surveyTemplate, id: 'st3' })),
     remove: jest.fn(async () => ({ message: 'Survey removed from this project' })),
   };
+  const surveyResults = {
+    surveys: jest.fn(async (_p: string) => [{ id: 'ps1', scope: 'PROJECT', label: 'Public link', runs: 2 }]),
+    results: jest.fn(async (_p: string, _f: any) => ({ surveyId: 'ps1', overview: { opened: 2 }, participants: [] })),
+    participant: jest.fn(async (_p: string, id: string) => ({ id, journey: [] })),
+  };
   const surveyImages = {
     upload: jest.fn(async (_u: string, buf: Buffer) => ({ id: 'img1', sizeBytes: buf.length, path: '/survey-images/img1' })),
   };
@@ -1012,7 +1017,14 @@ function setup() {
     new SecretRequestsTools(secretRequests as any, urls as any),
     new AgentUploadsTools(agentUploadService as any),
     new UserMessagesTools(userMessages as any),
-    new SurveysTools(surveyTemplates as any, projectSurveys as any, surveyImages as any, surveyExports as any, access),
+    new SurveysTools(
+      surveyTemplates as any,
+      projectSurveys as any,
+      surveyImages as any,
+      surveyExports as any,
+      access,
+      surveyResults as any,
+    ),
     new AdminTools(admin as any, capacity as any),
   ];
   const factory = new McpServerFactory(providers, audit as any);
@@ -1045,6 +1057,7 @@ function setup() {
     projectSurveys,
     surveyImages,
     surveyExports,
+    surveyResults,
     audit,
     tool,
   };
@@ -4675,6 +4688,23 @@ describe('MCP survey tools (#1184)', () => {
     const ok: any = await factory.run(tool('project_survey_set'), { projectId: 'p1', surveyTemplateId: 'st1' }, READ_WRITE);
     expect(ok.isError).toBeFalsy();
     expect(projectSurveys.useTemplate).toHaveBeenCalledWith('p1', 'u1', 'st1');
+  });
+
+  it('reads survey results and one participant, for project members only (#1188)', async () => {
+    const { factory, tool, surveyResults } = setup();
+    const denied: any = await factory.run(tool('survey_results_get'), { projectId: 'other' }, READ);
+    expect(parse(denied).error.status).toBe(404);
+    expect(surveyResults.results).not.toHaveBeenCalled();
+    const bad: any = await factory.run(tool('survey_results_get'), { projectId: 'p1', from: 'yesterday' }, READ);
+    expect(parse(bad).error.status).toBe(400);
+    const ok: any = await factory.run(tool('survey_results_get'), { projectId: 'p1', from: '2026-12-01' }, READ);
+    expect(ok.structuredContent).toMatchObject({ surveyId: 'ps1', surveys: [{ id: 'ps1' }], overview: { opened: 2 } });
+    expect(surveyResults.results).toHaveBeenCalledWith('p1', { surveyId: undefined, from: '2026-12-01', to: undefined });
+    const one: any = await factory.run(tool('survey_participant_get'), { projectId: 'p1', participantId: 'run-1' }, READ);
+    expect(one.structuredContent).toMatchObject({ id: 'run-1' });
+    const other: any = await factory.run(tool('survey_participant_get'), { projectId: 'other', participantId: 'run-1' }, READ);
+    expect(parse(other).error.status).toBe(404);
+    expect(surveyResults.participant).toHaveBeenCalledTimes(1);
   });
 
   it('uploads a base64 image and refuses one over 5 MB before decoding', async () => {

@@ -294,6 +294,22 @@ Remove the survey from the project. Its template is untouched.
 
 **Returns:** `{ message }`.
 
+### `survey_results_get` · `mcp:read`
+
+What participants did in one of the project's surveys, as the Survey results page shows it.
+
+**Inputs:** `projectId`; optional `surveyId` (a copy from `surveys`, the public link's by default), `from` and `to` (ISO dates on when a participant started).
+
+**Returns:** `surveys` (each copy with `id`, `scope`, `label` and `runs`), `overview` (opened, finished, sessions started and completed, median session length), `funnel` (rows with counts, plus how many finished after an early ending, were screened out, declined consent or left before the session), `sessionEndings`, `stopReasons` (the reason question's summary over those who ended early), `questions` (one summary per question: option counts; matrix rows with counts per point and mean; number and slider stats with bins; up to 100 free texts) `paramNames` (the URL parameters kept from panel links, such as `PROLIFIC_PID`) and `participants` (id, outcome, session ending and length, reason, last step, the funnel step where they stopped, kept `params` and `participantCode`).
+
+### `survey_participant_get` · `mcp:read`
+
+One participant's record.
+
+**Inputs:** `projectId`, `participantId` (from `survey_results_get`'s `participants`).
+
+**Returns:** `journey` (each step with its time, how long they spent on a page, and how a session ended), `answers` (by page, labelled as in the survey version they saw; `notShown` says a page was off their path or not reached yet) and `session` (`transcript`, `turns`, `agentErrors`), or `session: null` without a conversation.
+
 ### `project_survey_export_get` · `mcp:read`
 
 One CSV row per participant: a pseudonymous id, where the run is and how it ended, the reason for stopping, session metrics, a transcript link, the panel id(s) kept from the link and the participant code if the survey shows one, then every question. A cell holds the label a participant would recognize, not its internal id; `project_survey_export_codebook_get` lists what each column means. Multiple choice is the chosen labels joined with `; `; an unanswered or unreached question is blank. A text cell that would otherwise read as a spreadsheet formula (starting with `=`, `+`, `-` or `@`) gets a leading `'`; a plain number is never prefixed. The file holds personal data when a panel id or participant code is kept.

@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Res,
   UploadedFile,
   UseGuards,
@@ -23,11 +24,13 @@ import { SurveyTemplatesService } from './survey-templates.service.js';
 import { ProjectSurveysService } from './project-surveys.service.js';
 import { SurveyImagesService } from './survey-images.service.js';
 import { SurveyExportService } from './survey-export.service.js';
+import { SurveyResultsService } from './survey-results.service.js';
 import { MAX_SURVEY_IMAGE_BYTES } from './survey-image.util.js';
 import {
   CreateSurveyTemplateDto,
   PullTemplateVersionDto,
   SaveCopyAsTemplateDto,
+  SurveyResultsQueryDto,
   ShareSurveyTemplateDto,
   UpdateProjectSurveyDto,
   UpdateShareDto,
@@ -153,6 +156,29 @@ export class ProjectSurveyController {
   @Delete()
   remove(@Param('projectId') projectId: string) {
     return this.surveys.remove(projectId);
+  }
+}
+
+/** What participants did in a project's surveys (#1188). Project members only. */
+@Controller('projects/:projectId/survey-results')
+@UseGuards(ProjectAccessGuard)
+@UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
+export class SurveyResultsController {
+  constructor(private readonly results: SurveyResultsService) {}
+
+  @Get('surveys')
+  surveys(@Param('projectId') projectId: string) {
+    return this.results.surveys(projectId);
+  }
+
+  @Get()
+  get(@Param('projectId') projectId: string, @Query() query: SurveyResultsQueryDto) {
+    return this.results.results(projectId, query);
+  }
+
+  @Get('participants/:runId')
+  participant(@Param('projectId') projectId: string, @Param('runId') runId: string) {
+    return this.results.participant(projectId, runId);
   }
 }
 

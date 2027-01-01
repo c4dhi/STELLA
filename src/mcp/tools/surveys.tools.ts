@@ -5,12 +5,14 @@ import { SurveyTemplatesService } from '../../surveys/survey-templates.service.j
 import { ProjectSurveysService } from '../../surveys/project-surveys.service.js';
 import { SurveyImagesService } from '../../surveys/survey-images.service.js';
 import { SurveyExportService } from '../../surveys/survey-export.service.js';
+import { SurveyResultsService } from '../../surveys/survey-results.service.js';
 import { MAX_SURVEY_IMAGE_BYTES } from '../../surveys/survey-image.util.js';
 import {
   CreateSurveyTemplateDto,
   PullTemplateVersionDto,
   SaveCopyAsTemplateDto,
   ShareSurveyTemplateDto,
+  SurveyResultsQueryDto,
   UpdateProjectSurveyDto,
   UpdateSurveyTemplateDto,
   UseTemplateInProjectDto,
@@ -60,7 +62,7 @@ function summary(t: Awaited<ReturnType<SurveyTemplatesService['list']>>[number])
   };
 }
 
-/** Study surveys (#1184): templates, sharing, a project's copy and images. */
+/** Study surveys (#1184): templates, sharing, a project's copy, images and results (#1188). */
 @Injectable()
 export class SurveysTools implements McpToolProvider {
   constructor(
@@ -69,6 +71,7 @@ export class SurveysTools implements McpToolProvider {
     private readonly images: SurveyImagesService,
     private readonly exports: SurveyExportService,
     private readonly access: ResourceAccessService,
+    private readonly results: SurveyResultsService,
   ) {}
 
   private async projectSurvey(projectId: string) {
@@ -321,6 +324,50 @@ export class SurveysTools implements McpToolProvider {
           this.access.assertProjectMember(ctx.auth.user, projectId);
           const { codebookCsv } = await this.exports.codebook(projectId);
           return { codebookCsv };
+        },
+      }),
+      defineTool({
+        name: 'survey_results_get',
+        title: "Get a project's survey results",
+        description:
+          "What participants did in one of the project's surveys: overview counts, the drop-out funnel, how sessions " +
+          'ended and the reasons given by those who ended early, a summary per question (option counts, matrix ' +
+          'distributions and means, number and slider stats with bins, up to 100 free texts), and one row per ' +
+          'participant (outcome, session ending and length, reason, last step). surveyId picks a copy from ' +
+          "surveys (the public link's by default; invitations with their own copy are listed too). from and to " +
+          'are ISO dates on when a participant started.',
+        scope: 'mcp:read',
+        input: {
+          projectId,
+          surveyId: z.string().optional().describe("A survey copy's id, from this tool's surveys; default the public link's."),
+          from: z.string().optional().describe('ISO date: only participants who started at or after it.'),
+          to: z.string().optional().describe('ISO date: only participants who started at or before it.'),
+        },
+        annotations: READ_ONLY,
+        handler: async ({ projectId, surveyId, from, to }, ctx) => {
+          this.access.assertProjectMember(ctx.auth.user, projectId);
+          await ctx.validate(SurveyResultsQueryDto, { surveyId, from, to });
+          const [surveys, results] = await Promise.all([
+            this.results.surveys(projectId),
+            this.results.results(projectId, { surveyId, from, to }),
+          ]);
+          return { surveys, ...results };
+        },
+      }),
+      defineTool({
+        name: 'survey_participant_get',
+        title: "Get one participant's survey record",
+        description:
+          "One participant in a project's survey: their journey step by step, their answers by page with the " +
+          'labels of the survey version they saw (and which pages they were not shown), and, if they reached the ' +
+          'conversation, its transcript, number of turns and agent errors. participantId is an id from ' +
+          "survey_results_get's participants.",
+        scope: 'mcp:read',
+        input: { projectId, participantId: idArg('survey participant', 'survey_results_get') },
+        annotations: READ_ONLY,
+        handler: async ({ projectId, participantId }, { auth }) => {
+          this.access.assertProjectMember(auth.user, projectId);
+          return this.results.participant(projectId, participantId);
         },
       }),
       defineTool({

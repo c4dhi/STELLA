@@ -7,7 +7,7 @@ title: "Survey templates"
 
 A survey template holds the pages a participant goes through around a STELLA session: consent, questions before the conversation, the conversation itself, and questions after it. You build templates under **Settings › Survey Templates**, share them with colleagues, and give a project its own copy.
 
-Running a survey for participants (the link, the journey, the results) comes with the rest of the study surveys work; this page covers building and sharing the surveys themselves.
+This page covers building and sharing surveys, running them for participants, and reading the results.
 
 ## Pages
 
@@ -148,9 +148,21 @@ On a public link, a browser that opens the link again with the same parameters c
 
 The template carries these settings as defaults, and a project's copy can change them.
 
+## Survey results
+
+On the project page, **Survey › Results** opens what participants did. Pick the survey at the top (the public link's copy, or an invitation's) and, if you like, a period: a participant counts in it by when they started.
+
+- **Cards:** how many opened the link and finished the survey, how many sessions completed of those started, and the median session length.
+- **Where participants dropped out:** opened the link, consented, finished the pre-survey (reached the session page), session started, session completed, finished the survey. Each bar shows how many were lost since the one before. *Finished survey* also counts people whose session ended early and who still answered the pages after it; the note under the chart says how many. Click a bar to list the participants who got that far and no further.
+- **How sessions ended:** the endings above, and the answers to the reason question from those whose session ended early (connection lost, agent error or left).
+- **Answers per question:** option counts, a matrix's rows with their distribution and mean (on a 1 to n scale), a number's or slider's spread with mean, SD and median, and the free texts. The questions are the survey's current version; answers from earlier versions count where the question still exists. *No answer* and untouched sliders are counted apart, not as answers.
+- **Participants:** any URL parameters kept from a panel's link (such as `PROLIFIC_PID`), outcome, how the session ended and after how long, the reason given, and the last step. Filter by outcome or last step, and **Open** one.
+
+One participant's page shows their journey with times, their answers by page as they saw them (pages they weren't shown say so), and their conversation beside it, with its length, turns, average response time, plan progress and agent errors. **Previous** and **Next** walk the list.
+
 ## Export
 
-`GET /projects/:projectId/survey/export` is one CSV with one row per participant: a pseudonymous id, where the run is and how it ended, the reason for stopping, session metrics and a link to the transcript, the panel id(s) kept from the link (see [Panels such as Prolific](#panels-such-as-prolific)) and the participant code if the survey shows one, then every question. `GET /projects/:projectId/survey/export/codebook` is a second CSV that lists every column the export can produce, with what it means.
+**Export** on the results page downloads one CSV with one row per participant: a pseudonymous id, where the run is and how it ended, the reason for stopping, session metrics and a link to the transcript, the panel id(s) kept from the link (see [Panels such as Prolific](#panels-such-as-prolific)) and the participant code if the survey shows one, then every question. `GET /projects/:projectId/survey/export` is the same CSV, and `GET /projects/:projectId/survey/export/codebook` is a second CSV that lists every column the export can produce, with what it means.
 
 - A cell holds the **label** a participant would recognize (an option's text, a matrix point's label), not its internal id; the codebook's `values` column gives the `id=label` mapping behind each one. Each participant is labelled with the wording of the survey version they actually answered, even if a later edit renamed an option.
 - A multiple-choice answer is the chosen labels joined with `; `.
@@ -159,8 +171,6 @@ The template carries these settings as defaults, and a project's copy can change
 - The file holds personal data when a panel id or participant code is kept: anyone a project member shares it with can see those.
 - A text cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet never reads it as a formula; a plain CSV reader just sees it as the cell's first character. A plain number such as `-5` is never prefixed.
 
-There's no button for this yet: the results page (#1188) is expected to add one, in its own PR. The export is already available over MCP, below.
-
 ## Over MCP
 
-Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, `project_survey_export_get` and `project_survey_export_codebook_get`. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).
+Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, `survey_results_get` and `survey_participant_get` for the results, and `project_survey_export_get` and `project_survey_export_codebook_get` for the export. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).

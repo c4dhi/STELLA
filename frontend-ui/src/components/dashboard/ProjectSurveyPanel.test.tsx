@@ -83,6 +83,13 @@ describe('ProjectSurveyPanel', () => {
     expect(screen.getByRole('button', { name: 'Template has version 4 · update copy…' })).toBeTruthy()
   })
 
+  it("links to the survey's results (#1188)", async () => {
+    api.getProjectSurvey.mockResolvedValue(survey())
+    show()
+    const link = await screen.findByRole('link', { name: 'Results' })
+    expect(link.getAttribute('href')).toBe('/project/proj/results')
+  })
+
   it('after updating the copy, lists what was not carried over', async () => {
     api.getProjectSurvey.mockResolvedValue(survey())
     api.pullProjectSurveyTemplate.mockResolvedValue({
