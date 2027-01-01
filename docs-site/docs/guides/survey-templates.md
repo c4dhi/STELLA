@@ -157,6 +157,7 @@ The template carries these settings as defaults, and a project's copy can change
 - A participant who never reached a question, left it unanswered, or never touched a slider has a blank cell there.
 - If a study's survey changed between participants, the export's columns are the union across every version used; a participant who didn't see a given question has a blank cell there too.
 - The file holds personal data when a panel id or participant code is kept: anyone a project member shares it with can see those.
+- A text cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet never reads it as a formula; a plain CSV reader just sees it as the cell's first character. A plain number such as `-5` is never prefixed.
 
 There's no button for this yet, and no MCP tool: the results page (#1188) is expected to add the button, and the survey MCP tools (#1190) a tool, in their own PRs.
 

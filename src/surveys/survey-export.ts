@@ -271,8 +271,8 @@ export function sessionSecondsOf(
 
 // Participants control free-text answers and the kept URL parameters,
 // so a cell starting with one of these can be read as a formula by a
-// spreadsheet (OWASP "CSV injection"). A leading "'" defuses it there
-// without changing what a plain CSV reader sees.
+// spreadsheet (OWASP "CSV injection"). A leading "'" defuses it there;
+// a plain CSV reader just sees it as the first character of the cell.
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
 // A signed or unsigned plain number never starts a formula, so "-5" and
 // "+2.5" (session metrics, numeric answers) are left alone.
