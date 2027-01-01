@@ -274,9 +274,13 @@ export function sessionSecondsOf(
 // spreadsheet (OWASP "CSV injection"). A leading "'" defuses it there
 // without changing what a plain CSV reader sees.
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+// A signed or unsigned plain number never starts a formula, so "-5" and
+// "+2.5" (session metrics, numeric answers) are left alone.
+const PLAIN_NUMBER = /^[+-]?\d+(\.\d+)?$/;
 
 function escapeCell(value: string): string {
-  const safe = FORMULA_PREFIX.test(value) ? `'${value}` : value;
+  const risky = FORMULA_PREFIX.test(value) && !PLAIN_NUMBER.test(value);
+  const safe = risky ? `'${value}` : value;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 

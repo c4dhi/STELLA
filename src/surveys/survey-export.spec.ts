@@ -325,8 +325,8 @@ describe('toCsv', () => {
       ['a'],
       [
         { a: '=1+1' },
-        { a: '+1' },
-        { a: '-1' },
+        { a: '+SUM(A1)' },
+        { a: '-HYPERLINK("http://evil")' },
         { a: '@SUM(A1)' },
         { a: '=HYPERLINK("http://evil")' },
         { a: 'plain text' },
@@ -335,12 +335,18 @@ describe('toCsv', () => {
     const rows = csv.trim().split('\r\n').slice(1);
     expect(rows).toEqual([
       "'=1+1",
-      "'+1",
-      "'-1",
+      "'+SUM(A1)",
+      '"\'-HYPERLINK(""http://evil"")"',
       "'@SUM(A1)",
       '"\'=HYPERLINK(""http://evil"")"',
       'plain text',
     ]);
+  });
+
+  it('leaves a plain signed or decimal number alone, even though it starts with + or -', () => {
+    const csv = toCsv(['a'], [{ a: '-5' }, { a: '+5' }, { a: '-5.25' }, { a: '5' }]);
+    const rows = csv.trim().split('\r\n').slice(1);
+    expect(rows).toEqual(['-5', '+5', '-5.25', '5']);
   });
 });
 
