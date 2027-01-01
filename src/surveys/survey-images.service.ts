@@ -59,12 +59,19 @@ export class SurveyImagesService {
       ...versions.flatMap((v) => imageIdsIn(v.content)),
     ];
     const gone = new Set(unusedImageIds(images, used, now));
+    let deleted = 0;
     for (const img of images) {
       if (!gone.has(img.id)) continue;
-      await this.storage.delete(img.storagePath);
-      await this.prisma.surveyImage.deleteMany({ where: { id: img.id } });
+      // One failure doesn't stop the rest; the image is tried again next night.
+      try {
+        await this.storage.delete(img.storagePath);
+        await this.prisma.surveyImage.deleteMany({ where: { id: img.id } });
+        deleted++;
+      } catch (e) {
+        this.logger.warn(`Could not delete survey image ${img.id}: ${(e as Error).message}`);
+      }
     }
-    if (gone.size) this.logger.log(`Deleted ${gone.size} survey image(s) no survey uses`);
-    return gone.size;
+    if (deleted) this.logger.log(`Deleted ${deleted} survey image(s) no survey uses`);
+    return deleted;
   }
 }

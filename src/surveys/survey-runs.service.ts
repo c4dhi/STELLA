@@ -287,10 +287,13 @@ export class SurveyRunsService {
     Object.assign(merged, check.accepted);
 
     const consents = page.components.filter((c) => c.type === 'consent');
+    const allConsentIds = new Set(content.pages.flatMap((p) => p.components.filter((c) => c.type === 'consent').map((c) => c.id)));
     if (check.declinedConsent) {
-      // Only the declined consent is kept: nothing else on this page (#1191).
-      const declined: Answers = { ...answers };
-      for (const k of pageAnswerKeys(page)) delete declined[k];
+      // Declining withdraws everything (#1191): only the consent values are
+      // kept, not this page's other answers, nor answers given earlier (after
+      // a Back, or before a second, later consent).
+      const declined: Answers = {};
+      for (const [k, v] of Object.entries(merged)) if (allConsentIds.has(k)) declined[k] = v;
       for (const c of consents) declined[c.id] = merged[c.id] === true;
       await this.prisma.surveyRun.update({
         where: { id: run.id },

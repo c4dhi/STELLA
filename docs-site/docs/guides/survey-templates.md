@@ -162,7 +162,7 @@ One participant's page shows their journey with times, their answers by page as 
 
 ## Consent, storage and deletion
 
-**Consent comes first.** A survey asks for consent before it stores any answer or starts the conversation: a consent component on a page every participant sees, with no condition of its own, on or before the first page with a question or the session page. A survey that breaks this can be built and edited, but participants can't start it, and the project's Survey panel says why. If a participant declines, only that is kept, not the other answers on the consent page, and the survey ends.
+**Consent comes first.** A survey asks for consent before it stores any answer or starts the conversation: a consent component on a page every participant sees, with no condition of its own, on or before the first page with a question or the session page. A survey that breaks this can be built and edited, but participants can't start it, and the project's Survey panel says why. If a participant declines a consent, the survey ends and only their consent answers are kept. That includes a later consent, such as one for recording on a second page, and a decline after going Back: every other answer they gave is removed.
 
 **What is stored, and where.** Everything is in STELLA's database on the server that runs your project.
 

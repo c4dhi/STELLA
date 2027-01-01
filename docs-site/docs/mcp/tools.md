@@ -310,7 +310,6 @@ One participant's record.
 
 **Returns:** `journey` (each step with its time, how long they spent on a page, and how a session ended), `answers` (by page, labelled as in the survey version they saw; `notShown` says a page was off their path or not reached yet) and `session` (`transcript`, `turns`, `agentErrors`), or `session: null` without a conversation.
 
-
 ### `survey_participant_delete` · `mcp:delete`
 
 Delete one participant in a project's survey, as **Delete** on their page does: their answers and journey, and their session with its transcript and invitation. If other participants share that session, it is kept and only this participant's survey record goes. Can't be undone.
@@ -318,6 +317,7 @@ Delete one participant in a project's survey, as **Delete** on their page does: 
 **Inputs:** `projectId`, `participantId` (from `survey_results_get`'s `participants`).
 
 **Returns:** `{ deleted: true, sessionDeleted }`, plus `sessionKept` saying why when the session was kept.
+
 ### `survey_images_upload` · `mcp:write`
 
 Upload an image for an image component. Participants see it without logging in.

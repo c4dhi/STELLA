@@ -118,4 +118,27 @@ describe('SurveyImagesService.deleteUnused (#1191)', () => {
     expect(storage.delete).toHaveBeenCalledWith('c');
     expect(prisma.surveyImage.deleteMany).toHaveBeenCalledWith({ where: { id: 'orphan' } });
   });
+
+  it('goes on after one image fails, and counts only the ones deleted', async () => {
+    const old = new Date('2026-12-01T00:00:00Z');
+    const prisma: any = {
+      surveyImage: {
+        findMany: jest.fn(async () => [
+          { id: 'a', createdAt: old, storagePath: 'a' },
+          { id: 'b', createdAt: old, storagePath: 'b' },
+        ]),
+        deleteMany: jest.fn(async ({ where }: any) => {
+          if (where.id === 'a') throw new Error('db down');
+          return { count: 1 };
+        }),
+      },
+      surveyTemplate: { findMany: jest.fn(async () => []) },
+      projectSurvey: { findMany: jest.fn(async () => []) },
+      projectSurveyVersion: { findMany: jest.fn(async () => []) },
+    };
+    const storage: any = { delete: jest.fn(async () => undefined) };
+    const images = new SurveyImagesService(prisma, storage);
+    await expect(images.deleteUnused(new Date('2027-01-01T00:00:00Z'))).resolves.toBe(1);
+    expect(storage.delete).toHaveBeenCalledTimes(2);
+  });
 });
