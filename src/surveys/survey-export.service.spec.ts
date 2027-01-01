@@ -19,6 +19,7 @@ function make() {
       answers: { consent: true, used: 'yes', which: ['a'], age: 21 },
       urlParams: { PROLIFIC_PID: 'abc123' },
       participantCode: 's-ABCD2345',
+      stopReason: null,
       sessionId: 'sess-1',
       events: [{ type: 'session_ended', data: { durationSeconds: 90 } }],
     },
@@ -36,6 +37,7 @@ function make() {
       answers: {},
       urlParams: {},
       participantCode: null,
+      stopReason: 'Got bored',
       sessionId: null,
       events: [],
     },
@@ -120,6 +122,7 @@ describe('SurveyExportService.build', () => {
     expect(cell(row2, 'transcript_url')).toBe(''); // no session yet
     expect(cell(row2, 'message_count')).toBe('');
     expect(cell(row2, 'participant_code')).toBe('');
+    expect(cell(row2, 'stop_reason')).toBe('Got bored'); // SurveyRun.stopReason, not recomputed
   });
 
   it('skips the message count lookup when no run has a session yet', async () => {
@@ -139,5 +142,28 @@ describe('SurveyExportService.build', () => {
       .slice(1)
       .map((line) => line.split(',')[0]);
     expect(codebookColumns).toEqual(header);
+  });
+});
+
+describe('SurveyExportService.codebook', () => {
+  it("asks only for each run's survey version, not the runs themselves", async () => {
+    const { service, prisma } = make();
+    await service.codebook('proj-1');
+    expect(prisma.surveyRun.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { projectId: 'proj-1' },
+        select: { projectSurveyId: true, surveyVersion: true },
+        distinct: ['projectSurveyId', 'surveyVersion'],
+      }),
+    );
+    expect(prisma.message.groupBy).not.toHaveBeenCalled();
+  });
+
+  it('matches the codebook build() would have produced, without building the rows', async () => {
+    const { service } = make();
+    const fromBuild = await service.build('proj-1');
+    const { service: other } = make();
+    const fromCodebook = await other.codebook('proj-1');
+    expect(fromCodebook.codebookCsv).toBe(fromBuild.codebookCsv);
   });
 });

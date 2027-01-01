@@ -57,11 +57,7 @@ export class SurveyTemplatesController {
   }
 
   @Patch(':id')
-  update(
-    @Param('id') id: string,
-    @CurrentUser() user: any,
-    @Body() dto: UpdateSurveyTemplateDto,
-  ) {
+  update(@Param('id') id: string, @CurrentUser() user: any, @Body() dto: UpdateSurveyTemplateDto) {
     return this.templates.update(id, user.userId, dto);
   }
 
@@ -76,11 +72,7 @@ export class SurveyTemplatesController {
   }
 
   @Post(':id/shares')
-  share(
-    @Param('id') id: string,
-    @CurrentUser() user: any,
-    @Body() dto: ShareSurveyTemplateDto,
-  ) {
+  share(@Param('id') id: string, @CurrentUser() user: any, @Body() dto: ShareSurveyTemplateDto) {
     return this.templates.share(id, user.userId, dto);
   }
 
@@ -95,11 +87,7 @@ export class SurveyTemplatesController {
   }
 
   @Delete(':id/shares/:userId')
-  unshare(
-    @Param('id') id: string,
-    @Param('userId') sharedUserId: string,
-    @CurrentUser() user: any,
-  ) {
+  unshare(@Param('id') id: string, @Param('userId') sharedUserId: string, @CurrentUser() user: any) {
     return this.templates.unshare(id, user.userId, sharedUserId);
   }
 }
@@ -135,7 +123,7 @@ export class ProjectSurveyController {
     @Param('projectId') projectId: string,
     @Res() res: Response,
   ) {
-    const { codebookCsv } = await this.exports.build(projectId);
+    const { codebookCsv } = await this.exports.codebook(projectId);
     const filename = `survey-export-${projectId}-codebook-${new Date().toISOString().split('T')[0]}.csv`;
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -143,37 +131,22 @@ export class ProjectSurveyController {
   }
 
   @Post()
-  use(
-    @Param('projectId') projectId: string,
-    @CurrentUser() user: any,
-    @Body() dto: UseTemplateInProjectDto,
-  ) {
+  use(@Param('projectId') projectId: string, @CurrentUser() user: any, @Body() dto: UseTemplateInProjectDto) {
     return this.surveys.useTemplate(projectId, user.userId, dto.templateId);
   }
 
   @Patch()
-  update(
-    @Param('projectId') projectId: string,
-    @Body() dto: UpdateProjectSurveyDto,
-  ) {
+  update(@Param('projectId') projectId: string, @Body() dto: UpdateProjectSurveyDto) {
     return this.surveys.update(projectId, dto.baseVersion, dto.content);
   }
 
   @Post('pull-template')
-  pull(
-    @Param('projectId') projectId: string,
-    @CurrentUser() user: any,
-    @Body() dto: PullTemplateVersionDto,
-  ) {
+  pull(@Param('projectId') projectId: string, @CurrentUser() user: any, @Body() dto: PullTemplateVersionDto) {
     return this.surveys.pullTemplate(projectId, user.userId, dto.baseVersion);
   }
 
   @Post('save-as-template')
-  saveAsTemplate(
-    @Param('projectId') projectId: string,
-    @CurrentUser() user: any,
-    @Body() dto: SaveCopyAsTemplateDto,
-  ) {
+  saveAsTemplate(@Param('projectId') projectId: string, @CurrentUser() user: any, @Body() dto: SaveCopyAsTemplateDto) {
     return this.surveys.saveAsTemplate(projectId, user.userId, dto.name);
   }
 
@@ -189,9 +162,7 @@ export class SurveyImagesController {
   constructor(private readonly images: SurveyImagesService) {}
 
   @Post()
-  @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: MAX_SURVEY_IMAGE_BYTES } }),
-  )
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_SURVEY_IMAGE_BYTES } }))
   upload(@UploadedFile() file: Express.Multer.File, @CurrentUser() user: any) {
     if (!file) throw new BadRequestException('No image uploaded');
     return this.images.upload(user.userId, file.buffer);

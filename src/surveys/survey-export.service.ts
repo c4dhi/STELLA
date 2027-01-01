@@ -22,6 +22,45 @@ export class SurveyExportService {
     private readonly config: ConfigService,
   ) {}
 
+  /** Just the codebook: the columns any run in this project could produce, without reading the runs themselves. */
+  async codebook(projectId: string): Promise<{ codebookCsv: string }> {
+    const versions = await this.prisma.surveyRun.findMany({
+      where: { projectId },
+      select: { projectSurveyId: true, surveyVersion: true },
+      distinct: ['projectSurveyId', 'surveyVersion'],
+    });
+    const versionCache = new Map<string, SurveyContent>();
+    const contents = await Promise.all(
+      versions.map((v) =>
+        this.contentOf(v.projectSurveyId, v.surveyVersion, versionCache),
+      ),
+    );
+    const columns = mergeColumns(contents.map(columnsOf));
+    const urlParamKeys = urlParamKeysOf(contents);
+    return { codebookCsv: codebookCsv(columns, urlParamKeys) };
+  }
+
+  // Each run's own survey version, so a later edit to the survey never
+  // relabels what an earlier participant actually saw. Cached per call:
+  // most runs in a study share the same (copy, version).
+  private async contentOf(
+    projectSurveyId: string,
+    version: number,
+    cache: Map<string, SurveyContent>,
+  ): Promise<SurveyContent> {
+    const cacheKey = `${projectSurveyId}:${version}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return cached;
+    const saved = await this.prisma.projectSurveyVersion.findUnique({
+      where: { projectSurveyId_version: { projectSurveyId, version } },
+      select: { content: true },
+    });
+    const content =
+      (saved?.content as unknown as SurveyContent) ?? emptySurveyContent();
+    cache.set(cacheKey, content);
+    return content;
+  }
+
   async build(
     projectId: string,
   ): Promise<{ csv: string; codebookCsv: string; rowCount: number }> {
@@ -33,28 +72,11 @@ export class SurveyExportService {
       },
     });
 
-    // Each run's own survey version, so a later edit to the survey never
-    // relabels what an earlier participant actually saw. Cached: most runs
-    // in a study share the same (copy, version).
     const versionCache = new Map<string, SurveyContent>();
-    const contentOf = async (
-      projectSurveyId: string,
-      version: number,
-    ): Promise<SurveyContent> => {
-      const cacheKey = `${projectSurveyId}:${version}`;
-      const cached = versionCache.get(cacheKey);
-      if (cached) return cached;
-      const saved = await this.prisma.projectSurveyVersion.findUnique({
-        where: { projectSurveyId_version: { projectSurveyId, version } },
-        select: { content: true },
-      });
-      const content =
-        (saved?.content as unknown as SurveyContent) ?? emptySurveyContent();
-      versionCache.set(cacheKey, content);
-      return content;
-    };
     const contents = await Promise.all(
-      runs.map((r) => contentOf(r.projectSurveyId, r.surveyVersion)),
+      runs.map((r) =>
+        this.contentOf(r.projectSurveyId, r.surveyVersion, versionCache),
+      ),
     );
 
     const columns = mergeColumns(contents.map(columnsOf));
@@ -90,6 +112,7 @@ export class SurveyExportService {
         answers: run.answers as unknown as Answers,
         urlParams: run.urlParams as unknown as Record<string, string>,
         participantCode: run.participantCode,
+        stopReason: run.stopReason,
         sessionSeconds: sessionSecondsOf(run.events),
         messageCount: run.sessionId
           ? (messageCountBySession.get(run.sessionId) ?? 0)
