@@ -14,7 +14,7 @@ import {
   NO_ANSWER,
   SLIDER_NOT_MOVED,
 } from './survey-logic.js';
-import { answersOnPath, stopReasonOf } from './survey-run.js';
+import { answersOnPath } from './survey-run.js';
 
 /** One answerable component: every question and the consent checkbox; a matrix is one column per row. */
 export interface ExportColumn {
@@ -208,6 +208,7 @@ export interface RunForExport {
   answers: Answers;
   urlParams: Record<string, string>;
   participantCode: string | null;
+  stopReason: string | null;
   sessionSeconds: number | null;
   messageCount: number | null;
   transcriptUrl: string | null;
@@ -215,8 +216,11 @@ export interface RunForExport {
 
 /**
  * One export row. `content` is this run's own survey version, so only the
- * questions it actually defines are read from `run.answers`; `columns` is the
- * full, merged column list this row is placed into (others stay blank).
+ * questions it actually defines are read from `run.answers`, and each is
+ * labelled with that version's own wording — never the merged list's, which
+ * may come from a different version with a renamed option. `columns` is the
+ * full, merged column list this row is placed into (keys absent from this
+ * run's own version stay blank).
  */
 export function rowOf(
   content: SurveyContent,
@@ -225,11 +229,12 @@ export function rowOf(
   run: RunForExport,
 ): Record<string, string> {
   const onPath = answersOnPath(content, run.answers);
+  const ownColumns = new Map(columnsOf(content).map((c) => [c.key, c]));
   const row: Record<string, string> = {
     participant_id: run.id,
     status: run.status,
     outcome: run.outcome ?? '',
-    stop_reason: stopReasonOf(content, run.answers) ?? '',
+    stop_reason: run.stopReason ?? '',
     session_ending: run.sessionEnding ?? '',
     device_type: run.deviceType ?? '',
     started_at: run.startedAt.toISOString(),
@@ -243,7 +248,10 @@ export function rowOf(
   for (const name of urlParamKeys)
     row[`url_${name}`] = run.urlParams[name] ?? '';
   for (const column of columns)
-    row[column.key] = cellValue(column, onPath[column.key]);
+    row[column.key] = cellValue(
+      ownColumns.get(column.key) ?? column,
+      onPath[column.key],
+    );
   return row;
 }
 
@@ -261,8 +269,15 @@ export function sessionSecondsOf(
 
 // ─── CSV ────────────────────────────────────────────────────────────────────
 
+// Participants control free-text answers and the kept URL parameters,
+// so a cell starting with one of these can be read as a formula by a
+// spreadsheet (OWASP "CSV injection"). A leading "'" defuses it there
+// without changing what a plain CSV reader sees.
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
 function escapeCell(value: string): string {
-  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  const safe = FORMULA_PREFIX.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 /** A CSV document: a header row, then one row per item, CRLF-terminated for spreadsheet apps. */

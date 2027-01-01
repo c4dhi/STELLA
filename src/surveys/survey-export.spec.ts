@@ -1,5 +1,5 @@
 /** #1189: one row per participant, and the codebook that explains the columns. */
-import { SESSION_ENDING_KEY, type SurveyComponent } from './survey-content.js';
+import { SESSION_ENDING_KEY } from './survey-content.js';
 import { NO_ANSWER } from './survey-logic.js';
 import { fullSurvey } from './survey-fixture.js';
 import {
@@ -159,6 +159,7 @@ describe('rowOf', () => {
       answers: {},
       urlParams: {},
       participantCode: 'WXYZ2345',
+      stopReason: null,
       sessionSeconds: 120,
       messageCount: 8,
       transcriptUrl: 'http://app.test/session/s1',
@@ -212,12 +213,8 @@ describe('rowOf', () => {
     expect(row.why).toBe(''); // the page after the session that asks why was never reached
   });
 
-  it("carries the participant's own reason for stopping", () => {
+  it("carries the run's own stop reason, stored rather than recomputed", () => {
     const content = fullSurvey();
-    const p6 = content.pages.find((p) => p.id === 'p6')!;
-    p6.components = [
-      { ...p6.components[0], stopReason: true } as SurveyComponent,
-    ];
     const columns = columnsOf(content);
     const answers = {
       consent: true,
@@ -229,10 +226,15 @@ describe('rowOf', () => {
       content,
       columns,
       [],
-      run({ answers, sessionEnding: 'left', outcome: 'dropped_out' }),
+      run({
+        answers,
+        sessionEnding: 'left',
+        outcome: 'dropped_out',
+        stopReason: 'Got bored',
+      }),
     );
     expect(row.stop_reason).toBe('Got bored');
-    expect(row.why).toBe('Got bored');
+    expect(row.why).toBe('Got bored'); // the free-text answer itself, a separate column
   });
 
   it('blanks out a fixed metric that has no value yet', () => {
@@ -253,6 +255,32 @@ describe('rowOf', () => {
     expect(row.message_count).toBe('');
     expect(row.participant_code).toBe('');
     expect(row.transcript_url).toBe('');
+  });
+
+  it("labels a run with its own version's wording, even where the merged header kept an earlier one", () => {
+    function relabel(content: ReturnType<typeof fullSurvey>, label: string) {
+      for (const page of content.pages) {
+        const i = page.components.findIndex((c) => c.id === 'used');
+        if (i === -1) continue;
+        const used = page.components[i] as {
+          options: { id: string; label: string }[];
+        };
+        page.components[i] = {
+          ...page.components[i],
+          options: used.options.map((o) =>
+            o.id === 'yes' ? { ...o, label } : o,
+          ),
+        } as (typeof page.components)[number];
+      }
+      return content;
+    }
+    const v1 = fullSurvey(); // 'yes' labelled "Yes"
+    const v2 = relabel(fullSurvey(), 'Rather yes');
+    const merged = mergeColumns([columnsOf(v1), columnsOf(v2)]); // keeps v1's "Yes", first-seen
+
+    const row = rowOf(v2, merged, [], run({ answers: { used: 'yes' } }));
+
+    expect(row.used).toBe('Rather yes'); // v2's own wording, not the merged header's "Yes"
   });
 });
 
@@ -290,6 +318,29 @@ describe('toCsv', () => {
 
   it('is just the header row with no rows', () => {
     expect(toCsv(['a', 'b'], [])).toBe('a,b\r\n');
+  });
+
+  it('defuses a cell a spreadsheet would read as a formula (CSV injection)', () => {
+    const csv = toCsv(
+      ['a'],
+      [
+        { a: '=1+1' },
+        { a: '+1' },
+        { a: '-1' },
+        { a: '@SUM(A1)' },
+        { a: '=HYPERLINK("http://evil")' },
+        { a: 'plain text' },
+      ],
+    );
+    const rows = csv.trim().split('\r\n').slice(1);
+    expect(rows).toEqual([
+      "'=1+1",
+      "'+1",
+      "'-1",
+      "'@SUM(A1)",
+      '"\'=HYPERLINK(""http://evil"")"',
+      'plain text',
+    ]);
   });
 });
 
