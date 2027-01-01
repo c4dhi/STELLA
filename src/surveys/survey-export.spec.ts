@@ -40,14 +40,14 @@ describe('columnsOf', () => {
     ]);
   });
 
-  it('a matrix row falls back to its point index where the researcher left a middle label blank', () => {
+  it('a matrix row numbers an unlabelled point from 1, as the results view does', () => {
     const r1 = columnsOf(fullSurvey()).find((c) => c.key === 'sus.r1')!;
     expect(r1.question).toBe('How much do you agree? — Easy');
     expect(r1.values).toEqual([
       { id: '0', label: 'Strongly disagree' },
-      { id: '1', label: '1' },
-      { id: '2', label: '2' },
-      { id: '3', label: '3' },
+      { id: '1', label: '2' },
+      { id: '2', label: '3' },
+      { id: '3', label: '4' },
       { id: '4', label: 'Strongly agree' },
     ]);
   });
@@ -131,9 +131,9 @@ describe('cellValue', () => {
     expect(cellValue(which, ['a', 'b'])).toBe('A; B');
   });
 
-  it('turns a matrix point index into its label, or the index where there is none', () => {
+  it('turns a matrix point index into its label, or its 1-based point number where there is none', () => {
     expect(cellValue(r1, 0)).toBe('Strongly disagree');
-    expect(cellValue(r1, 2)).toBe('2');
+    expect(cellValue(r1, 2)).toBe('3'); // the third point (0-based index 2), numbered as the results view does
   });
 
   it('reads consent as Agreed or Declined', () => {
@@ -206,9 +206,9 @@ describe('rowOf', () => {
     expect(row.used).toBe('No');
     expect(row.which).toBe(''); // hidden by its condition, even though an answer was stored
     expect(row.age).toBe('34');
-    expect(row['sus.r1']).toBe('3'); // point 3 has no label of its own
+    expect(row['sus.r1']).toBe('4'); // the 4th point (0-based index 3) has no label of its own
     expect(row['sus.r2']).toBe(''); // explicit "no answer"
-    expect(row['sus.r3']).toBe('1');
+    expect(row['sus.r3']).toBe('2'); // the 2nd point (0-based index 1)
     expect(row.natural).toBe('55');
     expect(row.why).toBe(''); // the page after the session that asks why was never reached
   });
@@ -365,5 +365,13 @@ describe('codebookRows', () => {
     const rows = codebookRows(columnsOf(fullSurvey()), []);
     const used = rows.find((r) => r.column === 'used')!;
     expect(used.values).toBe('yes=Yes; no=No');
+  });
+
+  it('numbers an unlabelled matrix point from 1, not its 0-based stored index', () => {
+    const rows = codebookRows(columnsOf(fullSurvey()), []);
+    const r1 = rows.find((r) => r.column === 'sus.r1')!;
+    expect(r1.values).toBe(
+      '0=Strongly disagree; 1=2; 2=3; 3=4; 4=Strongly agree',
+    );
   });
 });

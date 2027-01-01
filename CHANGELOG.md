@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Survey export.** `GET /projects/:projectId/survey/export` is one CSV with one row per participant, and `GET /projects/:projectId/survey/export/codebook` lists what each column means. Also over MCP, as `project_survey_export_get` and `project_survey_export_codebook_get` ([#1221](https://github.com/c4dhi/STELLA/pull/1221))
 - **`projects_public_update` takes `surveyTemplateId`**, and `survey_images_upload` also takes a `url` to fetch the image from ([#1224](https://github.com/c4dhi/STELLA/pull/1224))
 
+### Fixed
+
+- **Survey export and codebook number an unlabelled matrix point from 1**, as the results view does. A participant's 4th of 5 points used to export as "3" ([#1226](https://github.com/c4dhi/STELLA/pull/1226))
+
 ## [2.3.1] - 2026-12-16
 
 Participants can again get a code to copy into a survey, such as Prolific, at
