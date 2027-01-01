@@ -1428,12 +1428,21 @@ class SessionManagementClient {
 
   /** Uploads an image for a survey page (multipart field `file`). */
   async uploadSurveyImage(file: File): Promise<SurveyImageUpload> {
+    return this.uploadFile('/survey-images', file)
+  }
+
+  /** A new template from a LimeSurvey .lss file, with what did not carry over (#1192). */
+  async importLimeSurvey(file: File): Promise<import('../lib/api-types').LssImportResult> {
+    return this.uploadFile('/survey-templates/import-lss', file)
+  }
+
+  private async uploadFile<T>(path: string, file: File): Promise<T> {
     const token = localStorage.getItem('stella_auth_token') || localStorage.getItem('grace_auth_token')
     const headers: Record<string, string> = {}
     if (token) headers['Authorization'] = `Bearer ${token}`
     const form = new FormData()
     form.append('file', file)
-    const response = await fetch(`${this.getBaseUrl()}/survey-images`, { method: 'POST', headers, body: form })
+    const response = await fetch(`${this.getBaseUrl()}${path}`, { method: 'POST', headers, body: form })
     if (!response.ok) {
       let errorData: unknown
       try {

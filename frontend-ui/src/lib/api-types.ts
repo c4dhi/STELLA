@@ -2374,3 +2374,15 @@ export interface SecretRequestFill {
   /** For a connector link: which key of the file is the token. */
   key?: string
 }
+
+/** What importing a LimeSurvey file did not carry over (#1192). */
+export interface LssImportReport {
+  imported: number
+  skipped: { code: string; type: string; reason: string }[]
+  notes: { code: string; note: string }[]
+}
+
+export interface LssImportResult {
+  template: SurveyTemplate
+  report: LssImportReport
+}
