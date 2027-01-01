@@ -8,6 +8,7 @@ import { SessionStatus, AgentStatus } from '@prisma/client';
 import { AgentsService } from '../agents/agents.service.js';
 import { AGENT_TYPE_MANIFEST_SELECT, manifestOfAgentType, resolveAgentRequirements } from '../agents/agent-requirements.js';
 import { LiveKitService } from '../livekit/livekit.service.js';
+import { ProjectSurveysService } from '../surveys/project-surveys.service.js';
 
 @Injectable()
 export class ProjectsService {
@@ -24,6 +25,7 @@ export class ProjectsService {
     @Inject(forwardRef(() => AgentsService))
     agentsService: any,
     private livekit: LiveKitService,
+    private projectSurveys: ProjectSurveysService,
   ) {
     this.agentsService = agentsService;
   }
@@ -361,6 +363,12 @@ export class ProjectsService {
       // When making private, optionally clear public config
       // Keep the publicToken so it can be re-enabled without losing the link
       updateData.publicEnabled = false;
+    }
+
+    // Attach the survey before the project write below, so a refused template
+    // or a project that already has survey runs leaves nothing half-saved.
+    if (dto.isPublic && dto.surveyTemplateId !== undefined) {
+      await this.projectSurveys.useTemplate(id, callerId, dto.surveyTemplateId);
     }
 
     const updatedProject = await this.prisma.project.update({
