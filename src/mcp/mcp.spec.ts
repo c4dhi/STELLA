@@ -958,6 +958,7 @@ function setup() {
     list: jest.fn(async (_u: string) => [surveyTemplate]),
     get: jest.fn(async (_id: string, _u: string) => surveyTemplate),
     create: jest.fn(async (_u: string, dto: any) => ({ ...surveyTemplate, ...dto })),
+    importLss: jest.fn(async (_u: string, _lss: string) => ({ template: { ...surveyTemplate, id: 'st9' }, report: { imported: 3, skipped: [], notes: [] } })),
     update: jest.fn(async (_id: string, _u: string, dto: any) => ({ ...surveyTemplate, ...dto })),
     duplicate: jest.fn(async () => ({ ...surveyTemplate, id: 'st2' })),
     remove: jest.fn(async () => ({ message: 'Survey template deleted' })),
@@ -4681,6 +4682,14 @@ describe('MCP survey tools (#1184)', () => {
     const ok: any = await factory.run(tool('project_survey_set'), { projectId: 'p1', surveyTemplateId: 'st1' }, READ_WRITE);
     expect(ok.isError).toBeFalsy();
     expect(projectSurveys.useTemplate).toHaveBeenCalledWith('p1', 'u1', 'st1');
+  });
+
+  it('imports a LimeSurvey file as a template owned by the caller (#1192)', async () => {
+    const { factory, tool, surveyTemplates } = setup();
+    expect(factory.toolNamesFor(READ)).not.toContain('survey_templates_import_lss');
+    const ok: any = await factory.run(tool('survey_templates_import_lss'), { lss: '<document/>' }, READ_WRITE);
+    expect(ok.structuredContent).toMatchObject({ template: { id: 'st9' }, report: { imported: 3 } });
+    expect(surveyTemplates.importLss).toHaveBeenCalledWith('u1', '<document/>');
   });
 
   it('reads survey results and one participant, for project members only (#1188)', async () => {

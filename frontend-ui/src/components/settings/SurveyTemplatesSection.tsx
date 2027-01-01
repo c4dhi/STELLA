@@ -5,11 +5,12 @@ import { useThemeStore } from '../../store/themeStore'
 import { useToastStore } from '../../store/toastStore'
 import { useAuthStore } from '../../store/authStore'
 import { apiClient } from '../../services/ApiClient'
-import type { SurveyTemplate } from '../../lib/api-types'
+import type { LssImportResult, SurveyTemplate } from '../../lib/api-types'
 import ConfirmDialog from '../modals/ConfirmDialog'
 import SurveyTemplateCard from './SurveyTemplateCard'
 import SurveyEditorModal from './SurveyBuilder/SurveyEditorModal'
 import ShareDialog from './SurveyBuilder/ShareDialog'
+import LimeSurveyImportReport from './SurveyBuilder/LimeSurveyImportReport'
 
 type Tab = 'mine' | 'shared' | 'all'
 
@@ -33,6 +34,8 @@ export default function SurveyTemplatesSection() {
   const [editing, setEditing] = useState<SurveyTemplate | null>(null)
   const [sharing, setSharing] = useState<SurveyTemplate | null>(null)
   const [toDelete, setToDelete] = useState<SurveyTemplate | null>(null)
+  const [imported, setImported] = useState<LssImportResult | null>(null)
+  const [importing, setImporting] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -67,6 +70,20 @@ export default function SurveyTemplatesSection() {
       return `${t.name} ${t.description ?? ''} ${t.owner.name ?? ''}`.toLowerCase().includes(q)
     })
   }, [templates, tab, query])
+
+  const importFile = async (file: File | undefined) => {
+    if (!file) return
+    setImporting(true)
+    try {
+      const r = await apiClient.importLimeSurvey(file)
+      replace(r.template)
+      setImported(r)
+    } catch (err) {
+      addToast({ message: errorMessage(err, 'Could not import this file'), type: 'error' })
+    } finally {
+      setImporting(false)
+    }
+  }
 
   const create = async () => {
     try {
@@ -122,6 +139,20 @@ export default function SurveyTemplatesSection() {
               conversation itself. A project uses a copy, so changing a template never changes a running study.
             </p>
           </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+          <label className={`btn-secondary cursor-pointer ${importing ? 'opacity-60 pointer-events-none' : ''}`}>
+            {importing ? 'Importing…' : 'Import LimeSurvey file'}
+            <input
+              type="file"
+              accept=".lss,application/xml,text/xml"
+              className="sr-only"
+              aria-label="Import LimeSurvey file"
+              onChange={(e) => {
+                void importFile(e.target.files?.[0])
+                e.target.value = ''
+              }}
+            />
+          </label>
           <motion.button
             onClick={() => void create()}
             className="btn-primary flex items-center gap-2 shadow-lg shadow-primary/20 flex-shrink-0"
@@ -133,6 +164,7 @@ export default function SurveyTemplatesSection() {
             </svg>
             New template
           </motion.button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -223,6 +255,18 @@ export default function SurveyTemplatesSection() {
           onDuplicate={(copy) => {
             replace(copy)
             setEditing(copy)
+          }}
+        />
+      )}
+
+      {imported && (
+        <LimeSurveyImportReport
+          template={imported.template}
+          report={imported.report}
+          onClose={() => setImported(null)}
+          onOpen={() => {
+            setEditing(imported.template)
+            setImported(null)
           }}
         />
       )}
