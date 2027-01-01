@@ -33,7 +33,8 @@ export default function QuestionCard({ q, index, isDark }: { q: SurveyQuestionSu
 
   let body: ReactNode = null
   if (q.type === 'single_choice' || q.type === 'multiple_choice') {
-    const top = Math.max(1, ...q.options.map((o) => o.count))
+    // As a share of those who answered, so a multiple choice's bars can add up to more than 100%.
+    const of = Math.max(1, q.n)
     body = (
       <ul className="space-y-2.5">
         {q.options.map((o) => (
@@ -43,7 +44,7 @@ export default function QuestionCard({ q, index, isDark }: { q: SurveyQuestionSu
               <span className="tabular-nums">{o.count}</span>
             </div>
             <div className={`h-1.5 rounded-full mt-1 ${track}`}>
-              <div className={`h-1.5 rounded-full ${ink}`} style={{ width: `${(o.count / top) * 100}%` }} />
+              <div className={`h-1.5 rounded-full ${ink}`} style={{ width: `${(o.count / of) * 100}%` }} />
             </div>
           </li>
         ))}

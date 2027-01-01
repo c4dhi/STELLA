@@ -137,7 +137,7 @@ function ParticipantRecord() {
           <h2 className={`text-heading-sm font-semibold mb-4 ${strong}`}>Journey</h2>
           <ol className="flex overflow-x-auto pb-2">
             {p.journey.map((s, i) => (
-              <li key={i} className="min-w-[8.5rem] flex-1">
+              <li key={i} className="min-w-[7rem] flex-1">
                 <div className="flex items-center">
                   <span className={`w-3 h-3 rounded-full flex-shrink-0 ${stepColour(s, isDark)}`} />
                   {i < p.journey.length - 1 && <span className={`h-0.5 flex-1 ${isDark ? 'bg-zinc-600' : 'bg-zinc-300'}`} />}
@@ -167,7 +167,7 @@ function ParticipantRecord() {
                     {g.notShown === 'not_reached' ? 'Not reached yet.' : 'Not shown: not on this participant’s path.'}
                   </p>
                 ) : g.items.length === 0 ? (
-                  <p className={`text-body-sm italic ${faint}`}>No answers on this page.</p>
+                  <p className={`text-body-sm italic ${faint}`}>{p.status === 'FINISHED' ? 'No answers on this page.' : 'No answers yet.'}</p>
                 ) : (
                   <dl className="space-y-2">
                     {g.items.map((it) => (
@@ -227,7 +227,7 @@ function ParticipantRecord() {
                 </ul>
                 {ended && ended.ending !== 'completed' && (
                   <p className="text-caption text-red-500 text-center mt-4">
-                    {[ended.detail?.replace(/^after /, ''), ended.label.toLowerCase(), 'session ended'].filter(Boolean).join(' · ')}
+                    {[p.sessionSeconds !== null ? clock(p.sessionSeconds) : '', ended.label.toLowerCase(), 'session ended'].filter(Boolean).join(' · ')}
                   </p>
                 )}
                 <dl className={`grid grid-cols-2 gap-4 border-t mt-5 pt-4 ${rowBorder}`}>
