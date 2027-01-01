@@ -13,6 +13,9 @@
 
 export const SURVEY_SCHEMA_VERSION = 1;
 
+/** Longest retention a survey can set (#1191): ten years. */
+export const MAX_RETENTION_DAYS = 3650;
+
 /** Optional: no prompt. Reminder: asks once, then lets them go on. Required: must answer. */
 export type AnswerRule = 'optional' | 'reminder' | 'required';
 
@@ -238,6 +241,8 @@ export interface SurveySettings {
   };
   /** Panels such as Prolific (#1187): parameters kept, redirects, codes. Absent means none. */
   panel?: PanelSettings;
+  /** Days a participant's record is kept after they finish or stop (#1191); absent or null keeps it. */
+  retentionDays?: number | null
 }
 
 // ─── Panels (#1187), mirrors src/surveys/survey-panel.ts ─────────────────
@@ -508,6 +513,12 @@ function validateSettings(s: unknown, err: (p: string, m: string) => void) {
     if (!isStr(v) || v.trim() === '' || v.length > 500) err(`settings.texts.${k}`, 'must be short, non-empty text');
   }
   if (s.panel !== undefined) validatePanel(s.panel, err);
+  if (s.retentionDays !== undefined && s.retentionDays !== null) {
+    const d = s.retentionDays;
+    if (typeof d !== 'number' || !Number.isInteger(d) || d < 1 || d > MAX_RETENTION_DAYS) {
+      err('settings.retentionDays', `must be a whole number of days from 1 to ${MAX_RETENTION_DAYS}, or null to keep records`);
+    }
+  }
 }
 
 function validatePanel(p: unknown, err: (p: string, m: string) => void) {
@@ -654,4 +665,27 @@ function validateCondition(
       else if (!(SESSION_ENDINGS as readonly string[]).includes(r.value as string)) err(`${rp}.value`, 'must be a session ending');
     }
   });
+}
+
+/**
+ * Why this survey would store something before consent, or null (#1191).
+ * Mirrors consentProblem in src/surveys/survey-privacy.ts: participants can't
+ * start a survey with a problem here.
+ */
+export function consentProblem(content: SurveyContent): string | null {
+  for (const page of content.pages) {
+    const consent =
+      page.kind === 'questions' &&
+      page.condition === undefined &&
+      page.components.some((c) => c.type === 'consent' && c.condition === undefined)
+    if (consent) return null
+    const stores =
+      page.kind === 'session' || (page.kind === 'questions' && page.components.some((c) => QUESTION_TYPES.includes(c.type)))
+    if (stores) {
+      return page.kind === 'session'
+        ? 'The conversation starts before the participant has given consent. Put a consent component on a page before it.'
+        : `Page "${page.title || page.id}" asks questions before the participant has given consent. Put a consent component on this page or one before it, shown to everyone.`
+    }
+  }
+  return null
 }

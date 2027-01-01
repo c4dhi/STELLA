@@ -160,6 +160,29 @@ On the project page, **Survey › Results** opens what participants did. Pick th
 
 One participant's page shows their journey with times, their answers by page as they saw them (pages they weren't shown say so), and their conversation beside it, with its length, turns, average response time, plan progress and agent errors. **Previous** and **Next** walk the list.
 
+## Consent, storage and deletion
+
+**Consent comes first.** A survey asks for consent before it stores any answer or starts the conversation: a consent component on a page every participant sees, with no condition of its own, on or before the first page with a question or the session page. A survey that breaks this can be built and edited, but participants can't start it, and the project's Survey panel says why. If a participant declines a consent, the survey ends and only their consent answers are kept. That includes a later consent, such as one for recording on a second page, and a decline after going Back: every other answer they gave is removed.
+
+**What is stored, and where.** Everything is in STELLA's database on the server that runs your project.
+
+- Before consent: that the link was opened, when, and on what kind of device; the URL parameters the survey's settings keep (such as `PROLIFIC_PID`), because the panel needs them to pay or redirect; the participant code.
+- After consent: the answers, the order shuffled options were shown in, the journey step by step, how the conversation ended and the reason for stopping.
+- The conversation itself (transcript and session) is stored with the session, as without a survey.
+- Images on survey pages are files in STELLA's storage, readable by anyone with their link.
+
+**Deleting.**
+
+- **One participant:** **Delete** on their page in the results. It removes their answers and journey, and their session with its transcript and invitation. If other participants share that session, the session is kept and only this participant's record goes.
+- **A session or an invitation**, deleted anywhere in STELLA, takes the participant's survey record and answers with it.
+- **The project's survey** or the whole project: every participant's record goes with it.
+
+**Retention.** In **Survey settings**, *Delete each participant's record after* a number of days (1 to 3650). Each night STELLA deletes records that finished, or were last touched without finishing, longer ago than that: answers and journey. Sessions and their transcripts are not deleted by retention; delete them in the project. Empty keeps records until you delete them. A template's setting is the default for its copies.
+
+**Unused images.** An uploaded image that no template, project copy or saved version places any more is deleted, with its file, 7 days after it was uploaded.
+
+**Exports** identify participants only by a pseudonymous id, the participant code and the URL parameters kept, never by the name on an invitation or anyone's email.
+
 ## Over MCP
 
-Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, and `survey_results_get` and `survey_participant_get` for the results. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).
+Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, `survey_results_get` and `survey_participant_get` for the results, and `survey_participant_delete` to delete one participant. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).

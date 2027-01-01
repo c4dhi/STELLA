@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptySurveyContent, newComponent, validateSurveyContent, type SurveyContent } from './surveyContent'
+import { consentProblem, emptySurveyContent, newComponent, validateSurveyContent, type SurveyContent } from './surveyContent'
 import { COMPONENT_LABELS, conditionTargets, paletteComponent, withConsentVersion } from './builderUtils'
 import { COMPONENT_TYPES, QUESTION_TYPES, type ConsentComponent } from './surveyContent'
 
@@ -150,5 +150,29 @@ describe('screening in the builder (#1187)', () => {
     const q = c.pages[0].components.find((x) => x.type !== 'text' && x.type !== 'image')!
     c.pages[session + 1].endSurveyIf = { match: 'all', rules: [{ questionId: q.id, op: 'answered' }] }
     expect(validateSurveyContent(c).join()).toContain('only a questions page before the session')
+  })
+})
+
+describe('privacy settings (#1191)', () => {
+  it('finds a question or the conversation before consent, as the backend does', () => {
+    expect(consentProblem(fullSurvey())).toBeNull()
+    const early = fullSurvey()
+    early.pages = early.pages.filter((p) => p.id !== 'p1')
+    expect(consentProblem(early)).toMatch(/Page "About you" asks questions before/)
+    const hidden = fullSurvey()
+    hidden.pages[0].condition = { match: 'all', rules: [] }
+    expect(consentProblem(hidden)).not.toBeNull()
+  })
+
+  it('accepts retention as whole days from 1 to 3650, or none', () => {
+    const at = (d: unknown) => {
+      const c = fullSurvey()
+      ;(c.settings as unknown as Record<string, unknown>).retentionDays = d
+      return validateSurveyContent(c).filter((e) => e.startsWith('settings.retentionDays'))
+    }
+    expect(at(undefined)).toEqual([])
+    expect(at(null)).toEqual([])
+    expect(at(30)).toEqual([])
+    expect([0, 1.5, 3651, '30'].map((bad) => at(bad).length)).toEqual([1, 1, 1, 1])
   })
 })
