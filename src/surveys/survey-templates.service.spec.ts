@@ -102,3 +102,25 @@ describe('SurveyTemplatesService save conflict', () => {
     expect(prisma.surveyTemplate.updateMany).not.toHaveBeenCalled();
   });
 });
+
+describe('SurveyTemplatesService.importLss (#1192)', () => {
+  it('creates a template owned by the user from a LimeSurvey file, with the report', async () => {
+    const { svc, prisma } = setup();
+    const { readFileSync } = await import('fs');
+    const file = readFileSync('src/surveys/fixtures/limesurvey6-after-call.lss');
+    const out = await svc.importLss('lea', file);
+    expect(prisma.surveyTemplate.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ name: 'After-call questionnaire', ownerId: 'lea' }) }),
+    );
+    expect(out.template).toMatchObject({ id: 't2', myRole: 'owner' });
+    expect(out.report.skipped).toEqual([{ code: 'score', type: 'Equation', reason: 'STELLA has no computed questions' }]);
+  });
+
+  it('creates nothing for a file that is not a LimeSurvey survey, or is empty or too big', async () => {
+    const { svc, prisma } = setup();
+    await expect(svc.importLss('lea', Buffer.from('<html></html>'))).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/not a LimeSurvey survey file/) });
+    await expect(svc.importLss('lea', Buffer.alloc(0))).rejects.toMatchObject({ status: 400 });
+    await expect(svc.importLss('lea', 'x'.repeat(10 * 1024 * 1024 + 1))).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/10 MB/) });
+    expect(prisma.surveyTemplate.create).not.toHaveBeenCalled();
+  });
+});

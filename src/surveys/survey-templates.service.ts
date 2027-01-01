@@ -10,6 +10,11 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { emptySurveyContent, validateSurveyContent } from './survey-content.js';
 import { canDo, templateRole, TemplateAction, TemplateRole } from './survey-access.js';
+import { importLss, LssImport } from './lss-import.js';
+import { LssFormatError, readLss } from './lss-reader.js';
+
+/** A LimeSurvey export is text; even large questionnaires stay well under this. */
+export const MAX_LSS_BYTES = 10 * 1024 * 1024;
 import {
   CreateSurveyTemplateDto,
   ShareSurveyTemplateDto,
@@ -74,6 +79,31 @@ export class SurveyTemplatesService {
       include: withShares,
     });
     return this.present(t, userId);
+  }
+
+  /**
+   * A new template from a LimeSurvey survey export (#1192), owned by the user,
+   * with a report of what did not carry over. Nothing is created when the file
+   * can't be read.
+   */
+  async importLss(userId: string, data: Buffer | string) {
+    const size = typeof data === 'string' ? Buffer.byteLength(data) : data.length;
+    if (!size) throw new BadRequestException('No file uploaded');
+    if (size > MAX_LSS_BYTES) throw new BadRequestException('A LimeSurvey file can be at most 10 MB');
+    let imported: LssImport;
+    try {
+      imported = importLss(readLss(typeof data === 'string' ? data : data.toString('utf8')));
+    } catch (e) {
+      if (e instanceof LssFormatError) throw new BadRequestException(`This is not a LimeSurvey survey file (.lss): ${e.message}`);
+      throw e;
+    }
+    const template = await this.create(userId, {
+      name: imported.title.slice(0, 255),
+      description: imported.description.slice(0, 2000) || undefined,
+      content: imported.content as unknown as Record<string, unknown>,
+    });
+    this.logger.log(`Imported LimeSurvey file as template ${template.id}: ${imported.report.imported} questions, ${imported.report.skipped.length} skipped`);
+    return { template, report: imported.report };
   }
 
   /** Mine and shared with me, newest first. */

@@ -19,7 +19,7 @@ import type { Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
 import { ProjectAccessGuard } from '../auth/guards/project-access.guard.js';
-import { SurveyTemplatesService } from './survey-templates.service.js';
+import { MAX_LSS_BYTES, SurveyTemplatesService } from './survey-templates.service.js';
 import { ProjectSurveysService } from './project-surveys.service.js';
 import { SurveyImagesService } from './survey-images.service.js';
 import { MAX_SURVEY_IMAGE_BYTES } from './survey-image.util.js';
@@ -43,6 +43,14 @@ export class SurveyTemplatesController {
   @Post()
   create(@CurrentUser() user: any, @Body() dto: CreateSurveyTemplateDto) {
     return this.templates.create(user.userId, dto);
+  }
+
+  /** A new template from a LimeSurvey .lss file (#1192), with what did not carry over. */
+  @Post('import-lss')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_LSS_BYTES } }))
+  importLss(@UploadedFile() file: Express.Multer.File, @CurrentUser() user: any) {
+    if (!file) throw new BadRequestException('No file uploaded');
+    return this.templates.importLss(user.userId, file.buffer);
   }
 
   @Get()
