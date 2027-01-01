@@ -194,6 +194,30 @@ One participant's page shows their journey with times, their answers by page as 
 
 **Exports** identify participants only by a pseudonymous id, the participant code and the URL parameters kept, never by the name on an invitation or anyone's email.
 
+## Importing from LimeSurvey
+
+Under **Settings › Survey Templates**, **Import LimeSurvey file** turns a LimeSurvey survey export (`.lss`, from LimeSurvey 3 to 6: *Display/Export › Survey structure (.lss)*) into a new template of yours. A list then shows what was left out or changed; it isn't kept, so read it before you close it. Nothing is shared and no project changes until you use the template.
+
+- The welcome text becomes a first full-text page and the end message a last one. Each question group becomes a page, with its description as a text at the top.
+- Question texts, help, mandatory (*required*; LimeSurvey's *soft mandatory* becomes *reminder*), random order, minimum and maximum answers, number limits and maximum characters carry over. LimeSurvey's HTML becomes plain text.
+
+| LimeSurvey | STELLA |
+|---|---|
+| List (radio), List (dropdown), List with comment, Yes/No, Gender, 5 point choice | Single choice. A dropdown becomes radio buttons; the comment box is dropped. |
+| Multiple choice, Multiple choice with comments | Multiple choice. The comment boxes are dropped. |
+| "Other" on a list or multiple choice | A plain *Other* option, without its text box |
+| Short, Long and Huge free text | Free text (one line, or several) |
+| Numerical input | Number |
+| Multiple numerical input | One number per field, or one slider per field when it uses the slider layout |
+| Multiple short text | One free text per field |
+| Array, Array (5 point), Array (10 point), Array (Yes/No/Uncertain), Array (Increase/Same/Decrease) | Matrix, 2 to 11 points. An Array's answer codes become points 1 to n. |
+| Text display | Text |
+| Date/Time, Ranking, File upload, Equation, Array dual scale, Array by column, Array (numbers), Array (texts), Language switch | Not imported; listed |
+
+Not imported, and listed where they were set: conditions (relevance) on questions and groups, so every page and question is always shown; validation patterns; every language but the survey's base language. LimeSurvey has no consent component, so add one on or before the first page with questions. Add a session page where the conversation belongs.
+
+The file is read as a LimeSurvey export only. A file with a DOCTYPE or entity declarations is refused, and files are at most 10 MB.
+
 ## Over MCP
 
-Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, `survey_results_get` and `survey_participant_get` for the results, `project_survey_export_get` and `project_survey_export_codebook_get` for the export, and `survey_participant_delete` to delete one participant. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).
+Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, `survey_results_get` and `survey_participant_get` for the results, `project_survey_export_get` and `project_survey_export_codebook_get` for the export, `survey_participant_delete` to delete one participant, and `survey_templates_import_lss` for a LimeSurvey file. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).

@@ -200,6 +200,14 @@ Create a survey template owned by the user.
 
 **Returns:** the new template, as `survey_templates_get` shows it.
 
+### `survey_templates_import_lss` · `mcp:write`
+
+Create a survey template owned by the user from a LimeSurvey survey export (`.lss`, LimeSurvey 3 to 6), as **Import LimeSurvey file** does. See [Importing from LimeSurvey](../guides/survey-templates.md#importing-from-limesurvey) for how question types map.
+
+**Inputs:** `lss`: the file's text (XML), at most 10 MB.
+
+**Returns:** `template` (as `survey_templates_get` shows it) and `report`: `imported` (how many questions became components), `skipped` (`code`, `type`, `reason` per question left out) and `notes` (`code`, `note`: what changed on the way, such as a condition not imported). A file that isn't a LimeSurvey survey is refused with 400 and creates nothing.
+
 ### `survey_templates_update` · `mcp:write`
 
 Change a survey template the user owns or can edit.

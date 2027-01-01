@@ -127,6 +127,22 @@ export class SurveysTools implements McpToolProvider {
         }),
       }),
       defineTool({
+        name: 'survey_templates_import_lss',
+        title: 'Import a LimeSurvey survey as a template',
+        description:
+          'Create a survey template owned by the user from a LimeSurvey survey export (.lss, LimeSurvey 3 to 6), ' +
+          'as Import LimeSurvey file does in the app. Each question group becomes a page; question types without a ' +
+          'STELLA counterpart are left out. Returns the template and a report: imported (how many questions), ' +
+          'skipped (code, type, reason) and notes (what changed on the way, such as conditions not imported). ' +
+          'Only the base language is imported. LimeSurvey has no consent component: add one before participants start.',
+        scope: 'mcp:write',
+        input: {
+          lss: z.string().min(1).describe("The .lss file's text (XML)."),
+        },
+        annotations: CREATES,
+        handler: async ({ lss }, ctx) => ({ ...(await this.templates.importLss(ctx.auth.user.userId, lss)) }),
+      }),
+      defineTool({
         name: 'survey_templates_update',
         title: 'Update a survey template',
         description:

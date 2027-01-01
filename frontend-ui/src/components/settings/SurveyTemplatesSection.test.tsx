@@ -9,7 +9,7 @@ const { api } = vi.hoisted(() => {
     matches: false, media: q, onchange: null,
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia
-  return { api: { listSurveyTemplates: vi.fn<() => Promise<unknown>>() } }
+  return { api: { listSurveyTemplates: vi.fn<() => Promise<unknown>>(), importLimeSurvey: vi.fn<(f: File) => Promise<unknown>>() } }
 })
 vi.mock('../../services/ApiClient', () => ({ apiClient: api }))
 
@@ -53,5 +53,29 @@ describe('SurveyTemplatesSection', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Mine 1' }))
     await waitFor(() => expect(screen.queryByText('ELIAS evaluation')).toBeNull())
+  })
+
+  it('imports a LimeSurvey file and lists what did not carry over (#1192)', async () => {
+    api.listSurveyTemplates.mockResolvedValue([])
+    api.importLimeSurvey.mockResolvedValue({
+      template: tpl('n', 'After-call questionnaire', 'owner'),
+      report: {
+        imported: 7,
+        skipped: [{ code: 'score', type: 'Equation', reason: 'STELLA has no computed questions' }],
+        notes: [{ code: 'country', note: 'A dropdown list became radio buttons' }],
+      },
+    })
+    render(<SurveyTemplatesSection />)
+    const input = await screen.findByLabelText('Import LimeSurvey file')
+    const file = new File(['<document/>'], 'after-call.lss', { type: 'application/xml' })
+    fireEvent.change(input, { target: { files: [file] } })
+    const dialog = await screen.findByRole('dialog', { name: 'LimeSurvey import' })
+    expect(api.importLimeSurvey).toHaveBeenCalledWith(file)
+    expect(dialog.textContent).toMatch(/7 questions on 2 pages/)
+    expect(dialog.textContent).toMatch(/score · Equation: STELLA has no computed questions/)
+    expect(dialog.textContent).toMatch(/country: A dropdown list became radio buttons/)
+    expect(screen.getAllByText('After-call questionnaire').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'LimeSurvey import' })).toBeNull())
   })
 })
