@@ -13,6 +13,6 @@ import {
 @Module({
   controllers: [SurveyTemplatesController, ProjectSurveyController, SurveyImagesController, SurveyResultsController],
   providers: [SurveyTemplatesService, ProjectSurveysService, SurveyImagesService, SurveyResultsService],
-  exports: [SurveyTemplatesService, ProjectSurveysService, SurveyImagesService],
+  exports: [SurveyTemplatesService, ProjectSurveysService, SurveyImagesService, SurveyResultsService],
 })
 export class SurveysModule {}

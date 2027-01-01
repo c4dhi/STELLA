@@ -294,6 +294,22 @@ Remove the survey from the project. Its template is untouched.
 
 **Returns:** `{ message }`.
 
+### `survey_results_get` · `mcp:read`
+
+What participants did in one of the project's surveys, as the Survey results page shows it.
+
+**Inputs:** `projectId`; optional `surveyId` (a copy from `surveys`, the public link's by default), `from` and `to` (ISO dates on when a participant started).
+
+**Returns:** `surveys` (each copy with `id`, `scope`, `label` and `runs`), `overview` (opened, finished, sessions started and completed, median session length), `funnel` (rows with counts, plus how many finished after an early ending, were screened out, declined consent or left before the session), `sessionEndings`, `stopReasons` (the reason question's summary over those who ended early), `questions` (one summary per question: option counts; matrix rows with counts per point and mean; number and slider stats with bins; up to 100 free texts) and `participants` (id, outcome, session ending and length, reason, last step, the funnel step where they stopped).
+
+### `survey_participant_get` · `mcp:read`
+
+One participant's record.
+
+**Inputs:** `projectId`, `participantId` (from `survey_results_get`'s `participants`).
+
+**Returns:** `journey` (each step with its time, how long they spent on a page, and how a session ended), `answers` (by page, labelled as in the survey version they saw; `notShown` says a page was off their path or not reached yet) and `session` (`transcript`, `turns`, `agentErrors`), or `session: null` without a conversation.
+
 ### `survey_images_upload` · `mcp:write`
 
 Upload an image for an image component. Participants see it without logging in.
