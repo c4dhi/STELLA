@@ -148,6 +148,18 @@ On a public link, a browser that opens the link again with the same parameters c
 
 The template carries these settings as defaults, and a project's copy can change them.
 
+## Export
+
+`GET /projects/:projectId/survey/export` is one CSV with one row per participant: a pseudonymous id, where the run is and how it ended, the reason for stopping, session metrics and a link to the transcript, the panel id(s) kept from the link (see [Panels such as Prolific](#panels-such-as-prolific)) and the participant code if the survey shows one, then every question. `GET /projects/:projectId/survey/export/codebook` is a second CSV that lists every column the export can produce, with what it means.
+
+- A cell holds the **label** a participant would recognize (an option's text, a matrix point's label), not its internal id; the codebook's `values` column gives the `id=label` mapping behind each one. Each participant is labelled with the wording of the survey version they actually answered, even if a later edit renamed an option.
+- A multiple-choice answer is the chosen labels joined with `; `.
+- A participant who never reached a question, left it unanswered, or never touched a slider has a blank cell there.
+- If a study's survey changed between participants, the export's columns are the union across every version used; a participant who didn't see a given question has a blank cell there too.
+- The file holds personal data when a panel id or participant code is kept: anyone a project member shares it with can see those.
+
+There's no button for this yet, and no MCP tool: the results page (#1188) is expected to add the button, and the survey MCP tools (#1190) a tool, in their own PRs.
+
 ## Over MCP
 
 Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*` and `survey_images_upload`. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).
