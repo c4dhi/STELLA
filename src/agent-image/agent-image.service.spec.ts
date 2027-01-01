@@ -231,6 +231,38 @@ describe('AgentImageService.pruneOldConfigImages', () => {
     expect(removedImages()).toEqual([]);
   });
 
+  it('asks only for pods in its own namespace, which is all its role allows', async () => {
+    routeExec((cmd) => {
+      if (cmd.startsWith('docker images --filter=reference=')) return { stdout: ALL_TAGS.join('\n') + '\n' };
+      if (cmd.startsWith("kubectl get pods -n 'stella-test' ")) {
+        return { stdout: 'stella-v2-agent:cfg-666666666666\n' };
+      }
+      return { error: new Error('pods is forbidden at the cluster scope') };
+    });
+
+    const svc = makeService({ NODE_ENV: 'local', AGENT_IMAGE_KEEP_VERSIONS: '3', KUBERNETES_NAMESPACE: 'stella-test' });
+    await (svc as any).pruneOldConfigImages(config, 'stella-v2-agent:cfg-111111111111');
+
+    expect(issued.some((cmd) => cmd.startsWith('docker ps'))).toBe(false);
+    expect(issued.some((cmd) => cmd.startsWith('docker rmi stella-v2-agent:cfg-555555555555'))).toBe(true);
+    expect(issued.some((cmd) => cmd.startsWith('docker rmi stella-v2-agent:cfg-666666666666'))).toBe(false);
+  });
+
+  it("removes nothing in production when the cluster doesn't answer, though Docker does", async () => {
+    process.env.KUBERNETES_SERVICE_HOST = '10.0.0.1';
+    routeExec((cmd) => {
+      if (cmd.startsWith('docker images --filter=reference=')) return { stdout: ALL_TAGS.join('\n') + '\n' };
+      if (cmd.startsWith('docker ps')) return { stdout: 'redis:7-alpine\n' };
+      return { error: new Error('connection refused') };
+    });
+
+    const svc = makeService({ NODE_ENV: 'production', CONTAINER_RUNTIME: 'k3s', AGENT_IMAGE_KEEP_VERSIONS: '3' });
+    await (svc as any).pruneOldConfigImages(config, 'stella-v2-agent:cfg-111111111111');
+
+    expect(removedImages()).toEqual([]);
+    expect(issued.some((cmd) => cmd.includes('images rm'))).toBe(false);
+  });
+
   it('does nothing when the tag count is within the retention limit', async () => {
     routeExec((cmd) => {
       if (cmd.startsWith('docker images --filter=reference=')) return { stdout: ALL_TAGS.slice(0, 3).join('\n') + '\n' };
