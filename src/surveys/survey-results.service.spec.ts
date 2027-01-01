@@ -11,6 +11,7 @@ describe('SurveyResultsService (#1188)', () => {
     id: 'run-1', status: 'IN_PROGRESS', outcome: null, surveyVersion: 1, answers: { consent: true, used: 'yes' },
     sessionEnding: null, stopReason: null, sessionId: null, startedAt: new Date('2026-12-17T14:00:00Z'), finishedAt: null,
     projectSurveyId: 'ps1', deviceType: 'phone', invitation: null,
+    urlParams: { PROLIFIC_PID: '5f1a', STUDY_ID: 'st9' }, participantCode: 'k7p2q9xa',
     events: [
       { type: 'opened', pageId: null, at: new Date('2026-12-17T14:00:00Z'), data: null },
       { type: 'page', pageId: 'p1', at: new Date('2026-12-17T14:00:01Z'), data: null },
@@ -59,6 +60,9 @@ describe('SurveyResultsService (#1188)', () => {
     });
     expect(r.participants[0]).toMatchObject({ id: 'run-1', outcome: 'in_progress', lastStep: '2 · About you' });
     expect(r.overview.opened).toBe(1);
+    // Panel parameters kept from the link (#1187): one column per name.
+    expect(r.paramNames).toEqual(['PROLIFIC_PID', 'STUDY_ID']);
+    expect(r.participants[0]).toMatchObject({ params: { PROLIFIC_PID: '5f1a' }, participantCode: 'k7p2q9xa' });
   });
 
   it("refuses a survey or participant from another project", async () => {

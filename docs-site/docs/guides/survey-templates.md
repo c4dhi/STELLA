@@ -156,7 +156,7 @@ On the project page, **Survey › Results** opens what participants did. Pick th
 - **Where participants dropped out:** opened the link, consented, finished the pre-survey (reached the session page), session started, session completed, finished the survey. Each bar shows how many were lost since the one before. *Finished survey* also counts people whose session ended early and who still answered the pages after it; the note under the chart says how many. Click a bar to list the participants who got that far and no further.
 - **How sessions ended:** the endings above, and the answers to the reason question from those whose session ended early (connection lost, agent error or left).
 - **Answers per question:** option counts, a matrix's rows with their distribution and mean (on a 1 to n scale), a number's or slider's spread with mean, SD and median, and the free texts. The questions are the survey's current version; answers from earlier versions count where the question still exists. *No answer* and untouched sliders are counted apart, not as answers.
-- **Participants:** outcome, how the session ended and after how long, the reason given, and the last step. Filter by outcome or last step, and **Open** one.
+- **Participants:** any URL parameters kept from a panel's link (such as `PROLIFIC_PID`), outcome, how the session ended and after how long, the reason given, and the last step. Filter by outcome or last step, and **Open** one.
 
 One participant's page shows their journey with times, their answers by page as they saw them (pages they weren't shown say so), and their conversation beside it, with its length, turns, average response time, plan progress and agent errors. **Previous** and **Next** walk the list.
 

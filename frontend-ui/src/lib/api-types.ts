@@ -2438,6 +2438,9 @@ export interface SurveyParticipantRow {
   startedAt: string
   sessionId: string | null
   invitedAs: string | null
+  /** URL parameters kept from the link, e.g. PROLIFIC_PID (#1187). */
+  params: Record<string, string>
+  participantCode: string | null
 }
 
 export interface SurveyResults {
@@ -2460,6 +2463,8 @@ export interface SurveyResults {
   sessionEndings: { started: number; counts: Record<SurveyEndingKey | 'running', number> }
   stopReasons: { endedEarly: number; answered: number; question: SurveyQuestionSummary | null }
   questions: SurveyQuestionSummary[]
+  /** The kept URL parameters' names: one column each. */
+  paramNames: string[]
   participants: SurveyParticipantRow[]
 }
 
@@ -2486,6 +2491,8 @@ export interface SurveyParticipantDetail {
   finishedAt: string | null
   deviceType: string | null
   invitedAs: string | null
+  params: Record<string, string>
+  participantCode: string | null
   sessionId: string | null
   journey: SurveyJourneyStep[]
   answers: {

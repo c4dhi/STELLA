@@ -41,6 +41,8 @@ const runSelect = {
   finishedAt: true,
   projectSurveyId: true,
   deviceType: true,
+  urlParams: true,
+  participantCode: true,
   invitation: { select: { participantName: true } },
   events: { orderBy: { at: 'asc' }, select: { type: true, pageId: true, at: true, data: true } },
 } satisfies Prisma.SurveyRunSelect;
@@ -48,6 +50,10 @@ const runSelect = {
 type RunRow = Prisma.SurveyRunGetPayload<{ select: typeof runSelect }>;
 
 const asRun = (r: RunRow): ResultRun => ({ ...r, answers: (r.answers ?? {}) as Answers });
+
+/** The URL parameters kept from the participant's link (#1187), e.g. PROLIFIC_PID. */
+const paramsOf = (r: RunRow): Record<string, string> =>
+  r.urlParams && typeof r.urlParams === 'object' && !Array.isArray(r.urlParams) ? (r.urlParams as Record<string, string>) : {};
 
 /**
  * The results of a project's surveys (#1188). Fetches runs with their journey
@@ -121,9 +127,13 @@ export class SurveyResultsService {
       sessionEndings: sessionEndings(runs),
       stopReasons: stopReasons(content, runs),
       questions: questionSummaries(content, runs),
+      // The kept parameters' names, in the order first seen: one column each.
+      paramNames: [...new Set(rows.flatMap((r) => Object.keys(paramsOf(r))))],
       participants: rows.map((r, i) => ({
         ...participantRow(seen.get(r.surveyVersion) ?? content, runs[i]),
         invitedAs: r.invitation?.participantName ?? null,
+        params: paramsOf(r),
+        participantCode: r.participantCode,
       })),
     };
   }
@@ -150,6 +160,8 @@ export class SurveyResultsService {
       finishedAt: run.finishedAt?.toISOString() ?? null,
       deviceType: row.deviceType,
       invitedAs: row.invitation?.participantName ?? null,
+      params: paramsOf(row),
+      participantCode: row.participantCode,
       sessionId: run.sessionId,
       journey: journey(content, run),
       answers: answerGroups(content, run),

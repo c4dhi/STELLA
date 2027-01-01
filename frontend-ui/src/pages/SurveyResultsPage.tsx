@@ -331,8 +331,8 @@ export default function SurveyResultsPage() {
             <table className="w-full text-body-sm">
               <thead className={`text-left ${faint} ${isDark ? 'bg-white/5' : 'bg-black/[0.03]'}`}>
                 <tr>
-                  {['Participant', 'Outcome', 'Session ended', 'Reason given', 'Session', 'Last step', ''].map((h) => (
-                    <th key={h} className="px-5 py-2 font-normal">
+                  {['Participant', ...results.paramNames, 'Outcome', 'Session ended', 'Reason given', 'Session', 'Last step', ''].map((h, i) => (
+                    <th key={`${i}-${h}`} className="px-5 py-2 font-normal">
                       {h}
                     </th>
                   ))}
@@ -345,6 +345,11 @@ export default function SurveyResultsPage() {
                       {p.label}
                       {p.invitedAs && <span className={`block font-sans text-caption ${faint}`}>{p.invitedAs}</span>}
                     </td>
+                    {results.paramNames.map((name) => (
+                      <td key={name} className={`px-5 py-3 font-mono ${p.params[name] ? '' : faint}`}>
+                        {p.params[name] || '—'}
+                      </td>
+                    ))}
                     <td className="px-5 py-3">
                       <span className={OUTCOME_BADGES[p.outcome] ?? 'badge-neutral'}>{outcomeLabel(p.outcome)}</span>
                     </td>
@@ -361,7 +366,7 @@ export default function SurveyResultsPage() {
                 ))}
                 {participants.length === 0 && (
                   <tr>
-                    <td colSpan={7} className={`px-5 py-6 text-center ${faint}`}>
+                    <td colSpan={7 + results.paramNames.length} className={`px-5 py-6 text-center ${faint}`}>
                       No participants match.
                     </td>
                   </tr>

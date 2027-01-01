@@ -97,6 +97,8 @@ function ParticipantRecord() {
     .join(' · ')
   const facts = [
     p.invitedAs && `invited as ${p.invitedAs}`,
+    ...Object.entries(p.params ?? {}).map(([k, v]) => `${k} ${v}`),
+    p.participantCode && `code ${p.participantCode}`,
     p.deviceType && p.deviceType !== 'unknown' && `on a ${p.deviceType}`,
     `started ${new Date(p.startedAt).toLocaleString()}`,
     `survey version ${p.surveyVersion}`,

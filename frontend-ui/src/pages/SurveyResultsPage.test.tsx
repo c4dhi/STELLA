@@ -40,7 +40,7 @@ beforeEach(() => {
 
 const row = (id: string, over: Partial<SurveyResults['participants'][number]>) => ({
   id, label: `p-${id}`, outcome: 'completed', sessionEnding: 'completed', sessionSeconds: 602, stopReason: null,
-  lastStep: 'End', stoppedAt: 'finished', startedAt: '2026-12-17T14:00:00Z', sessionId: `s-${id}`, invitedAs: null, ...over,
+  lastStep: 'End', stoppedAt: 'finished', startedAt: '2026-12-17T14:00:00Z', sessionId: `s-${id}`, invitedAs: null, params: {}, participantCode: null, ...over,
 })
 
 function results(): SurveyResults {
@@ -69,8 +69,9 @@ function results(): SurveyResults {
       { type: 'slider', componentId: 'nat', pageId: 'p5', pageTitle: 'After', question: 'How natural did it feel?', n: 1, noAnswer: 0, conditional: false,
         stats: { mean: 61.4, sd: null, median: 63, min: 63, max: 63 }, bins: [{ from: 0, to: 50, count: 0 }, { from: 50, to: 100, count: 1 }], min: 0, max: 100 },
     ],
+    paramNames: ['PROLIFIC_PID'],
     participants: [
-      row('7c41', { outcome: 'failed', sessionEnding: 'connection_lost', sessionSeconds: 250, stopReason: 'The connection dropped', stoppedAt: 'session_started' }),
+      row('7c41', { params: { PROLIFIC_PID: '5f1a9c' }, outcome: 'failed', sessionEnding: 'connection_lost', sessionSeconds: 250, stopReason: 'The connection dropped', stoppedAt: 'session_started' }),
       row('19ad', {}),
       row('0b5e', { outcome: 'screened_out', sessionEnding: null, sessionSeconds: null, lastStep: '2 · About you', stoppedAt: 'opened', sessionId: null }),
     ],
@@ -107,6 +108,8 @@ describe('SurveyResultsPage (#1188)', () => {
     expect(within(table).getByText('Connection lost at 4:10')).toBeTruthy()
     expect(within(table).getByText('“The connection dropped”')).toBeTruthy()
     expect(within(table).getByText('no session')).toBeTruthy()
+    expect(within(table).getByRole('columnheader', { name: 'PROLIFIC_PID' })).toBeTruthy()
+    expect(within(table).getByText('5f1a9c')).toBeTruthy()
   })
 
   it('asks again for another survey or period, from the URL', async () => {
@@ -146,7 +149,7 @@ function detail(over: Partial<SurveyParticipantDetail> = {}): SurveyParticipantD
   return {
     id: '7c41', label: 'p-7c41', surveyId: 'ps1', surveyVersion: 2, status: 'FINISHED', outcome: 'failed',
     sessionEnding: 'connection_lost', sessionSeconds: 250, stopReason: 'The connection dropped',
-    startedAt: at(0), finishedAt: at(600), deviceType: 'phone', invitedAs: null, sessionId: 's-7c41',
+    startedAt: at(0), finishedAt: at(600), deviceType: 'phone', invitedAs: null, params: { PROLIFIC_PID: '5f1a9c' }, participantCode: 'k7p2q9xa', sessionId: 's-7c41',
     journey: [
       { kind: 'opened', label: 'Opened', at: at(0), seconds: null },
       { kind: 'page', label: 'About you', at: at(10), seconds: 103 },
@@ -173,6 +176,7 @@ describe('SurveyParticipantPage (#1188)', () => {
     api.getSurveyParticipant.mockResolvedValue(detail())
     renderAt('/project/proj/results/7c41?survey=ps1')
     expect(await screen.findByText('Failed · connection lost')).toBeTruthy()
+    expect(screen.getByText(/PROLIFIC_PID 5f1a9c · code k7p2q9xa/)).toBeTruthy()
     const journey = screen.getByRole('region', { name: 'Journey' })
     expect(within(journey).getByText(/didn't come back within 2 min/)).toBeTruthy()
     expect(within(journey).getByText(/· 1:43/)).toBeTruthy()
