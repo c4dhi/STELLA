@@ -18,6 +18,7 @@ const { api } = vi.hoisted(() => {
       getSurveyParticipant: fn(),
       getSessionAnalytics: fn(),
       downloadSurveyExport: fn(),
+      deleteSurveyParticipant: fn(),
     },
   }
 })
@@ -220,5 +221,19 @@ describe('SurveyParticipantPage (#1188)', () => {
     expect(await screen.findByText('p-19ad')).toBeTruthy()
     expect(api.getSurveyParticipant).toHaveBeenLastCalledWith('proj', '19ad')
     expect(screen.getByText(/didn’t reach the conversation/)).toBeTruthy()
+  })
+
+  it('deletes the participant after asking, and goes back to the results (#1191)', async () => {
+    api.getSurveyParticipant.mockResolvedValue(detail())
+    api.deleteSurveyParticipant.mockResolvedValue({ deleted: true, sessionDeleted: true })
+    renderAt('/project/proj/results/7c41?survey=ps1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText(/their session with its transcript/)).toBeTruthy()
+    expect(api.deleteSurveyParticipant).not.toHaveBeenCalled()
+    const dialog = screen.getByText('Delete p-7c41?').closest('div')!.parentElement!
+    const buttons = within(dialog).getAllByRole('button', { name: 'Delete' })
+    fireEvent.click(buttons[buttons.length - 1])
+    await waitFor(() => expect(api.deleteSurveyParticipant).toHaveBeenCalledWith('proj', '7c41'))
+    expect(await screen.findByText('Where participants dropped out')).toBeTruthy()
   })
 })

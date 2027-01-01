@@ -4,7 +4,7 @@ import { DEFAULT_PANEL, MAX_PARAMS, PARAM_NAME, PROLIFIC_PARAMS, isRedirectUrl }
 import { useState } from 'react'
 import { ENDINGS, ENDING_LABELS, PAGE_KIND_LABELS, type ConditionTarget } from './builderUtils'
 import ConditionEditor from './ConditionEditor'
-import { Field, Toggle, faint, strong, useIsDark } from './fields'
+import { Field, Toggle, faint, muted, strong, useIsDark } from './fields'
 
 export function PageSettings({
   page,
@@ -207,6 +207,28 @@ export function SurveySettingsPanel({
           onChange={(agentSeesAnswers) => set({ agentSeesAnswers })}
           hint="Off by default."
         />
+        <Field
+          label="Delete each participant's record after"
+          hint="Their answers and journey, counted in days from when they finished or stopped. Empty keeps records until you delete them."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={3650}
+              step={1}
+              className="input-field w-28"
+              aria-label="Retention in days"
+              placeholder="Keep"
+              value={settings.retentionDays ?? ''}
+              onChange={(e) => {
+                const n = e.target.value === '' ? null : Math.round(Number(e.target.value))
+                set({ retentionDays: n === null || Number.isNaN(n) ? null : Math.min(3650, Math.max(1, n)) })
+              }}
+            />
+            <span className={`text-body-sm ${muted(isDark)}`}>days</span>
+          </div>
+        </Field>
         <div className={`text-caption font-medium uppercase tracking-wider mt-6 mb-2 ${faint(isDark)}`}>
           Texts the survey shows by itself
         </div>

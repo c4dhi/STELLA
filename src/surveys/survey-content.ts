@@ -16,6 +16,9 @@ import { isRedirectUrl, MAX_PARAMS, PANEL_OUTCOMES, PARAM_NAME, type PanelSettin
 
 export const SURVEY_SCHEMA_VERSION = 1;
 
+/** Longest retention a survey can set (#1191): ten years. */
+export const MAX_RETENTION_DAYS = 3650;
+
 /** Optional: no prompt. Reminder: asks once, then lets them go on. Required: must answer. */
 export type AnswerRule = 'optional' | 'reminder' | 'required';
 
@@ -244,6 +247,12 @@ export interface SurveySettings {
   };
   /** Panels such as Prolific (#1187): parameters kept, redirects, codes. Absent means none. */
   panel?: PanelSettings;
+  /**
+   * Days a participant's survey record is kept after they finish or stop
+   * (#1191), then deleted with their answers. Absent or null keeps it until
+   * somebody deletes it.
+   */
+  retentionDays?: number | null;
 }
 
 export interface SurveyContent {
@@ -492,6 +501,12 @@ function validateSettings(s: unknown, err: (p: string, m: string) => void) {
     if (!isStr(v) || v.trim() === '' || v.length > 500) err(`settings.texts.${k}`, 'must be short, non-empty text');
   }
   if (s.panel !== undefined) validatePanel(s.panel, err);
+  if (s.retentionDays !== undefined && s.retentionDays !== null) {
+    const d = s.retentionDays;
+    if (typeof d !== 'number' || !Number.isInteger(d) || d < 1 || d > MAX_RETENTION_DAYS) {
+      err('settings.retentionDays', `must be a whole number of days from 1 to ${MAX_RETENTION_DAYS}, or null to keep records`);
+    }
+  }
 }
 
 function validatePanel(p: unknown, err: (p: string, m: string) => void) {

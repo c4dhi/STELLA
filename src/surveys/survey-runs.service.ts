@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { PublicProjectsService } from '../public-projects/public-projects.service.js';
 import { SESSION_ENDING_KEY, SessionEnding, SurveyContent } from './survey-content.js';
 import { Answers } from './survey-logic.js';
+import { consentProblem } from './survey-privacy.js';
 import {
   ShownOrders,
   answersOnPath,
@@ -125,6 +126,10 @@ export class SurveyRunsService {
     attempt = 0,
   ): Promise<SurveyRun> {
     const content = await this.contentOf(surveyId, version);
+    // Nothing is stored before consent (#1191): a survey that would store an
+    // answer or start the conversation first is refused, not run.
+    const problem = consentProblem(content);
+    if (problem) throw new BadRequestException(`This survey can't be started yet. ${problem}`);
     const first = firstPageId(content);
     const via = invitationId ? 'invitation' : 'public_link';
     const urlParams = keptParams(panelOf(content.settings), query);
@@ -282,11 +287,18 @@ export class SurveyRunsService {
     Object.assign(merged, check.accepted);
 
     const consents = page.components.filter((c) => c.type === 'consent');
+    const allConsentIds = new Set(content.pages.flatMap((p) => p.components.filter((c) => c.type === 'consent').map((c) => c.id)));
     if (check.declinedConsent) {
+      // Declining withdraws everything (#1191): only the consent values are
+      // kept, not this page's other answers, nor answers given earlier (after
+      // a Back, or before a second, later consent).
+      const declined: Answers = {};
+      for (const [k, v] of Object.entries(merged)) if (allConsentIds.has(k)) declined[k] = v;
+      for (const c of consents) declined[c.id] = merged[c.id] === true;
       await this.prisma.surveyRun.update({
         where: { id: run.id },
         data: {
-          answers: asJson(merged),
+          answers: asJson(declined),
           status: 'FINISHED',
           outcome: 'declined_consent',
           finishedAt: new Date(),
