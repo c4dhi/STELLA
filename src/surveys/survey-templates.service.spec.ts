@@ -123,4 +123,20 @@ describe('SurveyTemplatesService.importLss (#1192)', () => {
     await expect(svc.importLss('lea', 'x'.repeat(10 * 1024 * 1024 + 1))).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/10 MB/) });
     expect(prisma.surveyTemplate.create).not.toHaveBeenCalled();
   });
+
+  const afterCall = async () => (await import('fs')).readFileSync('src/surveys/fixtures/limesurvey6-after-call.lss', 'utf8');
+
+  it('imports a question text with an out-of-range character reference instead of failing with a 500 (sable, PR 1225)', async () => {
+    const { svc } = setup();
+    const file = (await afterCall()).replace('<![CDATA[Where do you live?]]>', '<![CDATA[Where do you live? &#99999999;]]>');
+    const out = await svc.importLss('lea', file);
+    expect(out.report.imported).toBe(7);
+  });
+
+  it('creates nothing and names the question when a text goes past STELLA\'s limits', async () => {
+    const { svc, prisma } = setup();
+    const file = (await afterCall()).replace('<![CDATA[Where do you live?]]>', `<![CDATA[${'x'.repeat(50_001)}]]>`);
+    await expect(svc.importLss('lea', file)).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/question country \(pages\[\d+\]\.components\[\d+\]\.question/) });
+    expect(prisma.surveyTemplate.create).not.toHaveBeenCalled();
+  });
 });

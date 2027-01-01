@@ -8,18 +8,27 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { emptySurveyContent, validateSurveyContent } from './survey-content.js';
+import { emptySurveyContent, SurveyContent, validateSurveyContent } from './survey-content.js';
 import { canDo, templateRole, TemplateAction, TemplateRole } from './survey-access.js';
 import { importLss, LssImport } from './lss-import.js';
 import { LssFormatError, readLss } from './lss-reader.js';
-
-/** A LimeSurvey export is text; even large questionnaires stay well under this. */
-export const MAX_LSS_BYTES = 10 * 1024 * 1024;
 import {
   CreateSurveyTemplateDto,
   ShareSurveyTemplateDto,
   UpdateSurveyTemplateDto,
 } from './dto/survey.dto.js';
+
+/** A LimeSurvey export is text; even large questionnaires stay well under this. */
+export const MAX_LSS_BYTES = 10 * 1024 * 1024;
+
+/** A validator problem ("pages[2].components[1].question: must be text") named by the LimeSurvey question it came from. */
+function describeProblem(content: SurveyContent, problem: string): string {
+  const m = /^pages\[(\d+)\](?:\.components\[(\d+)\])?/.exec(problem);
+  const page = m ? content.pages[Number(m[1])] : undefined;
+  const comp = m?.[2] !== undefined && page && 'components' in page ? page.components?.[Number(m[2])] : undefined;
+  const where = comp ? `question ${comp.id}` : page ? `page "${page.title}"` : '';
+  return where ? `${where} (${problem})` : problem;
+}
 
 const withShares = {
   shares: { include: { user: { select: { id: true, name: true, email: true } } } },
@@ -96,6 +105,12 @@ export class SurveyTemplatesService {
     } catch (e) {
       if (e instanceof LssFormatError) throw new BadRequestException(`This is not a LimeSurvey survey file (.lss): ${e.message}`);
       throw e;
+    }
+    const problems = validateSurveyContent(imported.content);
+    if (problems.length) {
+      throw new BadRequestException(
+        `The survey was read but goes past STELLA's limits, so nothing was created. Shorten these in LimeSurvey and export again: ${problems.slice(0, 5).map((p) => describeProblem(imported.content, p)).join('; ')}`,
+      );
     }
     const template = await this.create(userId, {
       name: imported.title.slice(0, 255),

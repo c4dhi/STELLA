@@ -16,7 +16,7 @@ import {
   SurveyContent,
   SurveyPage,
 } from './survey-content.js';
-import { LssDocument, LssRow } from './lss-reader.js';
+import { decodeEntities, LssDocument, LssRow } from './lss-reader.js';
 
 export interface LssSkipped {
   /** The LimeSurvey question code, or the group name for a whole group. */
@@ -104,10 +104,8 @@ export function htmlToText(html: string | undefined): string {
     .replace(/<\/\s*(p|div|h[1-6]|tr|ul|ol)\s*>/gi, '\n')
     .replace(/<[^>]*>/g, '')
     .replace(/&nbsp;/g, ' ')
-    .replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (m, e: string) => {
-      if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
-      return ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as Record<string, string>)[e] ?? m;
-    })
+    // The reader's decoder: an out-of-range reference stays as written.
+    .replace(/&[^;\s&]{1,12};/g, (m) => decodeEntities(m))
     .replace(/[ \t]+/g, ' ')
     .replace(/ *\n */g, '\n')
     .replace(/\n{3,}/g, '\n\n')

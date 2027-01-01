@@ -46,12 +46,15 @@ export function decodeEntities(s: string): string {
 }
 
 const MAX_DEPTH = 8;
+/** Far above any real export (a large one has a few thousand), and bounds memory per upload. */
+const MAX_ELEMENTS = 200_000;
 
 /** Elements with their text; attributes are ignored (an .lss has none that matter). */
 function parse(xml: string): El {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new LssFormatError('The file declares a DOCTYPE or entities, which a LimeSurvey export never does');
   const root: El = { name: '#root', children: [], text: '' };
   const stack: El[] = [root];
+  let elements = 0;
   let i = 0;
   while (i < xml.length) {
     const lt = xml.indexOf('<', i);
@@ -87,6 +90,7 @@ function parse(xml: string): El {
         const selfClosing = tag.endsWith('/');
         const name = (selfClosing ? tag.slice(0, -1) : tag).trim().split(/\s/)[0];
         if (!/^[A-Za-z_][\w.-]*$/.test(name)) throw new LssFormatError(`Bad tag <${tag}>`);
+        if (++elements > MAX_ELEMENTS) throw new LssFormatError('The file has more elements than a LimeSurvey export');
         const el: El = { name, children: [], text: '' };
         top.children.push(el);
         if (!selfClosing) {

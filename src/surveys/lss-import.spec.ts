@@ -118,4 +118,12 @@ describe('readLss (#1192)', () => {
   it('turns LimeSurvey HTML into plain text', () => {
     expect(htmlToText('<p>One<br>two</p><ul><li>a</li><li>b</li></ul><script>alert(1)</script>&nbsp;x')).toBe('One\ntwo\n\n- a\n- b\nx');
   });
+
+  it('keeps an out-of-range character reference as written instead of throwing (sable, PR 1225)', () => {
+    expect(htmlToText('a &#99999999; b &#x110000; c &#233;&#xE9;&amp;&unknown;')).toBe('a &#99999999; b &#x110000; c éé&&unknown;');
+  });
+
+  it('refuses a file with more elements than any LimeSurvey export', () => {
+    expect(() => readLss(minimal(`<groups><rows>${'<x/>'.repeat(200_001)}</rows></groups>`))).toThrow(/more elements/);
+  });
 });
