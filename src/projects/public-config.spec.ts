@@ -247,4 +247,60 @@ describe('public project setup', () => {
       expect(prisma.project.update).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe('surveyTemplateId', () => {
+    const TEMPLATE = 'b2c1d0e9-5f6a-4b7c-8d9e-0f1a2b3c4d5e';
+    const setup = () => {
+      const prisma: any = {
+        project: {
+          findUnique: jest.fn(async () => ({ id: 'proj', isPublic: true })),
+          update: jest.fn(async ({ data }: any) => ({ id: 'proj', ...data })),
+        },
+        projectMembership: { findFirst: jest.fn(async () => ({ userId: 'owner-1' })) },
+      };
+      const agents: any = { checkDeployable: jest.fn(async () => undefined) };
+      const projectSurveys: any = { useTemplate: jest.fn(async () => undefined) };
+      const service = new ProjectsService(prisma, agents, undefined as any, projectSurveys);
+      return { prisma, service, projectSurveys };
+    };
+
+    it('puts the template on the project when the project is public', async () => {
+      const { service, projectSurveys } = setup();
+      await service.updatePublicConfig(
+        'proj',
+        { isPublic: true, surveyTemplateId: TEMPLATE } as UpdatePublicConfigDto,
+        'owner-1',
+      );
+      expect(projectSurveys.useTemplate).toHaveBeenCalledWith('proj', 'owner-1', TEMPLATE);
+    });
+
+    it('never touches surveys when surveyTemplateId is absent', async () => {
+      const { service, projectSurveys } = setup();
+      await service.updatePublicConfig('proj', { isPublic: true } as UpdatePublicConfigDto, 'owner-1');
+      expect(projectSurveys.useTemplate).not.toHaveBeenCalled();
+    });
+
+    it('never touches surveys when the project is being made private', async () => {
+      const { service, projectSurveys } = setup();
+      await service.updatePublicConfig(
+        'proj',
+        { isPublic: false, surveyTemplateId: TEMPLATE } as UpdatePublicConfigDto,
+        'owner-1',
+      );
+      expect(projectSurveys.useTemplate).not.toHaveBeenCalled();
+    });
+
+    it('leaves the public config untouched when the template is refused', async () => {
+      const { prisma, service, projectSurveys } = setup();
+      projectSurveys.useTemplate.mockRejectedValueOnce(new ForbiddenException('not yours to use'));
+      await expect(
+        service.updatePublicConfig(
+          'proj',
+          { isPublic: true, surveyTemplateId: TEMPLATE, enabled: true } as UpdatePublicConfigDto,
+          'owner-1',
+        ),
+      ).rejects.toThrow('not yours to use');
+      expect(prisma.project.update).not.toHaveBeenCalled();
+    });
+  });
 });

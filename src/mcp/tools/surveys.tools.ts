@@ -392,19 +392,50 @@ export class SurveysTools implements McpToolProvider {
         name: 'survey_images_upload',
         title: 'Upload a survey image',
         description:
-          'Upload a PNG, JPEG, GIF or WebP image (at most 5 MB) for an image component. Put the returned id ' +
-          'in the component\'s imageId. Participants see it without logging in.',
+          'Upload a PNG, JPEG, GIF or WebP image (at most 5 MB) for an image component, either as data or from ' +
+          "a URL. Put the returned id in the component's imageId. Participants see it without logging in.",
         scope: 'mcp:write',
         input: {
-          dataBase64: z.string().min(1).describe('The image file, base64-encoded.'),
+          dataBase64: z
+            .string()
+            .min(1)
+            .optional()
+            .describe(
+              'The image file, base64-encoded. Exactly one of dataBase64 or url.',
+            ),
+          url: z
+            .string()
+            .url()
+            .optional()
+            .describe(
+              'A public http(s) URL to fetch the image from. Exactly one of dataBase64 or url.',
+            ),
         },
         annotations: CREATES,
-        handler: async ({ dataBase64 }, ctx) => {
+        handler: async ({ dataBase64, url }, ctx) => {
+          if (!dataBase64 === !url) {
+            throw new BadRequestException(
+              'Give exactly one of dataBase64 or url',
+            );
+          }
+          if (url) {
+            return {
+              ...(await this.images.uploadFromUrl(ctx.auth.user.userId, url)),
+            };
+          }
           // base64 is 4/3 of the bytes: refuse before decoding something huge.
-          if (dataBase64.length > Math.ceil((MAX_SURVEY_IMAGE_BYTES * 4) / 3) + 4) {
+          if (
+            dataBase64!.length >
+            Math.ceil((MAX_SURVEY_IMAGE_BYTES * 4) / 3) + 4
+          ) {
             throw new BadRequestException('Images can be at most 5 MB');
           }
-          return { ...(await this.images.upload(ctx.auth.user.userId, Buffer.from(dataBase64, 'base64'))) };
+          return {
+            ...(await this.images.upload(
+              ctx.auth.user.userId,
+              Buffer.from(dataBase64!, 'base64'),
+            )),
+          };
         },
       }),
     ];
