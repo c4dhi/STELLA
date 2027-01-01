@@ -4,6 +4,7 @@ import { ResourceAccessService } from '../../auth/resource-access.service.js';
 import { SurveyTemplatesService } from '../../surveys/survey-templates.service.js';
 import { ProjectSurveysService } from '../../surveys/project-surveys.service.js';
 import { SurveyImagesService } from '../../surveys/survey-images.service.js';
+import { SurveyExportService } from '../../surveys/survey-export.service.js';
 import { MAX_SURVEY_IMAGE_BYTES } from '../../surveys/survey-image.util.js';
 import {
   CreateSurveyTemplateDto,
@@ -66,6 +67,7 @@ export class SurveysTools implements McpToolProvider {
     private readonly templates: SurveyTemplatesService,
     private readonly projectSurveys: ProjectSurveysService,
     private readonly images: SurveyImagesService,
+    private readonly exports: SurveyExportService,
     private readonly access: ResourceAccessService,
   ) {}
 
@@ -285,6 +287,40 @@ export class SurveysTools implements McpToolProvider {
         handler: async ({ projectId }, ctx) => {
           this.access.assertProjectMember(ctx.auth.user, projectId);
           return { ...(await this.projectSurveys.remove(projectId)) };
+        },
+      }),
+      defineTool({
+        name: 'project_survey_export_get',
+        title: "Export a project's survey answers",
+        description:
+          'One CSV row per participant: a pseudonymous id, where the run is and how it ended, the reason for ' +
+          'stopping, session metrics, a transcript link, the panel id(s) kept from the link and the participant ' +
+          'code if the survey shows one, then every question. A cell holds the label a participant would ' +
+          'recognize, not its internal id; project_survey_export_codebook_get lists what each column means. ' +
+          'Multiple choice is the chosen labels joined with "; "; an unanswered or unreached question is blank. ' +
+          'The file holds personal data when a panel id or participant code is kept.',
+        scope: 'mcp:read',
+        input: { projectId },
+        annotations: READ_ONLY,
+        handler: async ({ projectId }, ctx) => {
+          this.access.assertProjectMember(ctx.auth.user, projectId);
+          const { csv, rowCount } = await this.exports.build(projectId);
+          return { csv, rowCount };
+        },
+      }),
+      defineTool({
+        name: 'project_survey_export_codebook_get',
+        title: "A project's survey export, explained",
+        description:
+          'Every column project_survey_export_get can produce, in the same order, with what it means. For a ' +
+          'question column, values gives the id=label mapping behind each label the export would show.',
+        scope: 'mcp:read',
+        input: { projectId },
+        annotations: READ_ONLY,
+        handler: async ({ projectId }, ctx) => {
+          this.access.assertProjectMember(ctx.auth.user, projectId);
+          const { codebookCsv } = await this.exports.codebook(projectId);
+          return { codebookCsv };
         },
       }),
       defineTool({

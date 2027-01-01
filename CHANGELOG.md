@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`SHARED_HOST=true`** for a machine that also runs other software: a deploy then removes only STELLA's images and leaves Docker's and NVIDIA's settings alone
 - **Built-in agents can use your own language model.** Under Keys, set "Language model" to "Custom server" and give an address and a model instead of an OpenAI key. Any server with an OpenAI-compatible API works, such as LiteLLM, vLLM or Ollama. The setup wizard offers the same choice (`LLM_PROVIDER`) for the plan generator, so STELLA can run without an OpenAI key
 - **Agent manifests: `when`, a conditional `required` and `format: url`** for `env.optional`, so an agent can ask for a key only when a setting needs it
-- **Survey export.** `GET /projects/:projectId/survey/export` is one CSV with one row per participant, and `GET /projects/:projectId/survey/export/codebook` lists what each column means ([#1221](https://github.com/c4dhi/STELLA/pull/1221))
+- **Survey export.** `GET /projects/:projectId/survey/export` is one CSV with one row per participant, and `GET /projects/:projectId/survey/export/codebook` lists what each column means. Also over MCP, as `project_survey_export_get` and `project_survey_export_codebook_get` ([#1221](https://github.com/c4dhi/STELLA/pull/1221))
 
 ## [2.3.1] - 2026-12-16
 

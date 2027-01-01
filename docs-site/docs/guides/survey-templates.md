@@ -159,8 +159,8 @@ The template carries these settings as defaults, and a project's copy can change
 - The file holds personal data when a panel id or participant code is kept: anyone a project member shares it with can see those.
 - A text cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet never reads it as a formula; a plain CSV reader just sees it as the cell's first character. A plain number such as `-5` is never prefixed.
 
-There's no button for this yet, and no MCP tool: the results page (#1188) is expected to add the button, and the survey MCP tools (#1190) a tool, in their own PRs.
+There's no button for this yet: the results page (#1188) is expected to add one, in its own PR. The export is already available over MCP, below.
 
 ## Over MCP
 
-Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*` and `survey_images_upload`. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).
+Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, `project_survey_export_get` and `project_survey_export_codebook_get`. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).

@@ -294,6 +294,22 @@ Remove the survey from the project. Its template is untouched.
 
 **Returns:** `{ message }`.
 
+### `project_survey_export_get` · `mcp:read`
+
+One CSV row per participant: a pseudonymous id, where the run is and how it ended, the reason for stopping, session metrics, a transcript link, the panel id(s) kept from the link and the participant code if the survey shows one, then every question. A cell holds the label a participant would recognize, not its internal id; `project_survey_export_codebook_get` lists what each column means. Multiple choice is the chosen labels joined with `; `; an unanswered or unreached question is blank. A text cell that would otherwise read as a spreadsheet formula (starting with `=`, `+`, `-` or `@`) gets a leading `'`; a plain number is never prefixed. The file holds personal data when a panel id or participant code is kept.
+
+**Inputs:** `projectId`.
+
+**Returns:** `{ csv, rowCount }`.
+
+### `project_survey_export_codebook_get` · `mcp:read`
+
+Every column `project_survey_export_get` can produce, in the same order, with what it means. For a question column, `values` gives the `id=label` mapping behind each label the export would show.
+
+**Inputs:** `projectId`.
+
+**Returns:** `{ codebookCsv }`.
+
 ### `survey_images_upload` · `mcp:write`
 
 Upload an image for an image component. Participants see it without logging in.
