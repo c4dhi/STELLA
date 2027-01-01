@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { PublicProjectsService } from '../public-projects/public-projects.service.js';
 import { SESSION_ENDING_KEY, SessionEnding, SurveyContent } from './survey-content.js';
 import { Answers } from './survey-logic.js';
+import { consentProblem } from './survey-privacy.js';
 import {
   ShownOrders,
   answersOnPath,
@@ -125,6 +126,10 @@ export class SurveyRunsService {
     attempt = 0,
   ): Promise<SurveyRun> {
     const content = await this.contentOf(surveyId, version);
+    // Nothing is stored before consent (#1191): a survey that would store an
+    // answer or start the conversation first is refused, not run.
+    const problem = consentProblem(content);
+    if (problem) throw new BadRequestException(`This survey can't be started yet. ${problem}`);
     const first = firstPageId(content);
     const via = invitationId ? 'invitation' : 'public_link';
     const urlParams = keptParams(panelOf(content.settings), query);
@@ -283,10 +288,14 @@ export class SurveyRunsService {
 
     const consents = page.components.filter((c) => c.type === 'consent');
     if (check.declinedConsent) {
+      // Only the declined consent is kept: nothing else on this page (#1191).
+      const declined: Answers = { ...answers };
+      for (const k of pageAnswerKeys(page)) delete declined[k];
+      for (const c of consents) declined[c.id] = merged[c.id] === true;
       await this.prisma.surveyRun.update({
         where: { id: run.id },
         data: {
-          answers: asJson(merged),
+          answers: asJson(declined),
           status: 'FINISHED',
           outcome: 'declined_consent',
           finishedAt: new Date(),

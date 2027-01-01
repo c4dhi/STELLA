@@ -1265,9 +1265,11 @@ model SurveyRun {
   // The ProjectSurveyVersion this participant sees, fixed when they start.
   surveyVersion   Int
   invitationId    String?         @unique
-  invitation      Invitation?     @relation(fields: [invitationId], references: [id], onDelete: SetNull)
+  // Deleting the invitation or the session deletes this record with its
+  // answers (#1191): a participant's data goes together.
+  invitation      Invitation?     @relation(fields: [invitationId], references: [id], onDelete: Cascade)
   sessionId       String?
-  session         Session?        @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  session         Session?        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   status          SurveyRunStatus @default(IN_PROGRESS)
   // Set when the run finishes (#1186): completed | screened_out | failed |
   // dropped_out | declined_consent. A run without it is still going, or was abandoned.
