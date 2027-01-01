@@ -160,6 +160,17 @@ On the project page, **Survey › Results** opens what participants did. Pick th
 
 One participant's page shows their journey with times, their answers by page as they saw them (pages they weren't shown say so), and their conversation beside it, with its length, turns, average response time, plan progress and agent errors. **Previous** and **Next** walk the list.
 
+## Export
+
+**Export** on the results page downloads one CSV with one row per participant: a pseudonymous id, where the run is and how it ended, the reason for stopping, session metrics and a link to the transcript, the panel id(s) kept from the link (see [Panels such as Prolific](#panels-such-as-prolific)) and the participant code if the survey shows one, then every question. `GET /projects/:projectId/survey/export` is the same CSV, and `GET /projects/:projectId/survey/export/codebook` is a second CSV that lists every column the export can produce, with what it means. The export always covers the whole project, every survey and every period; it ignores the results page's survey and date filters.
+
+- A cell holds the **label** a participant would recognize (an option's text, a matrix point's label), not its internal id; the codebook's `values` column gives the `id=label` mapping behind each one. Each participant is labelled with the wording of the survey version they actually answered, even if a later edit renamed an option.
+- A multiple-choice answer is the chosen labels joined with `; `.
+- A participant who never reached a question, left it unanswered, or never touched a slider has a blank cell there.
+- If a study's survey changed between participants, the export's columns are the union across every version used; a participant who didn't see a given question has a blank cell there too.
+- The file holds personal data when a panel id or participant code is kept: anyone a project member shares it with can see those.
+- A text cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet never reads it as a formula; a plain CSV reader just sees it as the cell's first character. A plain number such as `-5` is never prefixed.
+
 ## Consent, storage and deletion
 
 **Consent comes first.** A survey asks for consent before it stores any answer or starts the conversation: a consent component on a page every participant sees, with no condition of its own, on or before the first page with a question or the session page. A survey that breaks this can be built and edited, but participants can't start it, and the project's Survey panel says why. If a participant declines a consent, the survey ends and only their consent answers are kept. That includes a later consent, such as one for recording on a second page, and a decline after going Back: every other answer they gave is removed.
@@ -209,4 +220,4 @@ The file is read as a LimeSurvey export only. A file with a DOCTYPE or entity de
 
 ## Over MCP
 
-Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, `survey_results_get` and `survey_participant_get` for the results, `survey_participant_delete` to delete one participant, and `survey_templates_import_lss` for a LimeSurvey file. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).
+Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, `survey_results_get` and `survey_participant_get` for the results, `project_survey_export_get` and `project_survey_export_codebook_get` for the export, `survey_participant_delete` to delete one participant, and `survey_templates_import_lss` for a LimeSurvey file. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).

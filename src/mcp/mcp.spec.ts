@@ -984,6 +984,10 @@ function setup() {
   const surveyImages = {
     upload: jest.fn(async (_u: string, buf: Buffer) => ({ id: 'img1', sizeBytes: buf.length, path: '/survey-images/img1' })),
   };
+  const surveyExports = {
+    build: jest.fn(async () => ({ csv: 'a,b\r\n1,2\r\n', rowCount: 1 })),
+    codebook: jest.fn(async () => ({ codebookCsv: 'column,values\r\na,\r\n' })),
+  };
   const providers = [
     new CatalogTools(agentImages as any, tts as any),
     new PersonasTools(personas as any),
@@ -1017,7 +1021,15 @@ function setup() {
     new SecretRequestsTools(secretRequests as any, urls as any),
     new AgentUploadsTools(agentUploadService as any),
     new UserMessagesTools(userMessages as any),
-    new SurveysTools(surveyTemplates as any, projectSurveys as any, surveyImages as any, access, surveyResults as any, surveyData as any),
+    new SurveysTools(
+      surveyTemplates as any,
+      projectSurveys as any,
+      surveyImages as any,
+      surveyExports as any,
+      access,
+      surveyResults as any,
+      surveyData as any,
+    ),
     new AdminTools(admin as any, capacity as any),
   ];
   const factory = new McpServerFactory(providers, audit as any);
@@ -1049,6 +1061,7 @@ function setup() {
     surveyTemplates,
     projectSurveys,
     surveyImages,
+    surveyExports,
     surveyResults,
     surveyData,
     audit,
@@ -4728,5 +4741,18 @@ describe('MCP survey tools (#1184)', () => {
     const big: any = await factory.run(tool('survey_images_upload'), { dataBase64: 'A'.repeat(7_100_000) }, READ_WRITE);
     expect(parse(big).error.status).toBe(400);
     expect(surveyImages.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it("exports a project's survey answers and codebook, refusing non-members", async () => {
+    const { factory, tool, surveyExports } = setup();
+    const csv: any = await factory.run(tool('project_survey_export_get'), { projectId: 'p1' }, READ);
+    expect(csv.structuredContent).toEqual({ csv: 'a,b\r\n1,2\r\n', rowCount: 1 });
+    expect(surveyExports.build).toHaveBeenCalledWith('p1');
+    const codebook: any = await factory.run(tool('project_survey_export_codebook_get'), { projectId: 'p1' }, READ);
+    expect(codebook.structuredContent).toEqual({ codebookCsv: 'column,values\r\na,\r\n' });
+    expect(surveyExports.codebook).toHaveBeenCalledWith('p1');
+    const refused: any = await factory.run(tool('project_survey_export_get'), { projectId: 'other' }, READ);
+    expect(parse(refused).error.status).toBe(404);
+    expect(surveyExports.build).toHaveBeenCalledTimes(1);
   });
 });

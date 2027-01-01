@@ -46,6 +46,21 @@ export default function SurveyResultsPage() {
   const [outcome, setOutcome] = useState('any')
   const [lastStep, setLastStep] = useState('any')
   const [stoppedAt, setStoppedAt] = useState<string | null>(null)
+  const [isExporting, setIsExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+
+  const handleExport = async () => {
+    if (isExporting) return
+    try {
+      setIsExporting(true)
+      setExportError(null)
+      await apiClient.downloadSurveyExport(projectId)
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Could not download the export')
+    } finally {
+      setIsExporting(false)
+    }
+  }
 
   useEffect(() => {
     apiClient.getProject(projectId).then((p) => setProjectName(p.name), () => {})
@@ -185,8 +200,20 @@ export default function SurveyResultsPage() {
           <p className={`text-body-sm ${muted}`}>
             {o.opened ? `${o.opened} participants${from || to ? ' in this period' : ''}.` : 'Nobody has opened this survey yet.'}
           </p>
-          {controls}
+          <div className="flex flex-wrap items-center gap-2">
+            {controls}
+            <button
+              type="button"
+              className="btn-secondary text-body-sm"
+              onClick={handleExport}
+              disabled={isExporting}
+              title="Download every participant's answers, across every survey, as one CSV"
+            >
+              {isExporting ? 'Exporting…' : 'Export CSV'}
+            </button>
+          </div>
         </div>
+        {exportError && <p className="text-caption text-red-500 -mt-4 mb-4">{exportError}</p>}
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
           {[

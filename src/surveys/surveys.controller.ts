@@ -23,6 +23,7 @@ import { ProjectAccessGuard } from '../auth/guards/project-access.guard.js';
 import { MAX_LSS_BYTES, SurveyTemplatesService } from './survey-templates.service.js';
 import { ProjectSurveysService } from './project-surveys.service.js';
 import { SurveyImagesService } from './survey-images.service.js';
+import { SurveyExportService } from './survey-export.service.js';
 import { SurveyResultsService } from './survey-results.service.js';
 import { MAX_SURVEY_IMAGE_BYTES } from './survey-image.util.js';
 import {
@@ -107,11 +108,37 @@ export class SurveyTemplatesController {
 @UseGuards(ProjectAccessGuard)
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
 export class ProjectSurveyController {
-  constructor(private readonly surveys: ProjectSurveysService) {}
+  constructor(
+    private readonly surveys: ProjectSurveysService,
+    private readonly exports: SurveyExportService,
+  ) {}
 
   @Get()
   get(@Param('projectId') projectId: string) {
     return this.surveys.get(projectId);
+  }
+
+  /** One CSV, one row per participant (#1189). */
+  @Get('export')
+  async exportCsv(@Param('projectId') projectId: string, @Res() res: Response) {
+    const { csv } = await this.exports.build(projectId);
+    const filename = `survey-export-${projectId}-${new Date().toISOString().split('T')[0]}.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(csv);
+  }
+
+  /** What each column in the export means (#1189). */
+  @Get('export/codebook')
+  async exportCodebook(
+    @Param('projectId') projectId: string,
+    @Res() res: Response,
+  ) {
+    const { codebookCsv } = await this.exports.codebook(projectId);
+    const filename = `survey-export-${projectId}-codebook-${new Date().toISOString().split('T')[0]}.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(codebookCsv);
   }
 
   @Post()

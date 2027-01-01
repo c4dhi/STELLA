@@ -318,6 +318,22 @@ One participant's record.
 
 **Returns:** `journey` (each step with its time, how long they spent on a page, and how a session ended), `answers` (by page, labelled as in the survey version they saw; `notShown` says a page was off their path or not reached yet) and `session` (`transcript`, `turns`, `agentErrors`), or `session: null` without a conversation.
 
+### `project_survey_export_get` · `mcp:read`
+
+One CSV row per participant: a pseudonymous id, where the run is and how it ended, the reason for stopping, session metrics, a transcript link, the panel id(s) kept from the link and the participant code if the survey shows one, then every question. A cell holds the label a participant would recognize, not its internal id; `project_survey_export_codebook_get` lists what each column means. Multiple choice is the chosen labels joined with `; `; an unanswered or unreached question is blank. A text cell that would otherwise read as a spreadsheet formula (starting with `=`, `+`, `-` or `@`) gets a leading `'`; a plain number is never prefixed. The file holds personal data when a panel id or participant code is kept.
+
+**Inputs:** `projectId`.
+
+**Returns:** `{ csv, rowCount }`.
+
+### `project_survey_export_codebook_get` · `mcp:read`
+
+Every column `project_survey_export_get` can produce, in the same order, with what it means. For a question column, `values` gives the `id=label` mapping behind each label the export would show.
+
+**Inputs:** `projectId`.
+
+**Returns:** `{ codebookCsv }`.
+
 ### `survey_participant_delete` · `mcp:delete`
 
 Delete one participant in a project's survey, as **Delete** on their page does: their answers and journey, and their session with its transcript and invitation. If other participants share that session, it is kept and only this participant's survey record goes. Can't be undone.

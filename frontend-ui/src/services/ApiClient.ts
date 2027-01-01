@@ -952,6 +952,57 @@ class SessionManagementClient {
   }
 
   /**
+   * Download the project's survey export (#292): one CSV row per participant,
+   * across every survey version. Same auth-header + blob-download approach as
+   * downloadTranscript, since the browser can't send an Authorization header
+   * for a plain link click.
+   */
+  async downloadSurveyExport(projectId: string): Promise<void> {
+    const token = localStorage.getItem('stella_auth_token') || localStorage.getItem('grace_auth_token')
+    const headers: Record<string, string> = {}
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`
+    }
+
+    const response = await fetch(`${this.getBaseUrl()}/projects/${projectId}/survey/export`, {
+      method: 'GET',
+      headers,
+    })
+
+    if (!response.ok) {
+      let errorData: any
+      try {
+        errorData = await response.json()
+      } catch {
+        errorData = {
+          statusCode: response.status,
+          message: response.statusText,
+        }
+      }
+      throw errorData
+    }
+
+    const contentDisposition = response.headers.get('Content-Disposition')
+    let filename = `survey-export-${projectId}.csv`
+    if (contentDisposition) {
+      const match = contentDisposition.match(/filename="(.+)"/)
+      if (match) {
+        filename = match[1]
+      }
+    }
+
+    const blob = await response.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }
+
+  /**
    * Restore a full-system backup bundle (#378), OVERWRITING all existing data.
    *
    * SystemAdmin-only. `confirmOverwrite` is always sent true — the caller must
