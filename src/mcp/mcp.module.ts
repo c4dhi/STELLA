@@ -19,6 +19,7 @@ import { ProjectsModule } from '../projects/projects.module.js';
 import { SecretRequestsModule } from '../secret-requests/secret-requests.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
 import { SurveysModule } from '../surveys/surveys.module.js';
+import { SurveyRunsModule } from '../surveys/survey-runs.module.js';
 import { StateMachineModule } from '../state-machine/state-machine.module.js';
 import { UserMessagesModule } from '../user-messages/user-messages.module.js';
 import { McpEnabledGuard } from './guards/mcp-enabled.guard.js';
@@ -81,6 +82,7 @@ import { TtsModule } from '../tts/tts.module.js';
     ProjectInvitationsModule,
     SessionsModule,
     SurveysModule,
+    SurveyRunsModule,
     StateMachineModule,
     InvitationsModule,
     AgentsModule,

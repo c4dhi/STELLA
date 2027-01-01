@@ -168,7 +168,7 @@ Answers `500` if the platform has no `OPENAI_PLAN_GENERATOR_API_KEY` configured 
 
 ## Study surveys
 
-Survey templates, sharing them with other users, a project's own copy, and images. See [Survey templates](../guides/survey-templates.md). Template writes check the content like the builder does. A survey document is `{ schemaVersion: 1, settings, pages }`; read one with `survey_templates_get` before writing one.
+Survey templates, sharing them with other users, a project's own copy, and images. See [Survey templates](../guides/survey-templates.md). Template writes check the content like the builder does. A survey document is `{ schemaVersion: 1, settings, pages }`; read one with `survey_templates_get` before writing one. `settings.retentionDays` (1 to 3650, or null) is the survey's retention, see [Consent, storage and deletion](../guides/survey-templates.md#consent-storage-and-deletion).
 
 ### `survey_templates_list` · `mcp:read`
 
@@ -310,6 +310,14 @@ One participant's record.
 
 **Returns:** `journey` (each step with its time, how long they spent on a page, and how a session ended), `answers` (by page, labelled as in the survey version they saw; `notShown` says a page was off their path or not reached yet) and `session` (`transcript`, `turns`, `agentErrors`), or `session: null` without a conversation.
 
+
+### `survey_participant_delete` · `mcp:delete`
+
+Delete one participant in a project's survey, as **Delete** on their page does: their answers and journey, and their session with its transcript and invitation. If other participants share that session, it is kept and only this participant's survey record goes. Can't be undone.
+
+**Inputs:** `projectId`, `participantId` (from `survey_results_get`'s `participants`).
+
+**Returns:** `{ deleted: true, sessionDeleted }`, plus `sessionKept` saying why when the session was kept.
 ### `survey_images_upload` · `mcp:write`
 
 Upload an image for an image component. Participants see it without logging in.
