@@ -2386,3 +2386,146 @@ export interface LssImportResult {
   template: SurveyTemplate
   report: LssImportReport
 }
+
+// ─── Survey results (#1188) ────────────────────────────────────────────────
+
+export interface SurveyResultsSurvey {
+  id: string
+  scope: 'PROJECT' | 'INVITATION'
+  label: string
+  runs: number
+}
+
+export interface SurveyStats {
+  mean: number
+  sd: number | null
+  median: number
+  min: number
+  max: number
+}
+
+interface SurveyQuestionSummaryBase {
+  componentId: string
+  pageId: string
+  pageTitle: string
+  question: string
+  n: number
+  noAnswer: number
+  conditional: boolean
+}
+
+export type SurveyQuestionSummary =
+  | (SurveyQuestionSummaryBase & {
+      type: 'single_choice' | 'multiple_choice'
+      options: { id: string; label: string; count: number }[]
+    })
+  | (SurveyQuestionSummaryBase & {
+      type: 'matrix'
+      points: number
+      pointLabels: string[]
+      rows: { id: string; label: string; n: number; counts: number[]; mean: number | null }[]
+    })
+  | (SurveyQuestionSummaryBase & {
+      type: 'number' | 'slider'
+      stats: SurveyStats | null
+      bins: { from: number; to: number; count: number }[]
+      min: number | null
+      max: number | null
+    })
+  | (SurveyQuestionSummaryBase & { type: 'free_text'; texts: string[] })
+
+export type SurveyEndingKey = 'completed' | 'time_limit' | 'connection_lost' | 'agent_error' | 'left'
+
+export interface SurveyParticipantRow {
+  id: string
+  label: string
+  /** A finished run's outcome, or in_session / in_progress. */
+  outcome: string
+  sessionEnding: string | null
+  sessionSeconds: number | null
+  stopReason: string | null
+  lastStep: string | null
+  /** The funnel step where they first fell short. */
+  stoppedAt: string
+  startedAt: string
+  sessionId: string | null
+  invitedAs: string | null
+  /** URL parameters kept from the link, e.g. PROLIFIC_PID (#1187). */
+  params: Record<string, string>
+  participantCode: string | null
+}
+
+export interface SurveyResults {
+  surveyId: string
+  surveyVersion: number
+  overview: {
+    opened: number
+    finished: number
+    sessionsStarted: number
+    sessionsCompleted: number
+    medianSessionSeconds: number | null
+  }
+  funnel: {
+    rows: { key: string; label: string; count: number }[]
+    finishedAfterEarlyEnd: number
+    screenedOut: number
+    declinedConsent: number
+    leftBeforeSession: number
+  }
+  sessionEndings: { started: number; counts: Record<SurveyEndingKey | 'running', number> }
+  stopReasons: { endedEarly: number; answered: number; question: SurveyQuestionSummary | null }
+  questions: SurveyQuestionSummary[]
+  /** The kept URL parameters' names: one column each. */
+  paramNames: string[]
+  participants: SurveyParticipantRow[]
+}
+
+export interface SurveyJourneyStep {
+  kind: 'opened' | 'consented' | 'declined_consent' | 'page' | 'back' | 'session_started' | 'session_ended' | 'finished'
+  label: string
+  at: string
+  seconds: number | null
+  ending?: string
+  detail?: string
+}
+
+export interface SurveyParticipantDetail {
+  id: string
+  label: string
+  surveyId: string
+  surveyVersion: number
+  status: SurveyRunStatus
+  outcome: string | null
+  sessionEnding: string | null
+  sessionSeconds: number | null
+  stopReason: string | null
+  startedAt: string
+  finishedAt: string | null
+  deviceType: string | null
+  invitedAs: string | null
+  params: Record<string, string>
+  participantCode: string | null
+  sessionId: string | null
+  journey: SurveyJourneyStep[]
+  answers: {
+    pageId: string
+    title: string
+    items: { componentId: string; label: string; value: string }[]
+    notShown: 'not_on_path' | 'not_reached' | null
+  }[]
+  session: {
+    sessionId: string
+    turns: number
+    agentErrors: number
+    transcript: { speaker: 'participant' | 'agent'; text: string; at: string }[]
+  } | null
+}
+
+/** What deleting a survey participant removed (#1191). */
+export interface SurveyParticipantDeleted {
+  deleted: true
+  /** Their session went too, with its transcript and invitation. */
+  sessionDeleted: boolean
+  /** Why the session was kept: other participants share it. */
+  sessionKept?: string
+}

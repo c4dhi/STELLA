@@ -973,6 +973,14 @@ function setup() {
     saveAsTemplate: jest.fn(async () => ({ ...surveyTemplate, id: 'st3' })),
     remove: jest.fn(async () => ({ message: 'Survey removed from this project' })),
   };
+  const surveyResults = {
+    surveys: jest.fn(async (_p: string) => [{ id: 'ps1', scope: 'PROJECT', label: 'Public link', runs: 2 }]),
+    results: jest.fn(async (_p: string, _f: any) => ({ surveyId: 'ps1', overview: { opened: 2 }, participants: [] })),
+    participant: jest.fn(async (_p: string, id: string) => ({ id, journey: [] })),
+  };
+  const surveyData = {
+    deleteParticipant: jest.fn(async (_p: string, _id: string) => ({ deleted: true, sessionDeleted: true })),
+  };
   const surveyImages = {
     upload: jest.fn(async (_u: string, buf: Buffer) => ({ id: 'img1', sizeBytes: buf.length, path: '/survey-images/img1' })),
   };
@@ -1009,7 +1017,7 @@ function setup() {
     new SecretRequestsTools(secretRequests as any, urls as any),
     new AgentUploadsTools(agentUploadService as any),
     new UserMessagesTools(userMessages as any),
-    new SurveysTools(surveyTemplates as any, projectSurveys as any, surveyImages as any, access),
+    new SurveysTools(surveyTemplates as any, projectSurveys as any, surveyImages as any, access, surveyResults as any, surveyData as any),
     new AdminTools(admin as any, capacity as any),
   ];
   const factory = new McpServerFactory(providers, audit as any);
@@ -1041,6 +1049,8 @@ function setup() {
     surveyTemplates,
     projectSurveys,
     surveyImages,
+    surveyResults,
+    surveyData,
     audit,
     tool,
   };
@@ -1092,6 +1102,7 @@ describe('MCP server over the SDK client', () => {
       'projects_delete',
       'session_invitations_delete',
       'sessions_delete',
+      'survey_participant_delete',
       'survey_template_shares_delete',
       'survey_templates_delete',
       'user_messages_delete',
@@ -4679,6 +4690,35 @@ describe('MCP survey tools (#1184)', () => {
     const ok: any = await factory.run(tool('survey_templates_import_lss'), { lss: '<document/>' }, READ_WRITE);
     expect(ok.structuredContent).toMatchObject({ template: { id: 'st9' }, report: { imported: 3 } });
     expect(surveyTemplates.importLss).toHaveBeenCalledWith('u1', '<document/>');
+  });
+
+  it('reads survey results and one participant, for project members only (#1188)', async () => {
+    const { factory, tool, surveyResults } = setup();
+    const denied: any = await factory.run(tool('survey_results_get'), { projectId: 'other' }, READ);
+    expect(parse(denied).error.status).toBe(404);
+    expect(surveyResults.results).not.toHaveBeenCalled();
+    const bad: any = await factory.run(tool('survey_results_get'), { projectId: 'p1', from: 'yesterday' }, READ);
+    expect(parse(bad).error.status).toBe(400);
+    const ok: any = await factory.run(tool('survey_results_get'), { projectId: 'p1', from: '2026-12-01' }, READ);
+    expect(ok.structuredContent).toMatchObject({ surveyId: 'ps1', surveys: [{ id: 'ps1' }], overview: { opened: 2 } });
+    expect(surveyResults.results).toHaveBeenCalledWith('p1', { surveyId: undefined, from: '2026-12-01', to: undefined });
+    const one: any = await factory.run(tool('survey_participant_get'), { projectId: 'p1', participantId: 'run-1' }, READ);
+    expect(one.structuredContent).toMatchObject({ id: 'run-1' });
+    const other: any = await factory.run(tool('survey_participant_get'), { projectId: 'other', participantId: 'run-1' }, READ);
+    expect(parse(other).error.status).toBe(404);
+    expect(surveyResults.participant).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes one survey participant with mcp:delete, for project members only (#1191)', async () => {
+    const { factory, tool, surveyData, audit } = setup();
+    expect(factory.toolNamesFor(READ_WRITE)).not.toContain('survey_participant_delete');
+    const other: any = await factory.run(tool('survey_participant_delete'), { projectId: 'other', participantId: 'run-1' }, READ_WRITE_DELETE);
+    expect(parse(other).error.status).toBe(404);
+    expect(surveyData.deleteParticipant).not.toHaveBeenCalled();
+    const ok: any = await factory.run(tool('survey_participant_delete'), { projectId: 'p1', participantId: 'run-1' }, READ_WRITE_DELETE);
+    expect(ok.structuredContent).toEqual({ deleted: true, sessionDeleted: true });
+    expect(surveyData.deleteParticipant).toHaveBeenCalledWith('p1', 'run-1');
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ tool: 'survey_participant_delete' }));
   });
 
   it('uploads a base64 image and refuses one over 5 MB before decoding', async () => {

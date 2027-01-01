@@ -237,3 +237,78 @@ describe('screening before the session (#1187)', () => {
     expect(runs[0]).toMatchObject({ status: 'IN_PROGRESS', currentPageId: 'p3' });
   });
 });
+
+describe('nothing is stored before consent (#1191)', () => {
+  const publicDb = (content: any) => {
+    const f = fakeDb();
+    f.db.project = { findUnique: async () => ({ id: 'pr', isPublic: true, publicEnabled: true, publicExpiresAt: null }) };
+    f.db.projectSurvey = { findFirst: async () => ({ id: 'ps', version: 1 }) };
+    f.db.projectSurveyVersion.findUnique = async () => ({ content });
+    return f;
+  };
+
+  it('refuses to start a survey that asks a question before consent, and stores nothing', async () => {
+    const c: any = survey();
+    c.pages.unshift({ id: 'p0', title: 'Screening', kind: 'questions', components: [{ id: 'q0', type: 'free_text', question: 'Name?', answer: 'optional' }] });
+    const { db, runs } = publicDb(c);
+    const service = new SurveyRunsService(db, {} as any);
+    await expect(service.startPublic('pub')).rejects.toThrow(/can't be started yet.*Screening/);
+    expect(runs).toHaveLength(0);
+  });
+
+  it('starts a survey that asks for consent first', async () => {
+    const { db, runs } = publicDb(survey());
+    const service = new SurveyRunsService(db, {} as any);
+    await expect(service.startPublic('pub')).resolves.toEqual({ token: 't1' });
+    expect(runs).toHaveLength(1);
+  });
+
+  it('keeps only the declined consent, not the other answers on its page', async () => {
+    const c: any = survey();
+    c.pages[0].components.push({ id: 'early', type: 'free_text', question: 'Anything to add?', answer: 'optional' });
+    const { db, runs } = fakeDb();
+    db.projectSurveyVersion.findUnique = async () => ({ content: c });
+    const service = new SurveyRunsService(db, {} as any);
+    const run = await db.surveyRun.create({
+      data: { projectId: 'pr', projectSurveyId: 'ps', surveyVersion: 1, currentPageId: 'p1', history: ['p1'], status: 'IN_PROGRESS',
+        events: { create: [{ type: 'opened' }] } },
+    });
+    await service.submit(run.token, 'p1', { consent: false, early: 'my address is …' }, false);
+    expect(runs[0].outcome).toBe('declined_consent');
+    expect(runs[0].answers).toEqual({ consent: false });
+  });
+
+  const started = async (db: any) =>
+    db.surveyRun.create({
+      data: { projectId: 'pr', projectSurveyId: 'ps', surveyVersion: 1, currentPageId: 'p1', history: ['p1'], status: 'IN_PROGRESS',
+        events: { create: [{ type: 'opened' }] } },
+    });
+
+  it('declining after going Back keeps no later answers (sable, PR 1223)', async () => {
+    const { db, runs } = fakeDb();
+    const service = new SurveyRunsService(db, {} as any);
+    const run = await started(db);
+    await service.submit(run.token, 'p1', { consent: true }, false);
+    await service.submit(run.token, 'p2', { used: 'no', age: 40 }, true);
+    expect(runs[0].answers).toMatchObject({ used: 'no', age: 40 });
+    await service.back(run.token);
+    await service.back(run.token);
+    expect(runs[0].currentPageId).toBe('p1');
+    await service.submit(run.token, 'p1', { consent: false }, false);
+    expect(runs[0].outcome).toBe('declined_consent');
+    expect(runs[0].answers).toEqual({ consent: false });
+  });
+
+  it('declining a second, later consent keeps only the consent values', async () => {
+    const c: any = survey();
+    c.pages[1].components.push({ id: 'consent2', type: 'consent', text: 'Recording', checkboxLabel: 'I agree to be recorded.', offerPdf: false, consentVersion: 1 });
+    const { db, runs } = fakeDb();
+    db.projectSurveyVersion.findUnique = async () => ({ content: c });
+    const service = new SurveyRunsService(db, {} as any);
+    const run = await started(db);
+    await service.submit(run.token, 'p1', { consent: true }, false);
+    await service.submit(run.token, 'p2', { used: 'no', age: 40, consent2: false }, true);
+    expect(runs[0].outcome).toBe('declined_consent');
+    expect(runs[0].answers).toEqual({ consent: true, consent2: false });
+  });
+});

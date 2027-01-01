@@ -7,7 +7,7 @@ title: "Survey templates"
 
 A survey template holds the pages a participant goes through around a STELLA session: consent, questions before the conversation, the conversation itself, and questions after it. You build templates under **Settings › Survey Templates**, share them with colleagues, and give a project its own copy.
 
-Running a survey for participants (the link, the journey, the results) comes with the rest of the study surveys work; this page covers building and sharing the surveys themselves.
+This page covers building and sharing surveys, running them for participants, and reading the results.
 
 ## Pages
 
@@ -148,6 +148,41 @@ On a public link, a browser that opens the link again with the same parameters c
 
 The template carries these settings as defaults, and a project's copy can change them.
 
+## Survey results
+
+On the project page, **Survey › Results** opens what participants did. Pick the survey at the top (the public link's copy, or an invitation's) and, if you like, a period: a participant counts in it by when they started.
+
+- **Cards:** how many opened the link and finished the survey, how many sessions completed of those started, and the median session length.
+- **Where participants dropped out:** opened the link, consented, finished the pre-survey (reached the session page), session started, session completed, finished the survey. Each bar shows how many were lost since the one before. *Finished survey* also counts people whose session ended early and who still answered the pages after it; the note under the chart says how many. Click a bar to list the participants who got that far and no further.
+- **How sessions ended:** the endings above, and the answers to the reason question from those whose session ended early (connection lost, agent error or left).
+- **Answers per question:** option counts, a matrix's rows with their distribution and mean (on a 1 to n scale), a number's or slider's spread with mean, SD and median, and the free texts. The questions are the survey's current version; answers from earlier versions count where the question still exists. *No answer* and untouched sliders are counted apart, not as answers.
+- **Participants:** any URL parameters kept from a panel's link (such as `PROLIFIC_PID`), outcome, how the session ended and after how long, the reason given, and the last step. Filter by outcome or last step, and **Open** one.
+
+One participant's page shows their journey with times, their answers by page as they saw them (pages they weren't shown say so), and their conversation beside it, with its length, turns, average response time, plan progress and agent errors. **Previous** and **Next** walk the list.
+
+## Consent, storage and deletion
+
+**Consent comes first.** A survey asks for consent before it stores any answer or starts the conversation: a consent component on a page every participant sees, with no condition of its own, on or before the first page with a question or the session page. A survey that breaks this can be built and edited, but participants can't start it, and the project's Survey panel says why. If a participant declines a consent, the survey ends and only their consent answers are kept. That includes a later consent, such as one for recording on a second page, and a decline after going Back: every other answer they gave is removed.
+
+**What is stored, and where.** Everything is in STELLA's database on the server that runs your project.
+
+- Before consent: that the link was opened, when, and on what kind of device; the URL parameters the survey's settings keep (such as `PROLIFIC_PID`), because the panel needs them to pay or redirect; the participant code.
+- After consent: the answers, the order shuffled options were shown in, the journey step by step, how the conversation ended and the reason for stopping.
+- The conversation itself (transcript and session) is stored with the session, as without a survey.
+- Images on survey pages are files in STELLA's storage, readable by anyone with their link.
+
+**Deleting.**
+
+- **One participant:** **Delete** on their page in the results. It removes their answers and journey, and their session with its transcript and invitation. If other participants share that session, the session is kept and only this participant's record goes.
+- **A session or an invitation**, deleted anywhere in STELLA, takes the participant's survey record and answers with it.
+- **The project's survey** or the whole project: every participant's record goes with it.
+
+**Retention.** In **Survey settings**, *Delete each participant's record after* a number of days (1 to 3650). Each night STELLA deletes records that finished, or were last touched without finishing, longer ago than that: answers and journey. Sessions and their transcripts are not deleted by retention; delete them in the project. Empty keeps records until you delete them. A template's setting is the default for its copies.
+
+**Unused images.** An uploaded image that no template, project copy or saved version places any more is deleted, with its file, 7 days after it was uploaded.
+
+**Exports** identify participants only by a pseudonymous id, the participant code and the URL parameters kept, never by the name on an invitation or anyone's email.
+
 ## Importing from LimeSurvey
 
 Under **Settings › Survey Templates**, **Import LimeSurvey file** turns a LimeSurvey survey export (`.lss`, from LimeSurvey 3 to 6: *Display/Export › Survey structure (.lss)*) into a new template of yours. A list then shows what was left out or changed; it isn't kept, so read it before you close it. Nothing is shared and no project changes until you use the template.
@@ -174,4 +209,4 @@ The file is read as a LimeSurvey export only. A file with a DOCTYPE or entity de
 
 ## Over MCP
 
-Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, and `survey_templates_import_lss` for a LimeSurvey file. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).
+Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, `survey_results_get` and `survey_participant_get` for the results, `survey_participant_delete` to delete one participant, and `survey_templates_import_lss` for a LimeSurvey file. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).

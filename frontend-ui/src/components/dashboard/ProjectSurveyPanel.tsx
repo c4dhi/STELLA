@@ -20,7 +20,7 @@ import ConfirmDialog from '../modals/ConfirmDialog'
 import SurveyEditorModal from '../settings/SurveyBuilder/SurveyEditorModal'
 import { countQuestions, hasSessionPage } from '../settings/SurveyBuilder/builderUtils'
 import { describeChange, itemLabel } from '../settings/SurveyBuilder/surveyDiff'
-import type { SurveyContent } from '../settings/SurveyBuilder/surveyContent'
+import { consentProblem, type SurveyContent } from '../settings/SurveyBuilder/surveyContent'
 
 interface Props {
   projectId: string
@@ -154,6 +154,9 @@ export default function ProjectSurveyPanel({ projectId }: Props) {
         </div>
         {survey && (
           <div className="flex gap-2 flex-shrink-0">
+            <Link to={`/project/${projectId}/results`} className="btn-secondary">
+              Results
+            </Link>
             <button type="button" className="btn-primary" onClick={() => setEditing(true)} disabled={busy}>
               Edit survey
             </button>
@@ -303,6 +306,12 @@ export default function ProjectSurveyPanel({ projectId }: Props) {
                 ))}
               </ul>
             </div>
+          )}
+
+          {consentProblem(survey.content) && (
+            <p role="alert" className={`text-body-sm mt-3 rounded-lg border px-3 py-2 ${isDark ? 'bg-amber-500/10 border-amber-500/30 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+              Participants can't start this survey yet: {consentProblem(survey.content)}
+            </p>
           )}
 
           <p className={`text-caption mt-3 ${faint}`}>

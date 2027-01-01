@@ -168,7 +168,7 @@ Answers `500` if the platform has no `OPENAI_PLAN_GENERATOR_API_KEY` configured 
 
 ## Study surveys
 
-Survey templates, sharing them with other users, a project's own copy, and images. See [Survey templates](../guides/survey-templates.md). Template writes check the content like the builder does. A survey document is `{ schemaVersion: 1, settings, pages }`; read one with `survey_templates_get` before writing one.
+Survey templates, sharing them with other users, a project's own copy, and images. See [Survey templates](../guides/survey-templates.md). Template writes check the content like the builder does. A survey document is `{ schemaVersion: 1, settings, pages }`; read one with `survey_templates_get` before writing one. `settings.retentionDays` (1 to 3650, or null) is the survey's retention, see [Consent, storage and deletion](../guides/survey-templates.md#consent-storage-and-deletion).
 
 ### `survey_templates_list` · `mcp:read`
 
@@ -301,6 +301,30 @@ Remove the survey from the project. Its template is untouched.
 **Inputs:** `projectId`.
 
 **Returns:** `{ message }`.
+
+### `survey_results_get` · `mcp:read`
+
+What participants did in one of the project's surveys, as the Survey results page shows it.
+
+**Inputs:** `projectId`; optional `surveyId` (a copy from `surveys`, the public link's by default), `from` and `to` (ISO dates on when a participant started).
+
+**Returns:** `surveys` (each copy with `id`, `scope`, `label` and `runs`), `overview` (opened, finished, sessions started and completed, median session length), `funnel` (rows with counts, plus how many finished after an early ending, were screened out, declined consent or left before the session), `sessionEndings`, `stopReasons` (the reason question's summary over those who ended early), `questions` (one summary per question: option counts; matrix rows with counts per point and mean; number and slider stats with bins; up to 100 free texts) `paramNames` (the URL parameters kept from panel links, such as `PROLIFIC_PID`) and `participants` (id, outcome, session ending and length, reason, last step, the funnel step where they stopped, kept `params` and `participantCode`).
+
+### `survey_participant_get` · `mcp:read`
+
+One participant's record.
+
+**Inputs:** `projectId`, `participantId` (from `survey_results_get`'s `participants`).
+
+**Returns:** `journey` (each step with its time, how long they spent on a page, and how a session ended), `answers` (by page, labelled as in the survey version they saw; `notShown` says a page was off their path or not reached yet) and `session` (`transcript`, `turns`, `agentErrors`), or `session: null` without a conversation.
+
+### `survey_participant_delete` · `mcp:delete`
+
+Delete one participant in a project's survey, as **Delete** on their page does: their answers and journey, and their session with its transcript and invitation. If other participants share that session, it is kept and only this participant's survey record goes. Can't be undone.
+
+**Inputs:** `projectId`, `participantId` (from `survey_results_get`'s `participants`).
+
+**Returns:** `{ deleted: true, sessionDeleted }`, plus `sessionKept` saying why when the session was kept.
 
 ### `survey_images_upload` · `mcp:write`
 
