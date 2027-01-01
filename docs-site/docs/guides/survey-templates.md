@@ -162,7 +162,7 @@ One participant's page shows their journey with times, their answers by page as 
 
 ## Export
 
-**Export** on the results page downloads one CSV with one row per participant: a pseudonymous id, where the run is and how it ended, the reason for stopping, session metrics and a link to the transcript, the panel id(s) kept from the link (see [Panels such as Prolific](#panels-such-as-prolific)) and the participant code if the survey shows one, then every question. `GET /projects/:projectId/survey/export` is the same CSV, and `GET /projects/:projectId/survey/export/codebook` is a second CSV that lists every column the export can produce, with what it means.
+**Export** on the results page downloads one CSV with one row per participant: a pseudonymous id, where the run is and how it ended, the reason for stopping, session metrics and a link to the transcript, the panel id(s) kept from the link (see [Panels such as Prolific](#panels-such-as-prolific)) and the participant code if the survey shows one, then every question. `GET /projects/:projectId/survey/export` is the same CSV, and `GET /projects/:projectId/survey/export/codebook` is a second CSV that lists every column the export can produce, with what it means. The export always covers the whole project, every survey and every period; it ignores the results page's survey and date filters.
 
 - A cell holds the **label** a participant would recognize (an option's text, a matrix point's label), not its internal id; the codebook's `values` column gives the `id=label` mapping behind each one. Each participant is labelled with the wording of the survey version they actually answered, even if a later edit renamed an option.
 - A multiple-choice answer is the chosen labels joined with `; `.
