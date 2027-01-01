@@ -2508,3 +2508,12 @@ export interface SurveyParticipantDetail {
     transcript: { speaker: 'participant' | 'agent'; text: string; at: string }[]
   } | null
 }
+
+/** What deleting a survey participant removed (#1191). */
+export interface SurveyParticipantDeleted {
+  deleted: true
+  /** Their session went too, with its transcript and invitation. */
+  sessionDeleted: boolean
+  /** Why the session was kept: other participants share it. */
+  sessionKept?: string
+}
