@@ -8,6 +8,7 @@ import {
   IsString,
   MaxLength,
   Min,
+  IsISO8601,
 } from 'class-validator';
 
 export class CreateSurveyTemplateDto {
@@ -112,4 +113,19 @@ export class StartSurveyRunDto {
   @IsObject()
   @IsOptional()
   query?: Record<string, unknown>;
+}
+
+/** Which survey's results, and which participants by when they started (#1188). */
+export class SurveyResultsQueryDto {
+  @IsString()
+  @IsOptional()
+  surveyId?: string;
+
+  @IsISO8601()
+  @IsOptional()
+  from?: string;
+
+  @IsISO8601()
+  @IsOptional()
+  to?: string;
 }
