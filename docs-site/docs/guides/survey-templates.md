@@ -19,6 +19,8 @@ A survey is a list of pages, in the order participants see them. There are three
 
 Drag pages in the page list to reorder them.
 
+![The survey builder: the page list on the left, the selected page in the middle, and the component palette with the page's settings on the right, here a screening rule](../../assets/img/survey-builder.png)
+
 ## Components
 
 | Component | What it is |
@@ -92,6 +94,8 @@ Every save of a project's copy is kept as a version, so answers can always be tr
 
 A participant gets one link and goes through everything from it: the pages before the conversation, the conversation, and the pages after it.
 
+![A participant's pre-survey page, as it looks in the browser](../../assets/img/survey-participant-page.png)
+
 - **Public link:** pick a template in the public link settings. Everyone who opens the link gets the project's copy. The agent starts only when a participant reaches the session page, so people who stop earlier don't cost a conversation. The welcome message isn't used while a survey is set; the session page's intro takes its place.
 - **Invitation:** pick a template when you invite someone. The invitation gets a fixed copy of the template as it is at that moment: later edits to the template don't reach it, and the copy itself can't be edited. To change the survey for someone you invited, change the template and invite them again.
 
@@ -158,11 +162,17 @@ On the project page, **Survey › Results** opens what participants did. Pick th
 - **Answers per question:** option counts, a matrix's rows with their distribution and mean (on a 1 to n scale), a number's or slider's spread with mean, SD and median, and the free texts. The questions are the survey's current version; answers from earlier versions count where the question still exists. *No answer* and untouched sliders are counted apart, not as answers.
 - **Participants:** any URL parameters kept from a panel's link (such as `PROLIFIC_PID`), outcome, how the session ended and after how long, the reason given, and the last step. Filter by outcome or last step, and **Open** one.
 
+![The results page: the cards, where participants dropped out, and how sessions ended](../../assets/img/survey-results.png)
+
+![The participants list at the bottom of the results page, with outcome, how the session ended, the reason given and the last step](../../assets/img/survey-results-participants.png)
+
 One participant's page shows their journey with times, their answers by page as they saw them (pages they weren't shown say so), and their conversation beside it, with its length, turns, average response time, plan progress and agent errors. **Previous** and **Next** walk the list.
+
+![One participant's page: their journey, their answers by page, and the conversation beside them](../../assets/img/survey-participant-detail.png)
 
 ## Export
 
-**Export** on the results page downloads one CSV with one row per participant: a pseudonymous id, where the run is and how it ended, the reason for stopping, session metrics and a link to the transcript, the panel id(s) kept from the link (see [Panels such as Prolific](#panels-such-as-prolific)) and the participant code if the survey shows one, then every question. `GET /projects/:projectId/survey/export` is the same CSV, and `GET /projects/:projectId/survey/export/codebook` is a second CSV that lists every column the export can produce, with what it means. The export always covers the whole project, every survey and every period; it ignores the results page's survey and date filters.
+**Export CSV**, at the top right of the results page (see the first screenshot under [Survey results](#survey-results)), downloads one CSV with one row per participant: a pseudonymous id, where the run is and how it ended, the reason for stopping, session metrics and a link to the transcript, the panel id(s) kept from the link (see [Panels such as Prolific](#panels-such-as-prolific)) and the participant code if the survey shows one, then every question. `GET /projects/:projectId/survey/export` is the same CSV, and `GET /projects/:projectId/survey/export/codebook` is a second CSV that lists every column the export can produce, with what it means. The export always covers the whole project, every survey and every period; it ignores the results page's survey and date filters.
 
 - A cell holds the **label** a participant would recognize (an option's text, a matrix point's label), not its internal id; the codebook's `values` column gives the `id=label` mapping behind each one. Each participant is labelled with the wording of the survey version they actually answered, even if a later edit renamed an option.
 - A multiple-choice answer is the chosen labels joined with `; `.
