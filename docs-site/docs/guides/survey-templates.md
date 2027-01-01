@@ -7,7 +7,7 @@ title: "Survey templates"
 
 A survey template holds the pages a participant goes through around a STELLA session: consent, questions before the conversation, the conversation itself, and questions after it. You build templates under **Settings › Survey Templates**, share them with colleagues, and give a project its own copy.
 
-Running a survey for participants (the link, the journey, the results) comes with the rest of the study surveys work; this page covers building and sharing the surveys themselves.
+This page covers building and sharing surveys, running them for participants, and reading the results.
 
 ## Pages
 
@@ -148,6 +148,18 @@ On a public link, a browser that opens the link again with the same parameters c
 
 The template carries these settings as defaults, and a project's copy can change them.
 
+## Survey results
+
+On the project page, **Survey › Results** opens what participants did. Pick the survey at the top (the public link's copy, or an invitation's) and, if you like, a period: a participant counts in it by when they started.
+
+- **Cards:** how many opened the link and finished the survey, how many sessions completed of those started, and the median session length.
+- **Where participants dropped out:** opened the link, consented, finished the pre-survey (reached the session page), session started, session completed, finished the survey. Each bar shows how many were lost since the one before. *Finished survey* also counts people whose session ended early and who still answered the pages after it; the note under the chart says how many. Click a bar to list the participants who got that far and no further.
+- **How sessions ended:** the endings above, and the answers to the reason question from those whose session ended early (connection lost, agent error or left).
+- **Answers per question:** option counts, a matrix's rows with their distribution and mean (on a 1 to n scale), a number's or slider's spread with mean, SD and median, and the free texts. The questions are the survey's current version; answers from earlier versions count where the question still exists. *No answer* and untouched sliders are counted apart, not as answers.
+- **Participants:** any URL parameters kept from a panel's link (such as `PROLIFIC_PID`), outcome, how the session ended and after how long, the reason given, and the last step. Filter by outcome or last step, and **Open** one.
+
+One participant's page shows their journey with times, their answers by page as they saw them (pages they weren't shown say so), and their conversation beside it, with its length, turns, average response time, plan progress and agent errors. **Previous** and **Next** walk the list.
+
 ## Over MCP
 
-Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*` and `survey_images_upload`. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).
+Every operation on this page is also an MCP tool: `survey_templates_*`, `survey_template_shares_*`, `project_survey_*`, `survey_images_upload`, and `survey_results_get` and `survey_participant_get` for the results. `session_invitations_create` takes a `surveyTemplateId`. See the [tool reference](../mcp/tools.md#study-surveys).
