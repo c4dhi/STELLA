@@ -62,10 +62,11 @@ export function columnsOf(content: SurveyContent): ExportColumn[] {
               pageId: page.id,
               question: `${c.question} — ${row.label}`,
               type: 'matrix',
-              // Point labels: only the two ends are required; a blank middle label falls back to its index.
+              // Point labels: only the two ends are required; a blank middle label falls
+              // back to its 1-based point number, the same as the results view shows it.
               values: c.pointLabels.map((label, i) => ({
                 id: String(i),
-                label: label || String(i),
+                label: label || String(i + 1),
               })),
             });
           }
