@@ -17,6 +17,7 @@ const { api } = vi.hoisted(() => {
       getSurveyResults: fn(),
       getSurveyParticipant: fn(),
       getSessionAnalytics: fn(),
+      downloadSurveyExport: fn(),
     },
   }
 })
@@ -36,6 +37,7 @@ beforeEach(() => {
   ])
   api.getSurveyResults.mockResolvedValue(results())
   api.getSessionAnalytics.mockResolvedValue({ summary: { ttfr: { count: 3, avg_ms: 1200 }, planCompletion: { totalSessions: 1, completedPlans: 0, avgCompletionRate: 0.4 } } })
+  api.downloadSurveyExport.mockResolvedValue(undefined)
 })
 
 const row = (id: string, over: Partial<SurveyResults['participants'][number]>) => ({
@@ -110,6 +112,17 @@ describe('SurveyResultsPage (#1188)', () => {
     expect(within(table).getByText('no session')).toBeTruthy()
     expect(within(table).getByRole('columnheader', { name: 'PROLIFIC_PID' })).toBeTruthy()
     expect(within(table).getByText('5f1a9c')).toBeTruthy()
+  })
+
+  it('downloads the CSV export for the whole project, and shows a failure', async () => {
+    renderAt('/project/proj/results')
+    await screen.findByText('Where participants dropped out')
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+    await waitFor(() => expect(api.downloadSurveyExport).toHaveBeenCalledWith('proj'))
+
+    api.downloadSurveyExport.mockRejectedValueOnce(new Error('Could not build the export'))
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+    expect(await screen.findByText('Could not build the export')).toBeTruthy()
   })
 
   it('asks again for another survey or period, from the URL', async () => {
