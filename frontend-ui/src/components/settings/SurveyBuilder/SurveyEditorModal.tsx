@@ -5,6 +5,7 @@
  * the conflict banner instead of overwriting. In project mode, items the copy
  * changed relative to its template version are marked and can be reset.
  */
+import { canScreen, screeningTargets } from './builderUtils'
 import { useMemo, useState } from 'react'
 import {
   DndContext,
@@ -396,6 +397,7 @@ export default function SurveyEditorModal({ template, project, onClose, onSaved,
         key={page.id}
         page={page}
         targets={conditionTargets(content, page.id)}
+        screenTargets={canScreen(content, page.id) ? screeningTargets(content, page.id) : undefined}
         onChange={(p) => updatePage(page.id, () => p)}
         onDelete={() => deletePage(page.id)}
         readOnly={readOnly}

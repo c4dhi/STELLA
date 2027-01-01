@@ -1291,6 +1291,11 @@ model SurveyRun {
   // The answer to the question marked as the reason for stopping, as text.
   stopReason      String?
   events          SurveyRunEvent[]
+  // URL parameters kept from the survey link, e.g. PROLIFIC_PID (#1187):
+  // only the names the survey's settings keep.
+  urlParams       Json            @default("{}")
+  // A short code for panels that ask the participant to paste one (#1187).
+  participantCode String?         @unique
   deviceType      String?
   startedAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt

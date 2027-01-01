@@ -419,12 +419,45 @@ function SessionStep({ view, onView }: { view: SessionView; onView: (v: SurveyRu
 
 // ─── The end ──────────────────────────────────────────────────────────────
 
+/** How long the end page stays before the redirect, so the participant sees it (and any code). */
+export const REDIRECT_DELAY_MS = 1500
+
 function FinishedStep({ view }: { view: FinishedView }) {
+  const redirectUrl = view.redirectUrl ?? null
+  const code = view.participantCode ?? null
+  useEffect(() => {
+    // With a code to copy, the participant goes on by the link themself.
+    if (!redirectUrl || code) return
+    const t = window.setTimeout(() => window.location.assign(redirectUrl), REDIRECT_DELAY_MS)
+    return () => window.clearTimeout(t)
+  }, [redirectUrl, code])
+
+  const codeBlock = code && (
+    <div className="mt-4">
+      <p className={`text-body-sm ${muted}`}>Your participant code</p>
+      <p className="mt-1 font-mono text-lg tracking-wider text-content dark:text-content-inverse select-all" data-testid="participant-code">
+        {code}
+      </p>
+    </div>
+  )
+  const onward = redirectUrl && (
+    <p className={`mt-4 text-body-sm ${muted}`}>
+      {code ? null : 'Not redirected? '}
+      <a href={redirectUrl} className="underline">
+        Continue
+      </a>
+    </p>
+  )
+
   if (view.outcome === 'declined_consent') {
     return (
       <Shell>
         <div className="text-center py-4">
-          <p className="text-content dark:text-content-inverse">You chose not to take part. You can close this page.</p>
+          <p className="text-content dark:text-content-inverse">
+            {redirectUrl && !code ? 'You chose not to take part. Taking you back…' : 'You chose not to take part. You can close this page.'}
+          </p>
+          {codeBlock}
+          {onward}
         </div>
       </Shell>
     )
@@ -434,7 +467,11 @@ function FinishedStep({ view }: { view: FinishedView }) {
       <div className="flex flex-col items-center text-center py-4">
         <DoneMark />
         <h1 className="text-xl font-medium text-content dark:text-content-inverse mb-2">Thank you!</h1>
-        <p className={muted}>You have finished. You can close this page.</p>
+        <p className={muted}>
+          {redirectUrl && !code ? 'You have finished. Taking you back…' : redirectUrl ? 'You have finished.' : 'You have finished. You can close this page.'}
+        </p>
+        {codeBlock}
+        {onward}
       </div>
     </Shell>
   )

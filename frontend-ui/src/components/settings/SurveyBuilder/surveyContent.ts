@@ -215,6 +215,8 @@ export interface SurveyPage {
   /** For the single 'session' page. */
   session?: SessionPageConfig;
   condition?: Condition;
+  /** Screening (#1187): on a questions page before the session, the survey ends here when this holds. */
+  endSurveyIf?: Condition;
 }
 
 export interface SurveySettings {
@@ -234,6 +236,30 @@ export interface SurveySettings {
     continue: string;
     back: string;
   };
+  /** Panels such as Prolific (#1187): parameters kept, redirects, codes. Absent means none. */
+  panel?: PanelSettings;
+}
+
+// ─── Panels (#1187), mirrors src/surveys/survey-panel.ts ─────────────────
+export type PanelOutcome = 'completed' | 'screened_out' | 'failed';
+export const PANEL_OUTCOMES: readonly PanelOutcome[] = ['completed', 'screened_out', 'failed'];
+export interface PanelSettings {
+  keepParams: string[];
+  redirects: Partial<Record<PanelOutcome, string>>;
+  showCode: boolean;
+}
+export const DEFAULT_PANEL: PanelSettings = { keepParams: [], redirects: {}, showCode: false };
+export const PROLIFIC_PARAMS = ['PROLIFIC_PID', 'STUDY_ID', 'SESSION_ID'] as const;
+export const PARAM_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+export const MAX_PARAMS = 10;
+export function isRedirectUrl(v: string): boolean {
+  if (v.length > 2000) return false;
+  try {
+    const u = new URL(v.replace(/\{[A-Za-z0-9_.-]{1,64}\}/g, 'x'));
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 export interface SurveyContent {
@@ -426,7 +452,23 @@ export function validateSurveyContent(content: unknown): string[] {
         }
       });
     }
+    // After this page's questions are known: it may screen on them.
+    if (page.endSurveyIf !== undefined) {
+      if (kind !== 'questions' || sessionPages > 0) {
+        err(`${pp}.endSurveyIf`, 'only a questions page before the session can end the survey');
+      } else {
+        validateCondition(page.endSurveyIf, `${pp}.endSurveyIf`, seen, err);
+        if (isObj(page.endSurveyIf) && Array.isArray(page.endSurveyIf.rules) && page.endSurveyIf.rules.length === 0) {
+          err(`${pp}.endSurveyIf`, 'needs at least one rule');
+        }
+      }
+    }
   });
+  if (sessionPages === 0) {
+    content.pages.forEach((page: unknown, pi: number) => {
+      if (isObj(page) && page.endSurveyIf !== undefined) err(`pages[${pi}].endSurveyIf`, 'only a survey with a session page can screen participants out');
+    });
+  }
 
   if (sessionPages > 1) err('pages', 'a survey has at most one session page');
   if (stopReasons > 1) err('pages', 'only one question can be the reason for stopping');
@@ -465,6 +507,29 @@ function validateSettings(s: unknown, err: (p: string, m: string) => void) {
     const v = s.texts[k];
     if (!isStr(v) || v.trim() === '' || v.length > 500) err(`settings.texts.${k}`, 'must be short, non-empty text');
   }
+  if (s.panel !== undefined) validatePanel(s.panel, err);
+}
+
+function validatePanel(p: unknown, err: (p: string, m: string) => void) {
+  if (!isObj(p)) return err('settings.panel', 'must be an object');
+  if (!Array.isArray(p.keepParams)) {
+    err('settings.panel.keepParams', 'must be a list of parameter names');
+  } else {
+    if (p.keepParams.length > MAX_PARAMS) err('settings.panel.keepParams', `at most ${MAX_PARAMS} parameters`);
+    p.keepParams.forEach((n, i) => {
+      if (!isStr(n) || !PARAM_NAME.test(n)) err(`settings.panel.keepParams[${i}]`, 'letters, digits, _ . - only, up to 64');
+    });
+    if (new Set(p.keepParams).size !== p.keepParams.length) err('settings.panel.keepParams', 'each parameter only once');
+  }
+  if (!isObj(p.redirects)) {
+    err('settings.panel.redirects', 'must be an object');
+  } else {
+    for (const [k, v] of Object.entries(p.redirects)) {
+      if (!(PANEL_OUTCOMES as readonly string[]).includes(k)) err(`settings.panel.redirects.${k}`, 'must be completed, screened_out or failed');
+      else if (!isStr(v) || !isRedirectUrl(v)) err(`settings.panel.redirects.${k}`, 'must be an http(s) web address');
+    }
+  }
+  if (!isBool(p.showCode)) err('settings.panel.showCode', 'must be true or false');
 }
 
 function validateSessionConfig(s: unknown, path: string, err: (p: string, m: string) => void) {

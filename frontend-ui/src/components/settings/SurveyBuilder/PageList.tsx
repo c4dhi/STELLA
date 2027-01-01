@@ -193,7 +193,7 @@ export default function PageList({
         } ${settingsSelected ? (isDark ? 'bg-surface-dark-tertiary' : 'bg-surface-secondary') : ''}`}
       >
         <div className={`text-body-sm font-medium ${strong(isDark)}`}>Survey settings</div>
-        <div className={`text-caption ${muted(isDark)}`}>No answer, progress bar, back button, texts</div>
+        <div className={`text-caption ${muted(isDark)}`}>No answer, progress bar, back button, texts, panels</div>
       </button>
     </div>
   )

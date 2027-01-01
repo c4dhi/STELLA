@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, Req, UsePipes, Validation
 import type { Request } from 'express';
 import { Public } from '../common/decorators/public.decorator.js';
 import { SurveyRunsService } from './survey-runs.service.js';
-import { EndSurveySessionDto, SubmitSurveyPageDto } from './dto/survey.dto.js';
+import { EndSurveySessionDto, StartSurveyRunDto, SubmitSurveyPageDto } from './dto/survey.dto.js';
 
 /**
  * The participant side of a survey (#1185). No login: the run token in the
@@ -17,16 +17,16 @@ export class SurveyRunsController {
   @Public()
   @Post('p/:publicToken/survey')
   @HttpCode(200)
-  startPublic(@Param('publicToken') publicToken: string, @Req() req: Request) {
-    return this.runs.startPublic(publicToken, req.headers['user-agent']);
+  startPublic(@Param('publicToken') publicToken: string, @Req() req: Request, @Body() dto: StartSurveyRunDto) {
+    return this.runs.startPublic(publicToken, req.headers['user-agent'], dto.query);
   }
 
   /** An invited participant whose invitation has a survey; the same run every time. */
   @Public()
   @Post('join/:token/survey')
   @HttpCode(200)
-  forInvitation(@Param('token') token: string, @Req() req: Request) {
-    return this.runs.forInvitation(token, req.headers['user-agent']);
+  forInvitation(@Param('token') token: string, @Req() req: Request, @Body() dto: StartSurveyRunDto) {
+    return this.runs.forInvitation(token, req.headers['user-agent'], dto.query);
   }
 
   @Public()

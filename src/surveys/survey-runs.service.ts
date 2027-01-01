@@ -1,3 +1,4 @@
+import { keptParams, newParticipantCode, panelOf, panelOutcomeOf, participantCodeFor, redirectFor } from './survey-panel.js';
 import {
   BadRequestException,
   ConflictException,
@@ -26,6 +27,7 @@ import {
   renderPage,
   resolveEnding,
   serverEndingOf,
+  screensOut,
   stopReasonOf,
 } from './survey-run.js';
 
@@ -56,7 +58,15 @@ export type RunView =
       joinPath: string | null;
       publicToken: string | null;
     }
-  | { step: 'finished'; token: string; outcome: string | null };
+  | {
+      step: 'finished';
+      token: string;
+      outcome: string | null;
+      /** Where the survey sends this outcome (#1187); the page redirects there. */
+      redirectUrl: string | null;
+      /** Shown when the survey's settings show codes, with the outcome's prefix. */
+      participantCode: string | null;
+    };
 
 const asJson = (v: unknown) => v as Prisma.InputJsonValue;
 
@@ -78,7 +88,7 @@ export class SurveyRunsService {
   // ─── Starting ──────────────────────────────────────────────────────────
 
   /** A new participant opens a public link whose project has a survey. */
-  async startPublic(publicToken: string, userAgent?: string): Promise<{ token: string }> {
+  async startPublic(publicToken: string, userAgent?: string, query?: Record<string, unknown>): Promise<{ token: string }> {
     const project = await this.prisma.project.findUnique({ where: { publicToken } });
     if (!project || !project.isPublic || !project.publicEnabled) throw new NotFoundException('Public project not found');
     if (project.publicExpiresAt && new Date() > project.publicExpiresAt) {
@@ -86,12 +96,12 @@ export class SurveyRunsService {
     }
     const survey = await this.prisma.projectSurvey.findFirst({ where: { projectId: project.id, scope: 'PROJECT' } });
     if (!survey) throw new NotFoundException('This public project has no survey');
-    const run = await this.create(project.id, survey.id, survey.version, null, userAgent);
+    const run = await this.create(project.id, survey.id, survey.version, null, userAgent, query);
     return { token: run.token };
   }
 
   /** An invited participant opens their link; their invitation has a survey. One run per invitation. */
-  async forInvitation(invitationToken: string, userAgent?: string): Promise<{ token: string }> {
+  async forInvitation(invitationToken: string, userAgent?: string, query?: Record<string, unknown>): Promise<{ token: string }> {
     const invitation = await this.prisma.invitation.findUnique({
       where: { token: invitationToken },
       include: { session: { select: { projectId: true } }, survey: true, surveyRun: true },
@@ -101,17 +111,28 @@ export class SurveyRunsService {
       throw new BadRequestException('This invitation is no longer valid');
     }
     if (invitation.surveyRun) return { token: invitation.surveyRun.token };
-    const run = await this.create(invitation.session.projectId, invitation.survey.id, invitation.survey.version, invitation.id, userAgent);
+    const run = await this.create(invitation.session.projectId, invitation.survey.id, invitation.survey.version, invitation.id, userAgent, query);
     return { token: run.token };
   }
 
-  private async create(projectId: string, surveyId: string, version: number, invitationId: string | null, userAgent?: string) {
+  private async create(
+    projectId: string,
+    surveyId: string,
+    version: number,
+    invitationId: string | null,
+    userAgent?: string,
+    query?: Record<string, unknown>,
+    attempt = 0,
+  ): Promise<SurveyRun> {
     const content = await this.contentOf(surveyId, version);
     const first = firstPageId(content);
     const via = invitationId ? 'invitation' : 'public_link';
+    const urlParams = keptParams(panelOf(content.settings), query);
     try {
       const run = await this.prisma.surveyRun.create({
         data: {
+          urlParams: asJson(urlParams),
+          participantCode: newParticipantCode(),
           projectId,
           projectSurveyId: surveyId,
           surveyVersion: version,
@@ -124,7 +145,7 @@ export class SurveyRunsService {
           deviceType: deviceTypeFrom(userAgent),
           events: {
             create: [
-              { type: 'opened', data: asJson({ via, deviceType: deviceTypeFrom(userAgent) }) },
+              { type: 'opened', data: asJson({ via, deviceType: deviceTypeFrom(userAgent), params: Object.keys(urlParams) }) },
               ...(first ? [{ type: 'page', pageId: first }] : [{ type: 'finished', data: asJson({ outcome: 'completed' }) }]),
             ],
           },
@@ -133,8 +154,12 @@ export class SurveyRunsService {
       return run;
     } catch (e) {
       // Two tabs opening one invitation at once: the second gets the first's run.
-      if (invitationId && e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        return this.prisma.surveyRun.findUniqueOrThrow({ where: { invitationId } });
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        const target = String((e.meta as { target?: unknown } | undefined)?.target ?? '');
+        if (target.includes('participantCode') && attempt < 3) {
+          return this.create(projectId, surveyId, version, invitationId, userAgent, query, attempt + 1);
+        }
+        if (invitationId) return this.prisma.surveyRun.findUniqueOrThrow({ where: { invitationId } });
       }
       throw e;
     }
@@ -159,6 +184,20 @@ export class SurveyRunsService {
     return { run, content: await this.contentOf(run.projectSurveyId, run.surveyVersion) };
   }
 
+  /** The end page: the redirect for this outcome and, if shown, the participant code (#1187). */
+  private finishedView(run: SurveyRun, content: SurveyContent): RunView {
+    const panel = panelOf(content.settings);
+    const outcome = panelOutcomeOf(run.outcome);
+    const code = outcome && run.participantCode ? participantCodeFor(run.participantCode, outcome) : null;
+    return {
+      step: 'finished',
+      token: run.token,
+      outcome: run.outcome,
+      redirectUrl: outcome ? redirectFor(panel, outcome, run.urlParams as Record<string, string>, code ?? '') : null,
+      participantCode: panel.showCode ? code : null,
+    };
+  }
+
   /** Where the participant is now. Opening the link again resumes here. */
   async view(token: string): Promise<RunView> {
     const { run, content } = await this.load(token);
@@ -169,11 +208,9 @@ export class SurveyRunsService {
     run: SurveyRun & { invitation: { token: string; sessionId: string } | null; project: { publicToken: string | null } },
     content: SurveyContent,
   ): Promise<RunView> {
-    if (run.status === 'FINISHED' || !run.currentPageId) {
-      return { step: 'finished', token: run.token, outcome: run.outcome };
-    }
+    if (run.status === 'FINISHED' || !run.currentPageId) return this.finishedView(run, content);
     const page = content.pages.find((p) => p.id === run.currentPageId);
-    if (!page) return { step: 'finished', token: run.token, outcome: run.outcome };
+    if (!page) return this.finishedView(run, content);
     if (page.kind === 'session') {
       // A public participant's invitation is made when the conversation starts.
       const invitationToken =
@@ -273,10 +310,12 @@ export class SurveyRunsService {
         pageId,
         data: asJson({ componentId: c.id, consentVersion: c.type === 'consent' ? c.consentVersion : null, surveyVersion: run.surveyVersion }),
       }));
-    const next = nextPageId(content, pageId, merged);
+    const screened = screensOut(page, merged);
+    const next = screened ? null : nextPageId(content, pageId, merged);
     const history = run.history as string[];
     if (!next) {
-      await this.finish(run.id, content, merged, run.sessionEnding as SessionEnding | null, { answers: asJson(merged) }, consented);
+      const events = screened ? [...consented, { type: 'screened_out', pageId }] : consented;
+      await this.finish(run.id, content, merged, run.sessionEnding as SessionEnding | null, { answers: asJson(merged) }, events);
     } else {
       await this.prisma.surveyRun.update({
         where: { id: run.id },

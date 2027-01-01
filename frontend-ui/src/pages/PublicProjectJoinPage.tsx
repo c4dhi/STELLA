@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertCircle, Loader2, Sparkles, Check } from 'lucide-react';
+import { linkQuery } from '../lib/linkQuery';
 import { apiClient } from '../services/ApiClient';
 import type { PublicProjectInfo, JoinProgressResponse } from '../lib/api-types';
 import Cookies from 'js-cookie';
@@ -33,13 +34,19 @@ export const surveyRunStorageKey = (publicToken: string) =>
 
 /**
  * The survey run for this browser on a public link with a survey: the one it
- * started before if the server still knows it, else a new one.
+ * started before if the server still knows it, else a new one. A link with
+ * other parameters (a different panel participant on a shared computer,
+ * #1187) starts a new one.
  */
-async function resumeOrStartSurveyRun(publicToken: string): Promise<string> {
+async function resumeOrStartSurveyRun(publicToken: string, search = ''): Promise<string> {
   const key = surveyRunStorageKey(publicToken);
+  const query = linkQuery(search);
+  const queryKey = JSON.stringify(query);
   let saved: string | null = null;
   try {
     saved = localStorage.getItem(key);
+    const savedQuery = localStorage.getItem(`${key}:query`) ?? '{}';
+    if (Object.keys(query).length > 0 && savedQuery !== queryKey) saved = null;
   } catch {
     // Storage blocked: every visit starts a new run.
   }
@@ -51,9 +58,10 @@ async function resumeOrStartSurveyRun(publicToken: string): Promise<string> {
       // Unknown or gone: start a new one below.
     }
   }
-  const { token } = await apiClient.startPublicSurveyRun(publicToken);
+  const { token } = await apiClient.startPublicSurveyRun(publicToken, query);
   try {
     localStorage.setItem(key, token);
+    localStorage.setItem(`${key}:query`, queryKey);
   } catch {
     // Not remembered; the participant can still go on in this tab.
   }
@@ -135,7 +143,7 @@ export default function PublicProjectJoinPage() {
         // the survey, which starts the conversation from its session page.
         // The welcome message is not used then.
         if (info.hasSurvey) {
-          const runToken = await resumeOrStartSurveyRun(publicToken);
+          const runToken = await resumeOrStartSurveyRun(publicToken, window.location.search);
           setPageState('REDIRECTING');
           navigate(`/s/${runToken}`, { replace: true });
           return;

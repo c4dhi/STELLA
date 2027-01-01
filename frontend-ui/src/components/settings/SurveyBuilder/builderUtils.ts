@@ -225,6 +225,20 @@ export function conditionTargets(
   return out
 }
 
+/** Screening (#1187): only a questions page before the session page can end the survey. */
+export function canScreen(content: SurveyContent, pageId: string): boolean {
+  const i = content.pages.findIndex((p) => p.id === pageId)
+  const session = content.pages.findIndex((p) => p.kind === 'session')
+  return i >= 0 && session > i && content.pages[i].kind === 'questions'
+}
+
+/** What a page can screen on: the questions before it and on it. */
+export function screeningTargets(content: SurveyContent, pageId: string): ConditionTarget[] {
+  const nums = questionNumbers(content)
+  const page = content.pages.find((p) => p.id === pageId)
+  return [...conditionTargets(content, pageId), ...(page?.components ?? []).flatMap((c) => targetsOf(c, nums.get(c.id)))]
+}
+
 export const OP_LABELS: Record<ConditionOp, string> = {
   equals: 'is',
   not_equals: 'is not',

@@ -203,3 +203,37 @@ describe('survey runs: each way a conversation ends (#1186)', () => {
     expect(types(events)).toEqual(['opened', 'declined_consent:p1', 'finished']);
   });
 });
+
+describe('screening before the session (#1187)', () => {
+  const screening = () => {
+    const c: any = survey();
+    c.pages[1].endSurveyIf = { match: 'all', rules: [{ questionId: 'used', op: 'equals', value: 'no' }] };
+    return c;
+  };
+  async function upTo(service: SurveyRunsService, db: any, used: string) {
+    db.projectSurveyVersion.findUnique = async () => ({ content: screening() });
+    const run = await db.surveyRun.create({
+      data: { projectId: 'pr', projectSurveyId: 'ps', surveyVersion: 1, invitationId: 'i1', currentPageId: 'p1', history: ['p1'],
+        status: 'IN_PROGRESS', deviceType: 'desktop', events: { create: [{ type: 'opened' }, { type: 'page', pageId: 'p1' }] } },
+    });
+    await service.submit(run.token, 'p1', { consent: true }, false);
+    await service.submit(run.token, 'p2', { used, age: 40 }, true);
+    return run.token as string;
+  }
+
+  it('a page that screens out ends the survey as screened out, with the page in the journey', async () => {
+    const { db, runs, events } = fakeDb();
+    const service = new SurveyRunsService(db, {} as any);
+    await upTo(service, db, 'no');
+    expect(runs[0]).toMatchObject({ status: 'FINISHED', outcome: 'screened_out', sessionEnding: null });
+    expect(runs[0].answers).toMatchObject({ consent: true, used: 'no', age: 40 });
+    expect(types(events)).toEqual(['opened', 'page:p1', 'consented:p1', 'page:p2', 'screened_out:p2', 'finished']);
+  });
+
+  it('anyone else goes on to the next page', async () => {
+    const { db, runs } = fakeDb();
+    const service = new SurveyRunsService(db, {} as any);
+    await upTo(service, db, 'yes');
+    expect(runs[0]).toMatchObject({ status: 'IN_PROGRESS', currentPageId: 'p3' });
+  });
+});

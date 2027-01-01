@@ -68,7 +68,7 @@ describe('ParticipantJoinPage with a survey (#1185)', () => {
     api.surveyRunForInvitation.mockResolvedValue({ token: 'run1' })
     renderJoin()
     expect(await screen.findByText('Survey run run1')).toBeTruthy()
-    expect(api.surveyRunForInvitation).toHaveBeenCalledWith('inv1')
+    expect(api.surveyRunForInvitation).toHaveBeenCalledWith('inv1', {})
     expect(api.acceptInvitation).not.toHaveBeenCalled()
   })
 
