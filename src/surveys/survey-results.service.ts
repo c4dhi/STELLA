@@ -13,6 +13,7 @@ import {
   questionSummaries,
   ResultRun,
   sessionEndings,
+  sessionSeconds,
   stopReasons,
   transcriptLines,
 } from './survey-results.js';
@@ -143,6 +144,7 @@ export class SurveyResultsService {
       status: run.status,
       outcome: run.outcome,
       sessionEnding: run.sessionEnding,
+      sessionSeconds: sessionSeconds(run),
       stopReason: run.stopReason,
       startedAt: run.startedAt.toISOString(),
       finishedAt: run.finishedAt?.toISOString() ?? null,

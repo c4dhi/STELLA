@@ -154,6 +154,9 @@ export default function ProjectSurveyPanel({ projectId }: Props) {
         </div>
         {survey && (
           <div className="flex gap-2 flex-shrink-0">
+            <Link to={`/project/${projectId}/results`} className="btn-secondary">
+              Results
+            </Link>
             <button type="button" className="btn-primary" onClick={() => setEditing(true)} disabled={busy}>
               Edit survey
             </button>

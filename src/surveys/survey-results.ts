@@ -72,26 +72,49 @@ export interface Funnel {
   leftBeforeSession: number;
 }
 
-export function funnel(content: SurveyContent, runs: ResultRun[]): Funnel {
+/** The funnel's steps for this survey, in order, each with whether a run got that far. */
+function funnelSteps(content: SurveyContent): { key: FunnelRow['key']; label: string; reached: (r: ResultRun) => boolean }[] {
   const session = sessionPage(content);
-  const rows: FunnelRow[] = [{ key: 'opened', label: 'Opened the link', count: runs.length }];
-  if (hasConsent(content)) rows.push({ key: 'consented', label: 'Consented', count: runs.filter((r) => has(r, 'consented')).length });
   const started = (r: ResultRun) => has(r, 'session_started');
+  const steps: { key: FunnelRow['key']; label: string; reached: (r: ResultRun) => boolean }[] = [
+    { key: 'opened', label: 'Opened the link', reached: () => true },
+  ];
+  if (hasConsent(content)) steps.push({ key: 'consented', label: 'Consented', reached: (r) => has(r, 'consented') });
   if (session) {
-    const reached = (r: ResultRun) => started(r) || r.events.some((e) => e.type === 'page' && e.pageId === session.id);
-    rows.push(
-      { key: 'pre_survey', label: 'Finished pre-survey', count: runs.filter(reached).length },
-      { key: 'session_started', label: 'Session started', count: runs.filter(started).length },
-      { key: 'session_completed', label: 'Session completed', count: runs.filter((r) => r.sessionEnding === 'completed').length },
+    steps.push(
+      {
+        key: 'pre_survey',
+        label: 'Finished pre-survey',
+        reached: (r) => started(r) || r.events.some((e) => e.type === 'page' && e.pageId === session.id),
+      },
+      { key: 'session_started', label: 'Session started', reached: started },
+      { key: 'session_completed', label: 'Session completed', reached: (r) => r.sessionEnding === 'completed' },
     );
   }
-  rows.push({ key: 'finished', label: 'Finished survey', count: runs.filter(finishedSurvey).length });
+  steps.push({ key: 'finished', label: 'Finished survey', reached: finishedSurvey });
+  return steps;
+}
+
+/**
+ * The last funnel step a run reached before the first one it didn't. Steps
+ * aren't strictly nested (a session that ended early can still finish the
+ * survey), so this is where the participant first fell short.
+ */
+export function furthestStep(content: SurveyContent, run: ResultRun): FunnelRow['key'] {
+  const steps = funnelSteps(content);
+  const miss = steps.findIndex((s) => !s.reached(run));
+  return steps[miss < 0 ? steps.length - 1 : Math.max(0, miss - 1)].key;
+}
+
+export function funnel(content: SurveyContent, runs: ResultRun[]): Funnel {
+  const session = sessionPage(content);
+  const rows = funnelSteps(content).map((s) => ({ key: s.key, label: s.label, count: runs.filter(s.reached).length }));
   return {
     rows,
     finishedAfterEarlyEnd: runs.filter((r) => finishedSurvey(r) && EARLY_ENDINGS.includes(r.sessionEnding as SessionEnding)).length,
     screenedOut: runs.filter((r) => r.outcome === 'screened_out').length,
     declinedConsent: runs.filter((r) => r.outcome === 'declined_consent').length,
-    leftBeforeSession: session ? runs.filter((r) => r.status !== 'FINISHED' && !started(r)).length : 0,
+    leftBeforeSession: session ? runs.filter((r) => r.status !== 'FINISHED' && !has(r, 'session_started')).length : 0,
   };
 }
 
@@ -282,6 +305,8 @@ export interface ParticipantRow {
   stopReason: string | null;
   /** The last page they were on, or "End" once they got through the survey. */
   lastStep: string | null;
+  /** The funnel step where they first fell short; the funnel's bars list participants by it. */
+  stoppedAt: FunnelRow['key'];
   startedAt: string;
   sessionId: string | null;
 }
@@ -297,6 +322,7 @@ export function participantRow(content: SurveyContent, run: ResultRun): Particip
     sessionSeconds: sessionSeconds(run),
     stopReason: run.stopReason,
     lastStep: finishedSurvey(run) ? 'End' : pageLabel(content, lastPage),
+    stoppedAt: furthestStep(content, run),
     startedAt: run.startedAt.toISOString(),
     sessionId: run.sessionId,
   };

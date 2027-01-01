@@ -137,6 +137,12 @@ describe('survey results (#1188)', () => {
     expect(rows.aaaa7).toMatchObject({ outcome: 'in_progress', sessionEnding: 'connection_lost', sessionSeconds: 100, lastStep: '6 · Why did you stop?' });
     expect(rows.aaaa9).toMatchObject({ outcome: 'screened_out', sessionSeconds: null, lastStep: '2 · About you' });
     expect(rows.aaab0).toMatchObject({ outcome: 'declined_consent', lastStep: '1 · Welcome & consent' });
+    expect(Object.values(rows).map((r) => r.stoppedAt)).toEqual([
+      'finished', 'finished', 'finished', 'finished', // completed
+      'session_started', // time limit: fell short of "session completed"
+      'session_started', 'session_started', 'session_started', // lost or left
+      'consented', 'opened', 'consented', // screened out, declined, still on page 2
+    ]);
   });
 
   it("shows one participant's journey, with the session page folded into its start", () => {
